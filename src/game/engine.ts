@@ -18,7 +18,9 @@ import { InputManager } from './input';
 import {
   drawActor,
   drawAimPreview,
+  drawAnimal,
   drawBuildingExteriorAndRoof,
+  drawCorpse,
   drawPickup,
   drawProp,
   drawStation,
@@ -29,10 +31,12 @@ import {
 import { initSpriteAtlas } from './spriteAtlas';
 import {
   Actor,
+  Animal,
   BuildingDef,
   CharacterAppearance,
   CharacterStats,
   ContextAction,
+  Corpse,
   Decal,
   EmotionIcon,
   FloatingText,
@@ -64,10 +68,13 @@ export class GameEngine {
   private onTalkOpen: (npc: Actor, options: TalkOption[]) => void;
   private onShopOpen: (title: string, sub: string, items: ShopItem[], stationType: Station['type']) => void;
   private onCraftOpen: (items: ShopItem[]) => void;
+  private onMinigameOpen?: (kind: 'safe' | 'hack', tx: number, ty: number) => void;
 
   private tiles: Tile[][] = [];
   private buildings: BuildingDef[] = [];
   private actors: Actor[] = [];
+  private animals: Animal[] = [];
+  private corpses: Corpse[] = [];
   private vehicles: Vehicle[] = [];
   private pickups: Pickup[] = [];
   private stations: Station[] = [];
@@ -80,6 +87,7 @@ export class GameEngine {
   private player!: Actor;
   private bossId = -1;
   private nextActorId = 1;
+  private nextAnimalId = 1;
   private nextVehicleId = 1;
   private nextPickupId = 1;
 
@@ -92,21 +100,28 @@ export class GameEngine {
   public xp = 0;
   public xpNext = 100;
 
-  private cash = 160;
-  private scrap = 14;
-  private medkits = 2;
-  private grenades = 3;
+  private cash = 65;
+  private bankCash = 0;
+  private scrap = 6;
+  private medkits = 1;
+  private grenades = 0;
   private energy = 100;
   private reputation = 0;
   private weaponLevel = 1;
   private kills = 0;
   private destroyedProps = 0;
+  private motelRented = false;
+  private safehouseOwned = false;
+  private waypoint: { x: number; y: number } | null = null;
+  private meleeCharge = 0;
+  private wasChargeHeld = false;
+  private minigameTarget: { kind: 'safe' | 'hack'; tx: number; ty: number } | null = null;
 
-  private ownedWeapons: WeaponId[] = ['fists', 'pipe', 'pistol'];
-  private activeWeapon: WeaponId = 'pistol';
+  private ownedWeapons: WeaponId[] = ['fists'];
+  private activeWeapon: WeaponId = 'fists';
   private ammo: Record<WeaponId, number> = {
     fists: 999, pipe: 999, bat: 999, katana: 999, taser: 999,
-    pistol: 999, shotgun: 18, smg: 60, rifle: 40, flame: 65, molotov: 3, rocket: 4,
+    pistol: 18, shotgun: 0, smg: 0, rifle: 0, flame: 0, molotov: 0, rocket: 0,
   };
 
   // Wanted & witness state
@@ -162,6 +177,7 @@ export class GameEngine {
       onTalkOpen: (npc: Actor, options: TalkOption[]) => void;
       onShopOpen: (title: string, sub: string, items: ShopItem[], stationType: Station['type']) => void;
       onCraftOpen: (items: ShopItem[]) => void;
+      onMinigameOpen?: (kind: 'safe' | 'hack', tx: number, ty: number) => void;
     }
   ) {
     this.ctx = canvas.getContext('2d')!;
@@ -170,6 +186,7 @@ export class GameEngine {
     this.onTalkOpen = callbacks.onTalkOpen;
     this.onShopOpen = callbacks.onShopOpen;
     this.onCraftOpen = callbacks.onCraftOpen;
+    this.onMinigameOpen = callbacks.onMinigameOpen;
 
     this.initRain();
     initSpriteAtlas();
@@ -208,6 +225,8 @@ export class GameEngine {
     this.tiles = w.tiles;
     this.buildings = w.buildings;
     this.actors = w.actors;
+    this.animals = w.animals;
+    this.corpses = [];
     this.vehicles = w.vehicles;
     this.pickups = w.pickups;
     this.stations = w.stations;
@@ -216,6 +235,7 @@ export class GameEngine {
     this.decals = [];
     this.floatTexts = [];
     this.nextActorId = w.nextActorId;
+    this.nextAnimalId = w.nextAnimalId;
     this.nextVehicleId = w.nextVehicleId;
     this.nextPickupId = w.nextPickupId;
 
@@ -259,15 +279,23 @@ export class GameEngine {
     };
     this.actors.push(this.player);
 
-    this.cash = 160;
-    this.scrap = 14;
-    this.medkits = 2;
-    this.grenades = 3;
+    // Start with ONLY Fists + Pocket Smartphone — scavenge, steal, or buy gear!
+    this.cash = 65;
+    this.bankCash = 0;
+    this.scrap = 6;
+    this.medkits = 1;
+    this.grenades = 0;
     this.energy = 100;
     this.reputation = 0;
     this.weaponLevel = 1;
     this.kills = 0;
     this.destroyedProps = 0;
+    this.motelRented = false;
+    this.safehouseOwned = false;
+    this.waypoint = null;
+    this.meleeCharge = 0;
+    this.wasChargeHeld = false;
+    this.minigameTarget = null;
     this.wanted = 0;
     this.wantedPhase = 'none';
     this.crimeHeat = 0;
@@ -279,12 +307,12 @@ export class GameEngine {
     this.level = 1;
     this.xp = 0;
     this.xpNext = 100;
-    this.ownedWeapons = ['fists', 'pipe', 'pistol'];
-    this.activeWeapon = 'pistol';
-    this.player.weapon = 'pistol';
+    this.ownedWeapons = ['fists'];
+    this.activeWeapon = 'fists';
+    this.player.weapon = 'fists';
     this.ammo = {
       fists: 999, pipe: 999, bat: 999, katana: 999, taser: 999,
-      pistol: 999, shotgun: 18, smg: 60, rifle: 40, flame: 65, molotov: 3, rocket: 4,
+      pistol: 18, shotgun: 0, smg: 0, rifle: 0, flame: 0, molotov: 0, rocket: 0,
     };
 
     this.camX = this.player.x - this.vw / 2;
@@ -350,7 +378,7 @@ export class GameEngine {
 
     // Pick a bounty coordinate away from player
     const bX = Math.max(220, Math.min((WORLD_W - 8) * TILE_SIZE, this.player.x + (Math.random() < 0.5 ? 1 : -1) * (320 + Math.random() * 480)));
-    const bY = Math.max(220, Math.min(104 * TILE_SIZE, this.player.y + (Math.random() < 0.5 ? 1 : -1) * (260 + Math.random() * 420)));
+    const bY = Math.max(220, Math.min(138 * TILE_SIZE, this.player.y + (Math.random() < 0.5 ? 1 : -1) * (260 + Math.random() * 420)));
     const bountyName = this.pickRandom(['VEX', 'ROOK', 'VIPER', 'KRAKEN', 'DUKE', 'RAZOR', 'JAX', 'NOVA']);
 
     const pool: Quest[] = [
@@ -520,7 +548,7 @@ export class GameEngine {
     this.seed = Math.floor(Math.random() * 899999) + 100000;
     this.loadWorld(this.seed);
     this.mode = 'playing';
-    this.banner('WELCOME TO BAYSHORE — v5.2 DIORAMA');
+    this.banner('WELCOME TO BAYSHORE — v6.0 VICE COUNTY');
     this.saveToSlot(slot);
     this.pushHud();
   }
@@ -576,6 +604,9 @@ export class GameEngine {
         maxHp: this.player.maxHp,
         armor: this.player.armor,
         cash: this.cash,
+        bankCash: this.bankCash,
+        motelRented: this.motelRented,
+        safehouseOwned: this.safehouseOwned,
         scrap: this.scrap,
         medkits: this.medkits,
         grenades: this.grenades,
@@ -630,10 +661,13 @@ export class GameEngine {
       this.player.maxHp = d.maxHp ?? 120;
       this.player.hp = Math.min(this.player.maxHp, d.hp ?? 120);
       this.player.armor = d.armor ?? 10;
-      this.cash = d.cash ?? 160;
-      this.scrap = d.scrap ?? 14;
-      this.medkits = d.medkits ?? 2;
-      this.grenades = d.grenades ?? 3;
+      this.cash = d.cash ?? 65;
+      this.bankCash = d.bankCash ?? 0;
+      this.motelRented = d.motelRented ?? false;
+      this.safehouseOwned = d.safehouseOwned ?? false;
+      this.scrap = d.scrap ?? 6;
+      this.medkits = d.medkits ?? 1;
+      this.grenades = d.grenades ?? 0;
       this.reputation = d.reputation ?? 0;
       this.weaponLevel = d.weaponLevel ?? 1;
       this.kills = d.kills ?? 0;
@@ -811,6 +845,7 @@ export class GameEngine {
     this.updatePlayer(dt, inp);
     this.updateVehicles(dt, true, inp);
     this.updateActors(dt);
+    this.updateAnimals(dt);
     this.updateProjectiles(dt);
     this.updatePickups(dt);
     this.updateParticles(dt);
@@ -992,11 +1027,28 @@ export class GameEngine {
       audio.door();
     }
 
-    // Firing: PC mouse hold OR mobile right-stick release-to-fire
+    // Firing: Charge Melee (hold attack -> release Power Smash!) OR ranged guns
     const wDef = WEAPONS[this.activeWeapon];
-    if (inp.meleePressed) {
-      this.performMelee(p, this.activeWeapon === 'katana' || this.activeWeapon === 'bat' || this.activeWeapon === 'pipe' ? this.activeWeapon : 'fists');
+    const meleeId: WeaponId =
+      this.activeWeapon === 'katana' || this.activeWeapon === 'bat' || this.activeWeapon === 'pipe'
+        ? this.activeWeapon
+        : 'fists';
+    const chargeNow = Boolean(inp.chargeHeld);
+    if (chargeNow) {
+      this.meleeCharge = Math.min(1, this.meleeCharge + dt * 1.45);
+    } else if (this.wasChargeHeld) {
+      if (this.meleeCharge >= 0.35) {
+        this.performMelee(p, meleeId, this.meleeCharge);
+      }
+      this.meleeCharge = 0;
+    } else {
+      this.meleeCharge = Math.max(0, this.meleeCharge - dt * 3);
     }
+    if (inp.meleePressed && !chargeNow) {
+      this.performMelee(p, meleeId, 0);
+    }
+    this.wasChargeHeld = chargeNow;
+
     if (inp.bombPressed && this.grenades > 0) {
       this.grenades--;
       this.spawnProjectile(p, p.angle, 'molotov', true);
@@ -1005,26 +1057,34 @@ export class GameEngine {
     const wantsFire = inp.fireHeld || inp.releaseFirePressed;
     if (wantsFire && p.fireCooldown <= 0) {
       if (wDef.speed === 0) {
-        this.performMelee(p, this.activeWeapon);
+        this.performMelee(p, this.activeWeapon, 0);
       } else {
         this.fireWeapon(p, this.activeWeapon);
       }
     }
   }
 
-  private performMelee(a: Actor, weaponId: WeaponId) {
-    if (a.meleeCooldown > 0) return;
+  private performMelee(a: Actor, weaponId: WeaponId, charge = 0) {
+    if (a.meleeCooldown > 0 && charge < 0.35) return;
     const w = WEAPONS[weaponId];
-    a.meleeCooldown = 1 / w.fireRate;
-    a.swingTimer = 0.16;
+    const isPowerSmash = charge >= 0.4;
+    a.meleeCooldown = isPowerSmash ? 0.35 : 1 / w.fireRate;
+    a.swingTimer = isPowerSmash ? 0.24 : 0.16;
     audio.melee();
 
     const strMult = a.isPlayer ? 1 + (this.stats.str - 5) * 0.06 : 1;
     const lvMult = a.isPlayer ? 1 + (this.weaponLevel - 1) * 0.16 : 1;
-    const dmg = w.damage * strMult * lvMult;
-    const reach = w.range;
+    const chargeMult = isPowerSmash ? 1.4 + charge * 0.9 : 1;
+    const dmg = w.damage * strMult * lvMult * chargeMult;
+    const reach = w.range + (isPowerSmash ? 20 : 0);
     const hx = a.x + Math.cos(a.angle) * (reach * 0.65);
     const hy = a.y + Math.sin(a.angle) * (reach * 0.65);
+
+    if (isPowerSmash && a.isPlayer) {
+      this.shake = Math.min(14, this.shake + 6.5);
+      this.spawnParticles(hx, hy, '#facc15', 10, 145);
+      this.floatText(hx, hy - 18, charge >= 0.85 ? 'MAX SMASH!' : 'SMASH!', '#facc15');
+    }
 
     // Hit props / walls / punching bags
     const t = this.tileAtWorld(hx, hy);
@@ -1039,17 +1099,31 @@ export class GameEngine {
       this.damageTile(Math.floor(hx / TILE_SIZE), Math.floor(hy / TILE_SIZE), dmg * w.wallMult, a.isPlayer);
     }
 
-    // Hit actors
+    // Hit actors (+ Streets of Rogue 2 wall-smashing knockback on charged hits!)
     for (const target of this.actors) {
       if (target.id === a.id || target.dead || target.vehicleId !== null) continue;
-      if (Math.hypot(target.x - hx, target.y - hy) <= reach * 0.6 + target.radius) {
+      if (Math.hypot(target.x - hx, target.y - hy) <= reach * 0.65 + target.radius) {
         this.damageActor(target, dmg, a);
+        const kbAng = Math.atan2(target.y - a.y, target.x - a.x);
+        const kbPower = isPowerSmash ? 340 + charge * 260 : 120;
+        target.knockVx = Math.cos(kbAng) * kbPower;
+        target.knockVy = Math.sin(kbAng) * kbPower;
+        target.knockTimer = isPowerSmash ? 0.42 : 0.14;
+        target.knockWallBreak = isPowerSmash;
         if (a.isPlayer) {
-          this.trainStat('str', 0.12);
+          this.trainStat('str', isPowerSmash ? 0.2 : 0.12);
           if (target.faction === 'citizen' || target.faction === 'cop') {
             this.reportCrime(target.x, target.y, target.faction === 'cop' ? 2 : 1);
           }
         }
+      }
+    }
+
+    // Hit animals
+    for (const an of this.animals) {
+      if (an.dead) continue;
+      if (Math.hypot(an.x - hx, an.y - hy) <= reach * 0.6 + 14) {
+        this.damageAnimal(an, dmg, a);
       }
     }
   }
@@ -1283,6 +1357,30 @@ export class GameEngine {
           this.floatText(target.x, target.y - 24, 'BOUNTY CLAIMED!', '#facc15');
         }
       }
+      // Spawn persistent lying corpse & gore blood pool decal!
+      this.corpses.push({
+        x: target.x,
+        y: target.y,
+        angle: attacker ? Math.atan2(target.y - attacker.y, target.x - attacker.x) : target.angle,
+        shirtColor: target.shirtColor,
+        skinColor: target.bodyColor,
+        hairColor: target.hairColor,
+        hatColor: target.hatColor,
+        bloodRadius: target.isBoss ? 22 : 14 + Math.random() * 6,
+      });
+      if (this.corpses.length > 90) this.corpses.shift();
+      this.spawnParticles(target.x, target.y, '#991b1b', 10, 115);
+      this.decals.push({
+        x: target.x,
+        y: target.y,
+        w: 22 + Math.random() * 14,
+        h: 16 + Math.random() * 10,
+        angle: Math.random() * Math.PI,
+        color: '#7f1d1d',
+        alpha: 0.62,
+      });
+      if (this.decals.length > 200) this.decals.shift();
+
       this.pickups.push({
         id: this.nextPickupId++,
         x: target.x,
@@ -1291,7 +1389,18 @@ export class GameEngine {
         amount: target.isBoss ? 450 : target.isRich ? 95 : 28,
         bobPhase: 0,
       });
-      if (Math.random() < 0.35) {
+      // Drop scavengable enemy weapon if player doesn't own it yet!
+      if (target.weapon !== 'fists' && (!this.ownedWeapons.includes(target.weapon) || Math.random() < 0.25)) {
+        this.pickups.push({
+          id: this.nextPickupId++,
+          x: target.x - 10,
+          y: target.y + 8,
+          kind: 'weapon',
+          amount: 1,
+          weaponId: target.weapon,
+          bobPhase: 0.8,
+        });
+      } else if (Math.random() < 0.35) {
         this.pickups.push({
           id: this.nextPickupId++,
           x: target.x + 10,
@@ -1304,6 +1413,81 @@ export class GameEngine {
       if (target.isBoss) {
         this.banner('MAYOR VANCE DEFEATED — CITY IS YOURS!', 7);
         audio.victory();
+      }
+    }
+  }
+
+  private damageAnimal(an: Animal, dmg: number, attacker?: Actor) {
+    if (an.dead) return;
+    an.hp -= dmg;
+    an.hurtTimer = 0.14;
+    this.spawnParticles(an.x, an.y, '#dc2626', 5, 95);
+    if (an.hp > 0) {
+      an.state = 'flee';
+      an.timer = 4.5;
+      if (attacker) an.angle = Math.atan2(an.y - attacker.y, an.x - attacker.x);
+      return;
+    }
+    an.dead = true;
+    this.corpses.push({
+      x: an.x,
+      y: an.y,
+      angle: an.angle,
+      shirtColor: '#8d5524',
+      skinColor: '#8d5524',
+      hairColor: '#5c4033',
+      hatColor: '',
+      bloodRadius: 9,
+      isAnimal: true,
+      species: an.species,
+    });
+    if (this.corpses.length > 90) this.corpses.shift();
+    this.decals.push({
+      x: an.x,
+      y: an.y,
+      w: 14,
+      h: 11,
+      angle: Math.random() * Math.PI,
+      color: '#7f1d1d',
+      alpha: 0.55,
+    });
+    if (this.decals.length > 200) this.decals.shift();
+    if (attacker?.isPlayer) this.gainXp(8);
+  }
+
+  private updateAnimals(dt: number) {
+    for (const an of this.animals) {
+      if (an.dead) continue;
+      if (an.hurtTimer > 0) an.hurtTimer -= dt;
+      const dp = Math.hypot(this.player.x - an.x, this.player.y - an.y);
+      if (dp > 920) continue;
+
+      an.timer -= dt;
+      if (dp < 85 && an.species !== 'dog') {
+        an.state = 'flee';
+        an.angle = Math.atan2(an.y - this.player.y, an.x - this.player.x);
+        an.timer = 2.0;
+      } else if (an.timer <= 0) {
+        if (Math.random() < 0.35) {
+          an.state = 'idle';
+          an.timer = 1.4 + Math.random() * 2.5;
+        } else {
+          an.state = 'wander';
+          an.angle = Math.random() * Math.PI * 2;
+          an.timer = 2.0 + Math.random() * 3.5;
+        }
+      }
+
+      if (an.state === 'idle') continue;
+      const spd = an.state === 'flee' ? an.speed * 1.45 : an.speed * 0.45;
+      const nx = an.x + Math.cos(an.angle) * spd * dt;
+      const ny = an.y + Math.sin(an.angle) * spd * dt;
+      if (!this.isSolidAt(nx, ny)) {
+        an.x = nx;
+        an.y = ny;
+        an.hopPhase += dt * (an.state === 'flee' ? 14 : 7);
+      } else {
+        an.angle += Math.PI * 0.65;
       }
     }
   }
@@ -1382,13 +1566,30 @@ export class GameEngine {
       if (v.destroyed) continue;
       if (v.honkCooldown && v.honkCooldown > 0) v.honkCooldown -= dt;
 
-      // Player driving
+      // Player driving (supports both joystick/WASD AND dedicated mobile steering/gas/horn buttons!)
       if (activePlay && inp && v.driverId === this.player.id) {
-        const throttle = -inp.moveY;
-        const steer = inp.moveX;
-        const boost = inp.driveBoostHeld ? 1.32 : 1;
+        let throttle = -inp.moveY;
+        if (inp.driveGasHeld) throttle = 1;
+        let steer = inp.moveX;
+        if (inp.driveSteerLeft) steer = -1;
+        else if (inp.driveSteerRight) steer = 1;
+
+        if (inp.driveHornPressed) {
+          audio.honk();
+          this.floatText(v.x, v.y - 26, 'HONK!', '#facc15');
+          for (const an of this.animals) {
+            if (!an.dead && Math.hypot(an.x - v.x, an.y - v.y) < 190) {
+              an.state = 'flee';
+              an.angle = Math.atan2(an.y - v.y, an.x - v.x);
+              an.timer = 3.5;
+            }
+          }
+        }
+
+        const boost = inp.driveBoostHeld ? 1.38 : 1;
         if (inp.driveBrakeHeld) {
-          v.speed *= Math.max(0, 1 - dt * 5.2);
+          if (v.speed > 40) v.speed *= Math.max(0, 1 - dt * 5.2);
+          else v.speed = Math.max(-v.maxSpeed * 0.45, v.speed - v.accel * 0.75 * dt);
         } else if (Math.abs(throttle) > 0.1) {
           v.speed += throttle * v.accel * boost * dt;
         } else {
@@ -1463,8 +1664,8 @@ export class GameEngine {
         v.x = 4 * TILE_SIZE;
       }
       if (v.y < 96) {
-        v.y = 110 * TILE_SIZE;
-      } else if (v.y > 112 * TILE_SIZE) {
+        v.y = 142 * TILE_SIZE;
+      } else if (v.y > 144 * TILE_SIZE) {
         v.y = 4 * TILE_SIZE;
       }
     }
@@ -1607,6 +1808,50 @@ export class GameEngine {
       }
       if (a.stunTimer && a.stunTimer > 0) {
         a.stunTimer -= dt;
+        continue;
+      }
+
+      // Streets of Rogue 2 Knockback Physics: flying enemies SMASH through walls & glass!
+      if (a.knockTimer && a.knockTimer > 0) {
+        a.knockTimer -= dt;
+        const kvx = a.knockVx ?? 0;
+        const kvy = a.knockVy ?? 0;
+        const nx = a.x + kvx * dt;
+        const ny = a.y + kvy * dt;
+        const hitT = this.tileAtWorld(nx, ny);
+        if (hitT && hitT.solid) {
+          const htx = Math.floor(nx / TILE_SIZE);
+          const hty = Math.floor(ny / TILE_SIZE);
+          const breakable =
+            hitT.prop === 'brick_wall' ||
+            hitT.prop === 'wood_wall' ||
+            hitT.prop === 'glass_window' ||
+            hitT.prop === 'wood_fence' ||
+            hitT.prop === 'crate' ||
+            hitT.prop === 'table' ||
+            hitT.prop === 'desk' ||
+            hitT.prop === 'door';
+          if (a.knockWallBreak && breakable) {
+            this.damageTile(htx, hty, 220, true);
+            this.damageActor(a, 18, this.player);
+            this.shake = Math.min(15, this.shake + 6);
+            this.spawnParticles(nx, ny, '#cbd5e1', 12, 165);
+            this.floatText(nx, ny - 18, 'WALL SMASH!', '#f97316');
+            a.x = nx;
+            a.y = ny;
+            a.knockVx = kvx * 0.65;
+            a.knockVy = kvy * 0.65;
+          } else {
+            a.knockVx = -kvx * 0.25;
+            a.knockVy = -kvy * 0.25;
+            a.knockTimer = 0;
+          }
+        } else {
+          a.x = Math.max(24, Math.min(WORLD_W * TILE_SIZE - 24, nx));
+          a.y = Math.max(24, Math.min(WORLD_H * TILE_SIZE - 24, ny));
+          a.knockVx = kvx * Math.max(0, 1 - dt * 3.8);
+          a.knockVy = kvy * Math.max(0, 1 - dt * 3.8);
+        }
         continue;
       }
 
@@ -1953,7 +2198,7 @@ export class GameEngine {
     this.banner(`EVENT: ${picked} NEARBY!`, 4.8);
 
     const ex = Math.max(180, Math.min(WORLD_W * TILE_SIZE - 180, this.player.x + (Math.random() - 0.5) * 420));
-    const ey = Math.max(180, Math.min(108 * TILE_SIZE, this.player.y + (Math.random() - 0.5) * 420));
+    const ey = Math.max(180, Math.min(140 * TILE_SIZE, this.player.y + (Math.random() - 0.5) * 420));
 
     if (picked === 'SUPPLY DROP') {
       this.pickups.push({ id: this.nextPickupId++, x: ex, y: ey, kind: 'cash', amount: 140, bobPhase: 0 });
@@ -2109,6 +2354,20 @@ export class GameEngine {
           }
           this.floatText(pk.x, pk.y - 12, `+${pk.amount} AMMO`, '#f59e0b');
           audio.pickup();
+        } else if (pk.kind === 'weapon' && pk.weaponId) {
+          const w = WEAPONS[pk.weaponId];
+          if (!this.ownedWeapons.includes(pk.weaponId)) {
+            this.ownedWeapons.push(pk.weaponId);
+            this.activeWeapon = pk.weaponId;
+            this.player.weapon = pk.weaponId;
+            this.ammo[pk.weaponId] = Math.max(this.ammo[pk.weaponId] || 0, 18);
+            this.floatText(pk.x, pk.y - 14, `FOUND ${w.name.toUpperCase()}!`, '#facc15');
+            this.banner(`PICKED UP ${w.name.toUpperCase()}`, 2.6);
+          } else {
+            this.ammo[pk.weaponId] = (this.ammo[pk.weaponId] || 0) + 12;
+            this.floatText(pk.x, pk.y - 12, `+12 ${w.name} AMMO`, '#f59e0b');
+          }
+          audio.pickup(true);
         }
         this.pickups.splice(i, 1);
       }
@@ -2196,8 +2455,8 @@ export class GameEngine {
           this.currentContext = { kind: 'vending', label: 'BUY', subLabel: 'Soda $15' };
           return;
         }
-        if (t.prop === 'atm') {
-          this.currentContext = { kind: 'atm', label: 'HACK', subLabel: 'ATM Cash' };
+        if (t.prop === 'atm' || t.prop === 'generator') {
+          this.currentContext = { kind: 'atm', label: 'HACK', subLabel: t.prop === 'atm' ? 'ATM Terminal' : 'Power Box' };
           return;
         }
       }
@@ -2259,7 +2518,14 @@ export class GameEngine {
           return;
         }
         if (t.prop === 'safe') {
-          this.damageTile(tx, ty, 200, true);
+          if (this.onMinigameOpen) {
+            this.minigameTarget = { kind: 'safe', tx, ty };
+            this.mode = 'minigame_safe';
+            this.onMinigameOpen('safe', tx, ty);
+            this.pushHud();
+          } else {
+            this.damageTile(tx, ty, 200, true);
+          }
           return;
         }
         if (t.prop === 'punching_bag') {
@@ -2274,9 +2540,16 @@ export class GameEngine {
           audio.heal();
           return;
         }
-        if (t.prop === 'atm') {
-          this.damageTile(tx, ty, 120, true);
-          this.reportCrime(tx * TILE_SIZE + 16, ty * TILE_SIZE + 16, 2);
+        if (t.prop === 'atm' || t.prop === 'generator') {
+          if (this.onMinigameOpen) {
+            this.minigameTarget = { kind: 'hack', tx, ty };
+            this.mode = 'minigame_hack';
+            this.onMinigameOpen('hack', tx, ty);
+            this.pushHud();
+          } else {
+            this.damageTile(tx, ty, 120, true);
+            this.reportCrime(tx * TILE_SIZE + 16, ty * TILE_SIZE + 16, 2);
+          }
           return;
         }
       }
@@ -2307,6 +2580,30 @@ export class GameEngine {
     }
     if (st.type === 'scrap_yard') {
       this.openCraft();
+      return;
+    }
+    if (st.type === 'motel') {
+      const items: ShopItem[] = [
+        { id: 'motel_rent', name: 'Rent Room ($40)', icon: '🛏️', desc: 'Full HP, energy & skip to morning (-1 wanted)', price: 40 },
+        { id: 'motel_snack', name: 'Mini-Bar Snack', icon: '🥤', desc: '+30 HP & energy', price: 15 },
+      ];
+      this.mode = 'shop';
+      this.onShopOpen(st.label, 'Rest & lay low overnight', items, st.type);
+      this.pushHud();
+      return;
+    }
+    if (st.type === 'safehouse') {
+      const items: ShopItem[] = this.safehouseOwned
+        ? [
+            { id: 'safe_sleep', name: 'Sleep Till Morning', icon: '😴', desc: 'FREE full heal, energy & -1 wanted star', price: 0 },
+            { id: 'safe_stash', name: 'Deposit $100', icon: '🏦', desc: 'Move $100 cash to bank vault', price: 0 },
+          ]
+        : [
+            { id: 'buy_safehouse', name: 'Buy Safehouse', icon: '🏠', desc: 'Permanent home — sleep free anytime!', price: 450 },
+          ];
+      this.mode = 'shop';
+      this.onShopOpen('BAYVIEW SAFEHOUSE', this.safehouseOwned ? 'Owned property' : 'Real estate for sale', items, st.type);
+      this.pushHud();
       return;
     }
     if (st.type === 'gym') {
@@ -2441,12 +2738,162 @@ export class GameEngine {
     } else if (id === 'train_int' && this.cash >= 50) {
       this.cash -= 50;
       this.trainStat('int', 1);
+    } else if (id === 'motel_rent' && this.cash >= 40) {
+      this.cash -= 40;
+      this.motelRented = true;
+      this.sleepAtHome(false);
+    } else if (id === 'motel_snack' && this.cash >= 15) {
+      this.cash -= 15;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 30);
+      this.energy = 100;
+      audio.heal();
+    } else if (id === 'buy_safehouse' && this.cash >= 450 && !this.safehouseOwned) {
+      this.cash -= 450;
+      this.safehouseOwned = true;
+      this.banner('SAFEHOUSE PURCHASED! SLEEP FREE ANYTIME', 3.6);
+      audio.victory();
+    } else if (id === 'safe_sleep' && this.safehouseOwned) {
+      this.sleepAtHome(true);
+    } else if (id === 'safe_stash' && this.safehouseOwned) {
+      this.bankDeposit(100);
     }
     if (this.activeShopStation) {
       const st = this.stations.find((s) => s.type === this.activeShopStation);
       if (st) this.openStation(st);
     }
     this.pushHud();
+  }
+
+  public completeMinigame(success: boolean) {
+    const tgt = this.minigameTarget;
+    this.minigameTarget = null;
+    this.mode = 'playing';
+    if (!tgt) {
+      this.pushHud();
+      return;
+    }
+    const wx = tgt.tx * TILE_SIZE + 16;
+    const wy = tgt.ty * TILE_SIZE + 16;
+    if (success) {
+      if (tgt.kind === 'safe') {
+        const cashOut = 220 + Math.floor(Math.random() * 140);
+        this.cash += cashOut;
+        this.advanceQuest('earn', cashOut);
+        this.advanceQuest('loot_safe', 1);
+        this.floatText(wx, wy - 18, `+$${cashOut} CRACKED!`, '#facc15');
+        this.banner(`SAFE CRACKED! +$${cashOut}`, 3.0);
+        const t = this.tiles[tgt.ty]?.[tgt.tx];
+        if (t) {
+          t.prop = 'none';
+          t.solid = false;
+        }
+        // Bonus rare weapon drop chance!
+        if (!this.ownedWeapons.includes('pistol') || Math.random() < 0.45) {
+          const dropW: WeaponId = !this.ownedWeapons.includes('pistol') ? 'pistol' : 'smg';
+          this.pickups.push({
+            id: this.nextPickupId++,
+            x: wx,
+            y: wy,
+            kind: 'weapon',
+            amount: 1,
+            weaponId: dropW,
+            bobPhase: 0,
+          });
+        }
+      } else {
+        const cashOut = 140 + Math.floor(Math.random() * 90);
+        this.cash += cashOut;
+        this.advanceQuest('earn', cashOut);
+        this.advanceQuest('atm_heist', 1);
+        this.floatText(wx, wy - 18, `+$${cashOut} HACKED!`, '#22c55e');
+        this.banner(`SYSTEM HACKED! +$${cashOut}`, 3.0);
+        const t = this.tiles[tgt.ty]?.[tgt.tx];
+        if (t) t.lootCooldown = 90;
+      }
+      this.trainStat('int', 0.35);
+      this.gainXp(45);
+      audio.victory();
+    } else {
+      this.floatText(wx, wy - 18, 'ALARM TRIGGERED!', '#ef4444');
+      this.banner('SECURITY ALARM! WATCH OUT!', 3.0);
+      this.reportCrime(wx, wy, 2);
+      audio.sirenBlip();
+    }
+    this.pushHud();
+  }
+
+  public sleepAtHome(isOwned: boolean) {
+    this.player.hp = this.player.maxHp;
+    this.energy = 100;
+    this.dayTime = 0.29;
+    this.dayNumber++;
+    if (this.wanted > 0) this.wanted = Math.max(0, this.wanted - 1);
+    this.banner(isOwned ? `DAY ${this.dayNumber} — RESTED AT SAFEHOUSE` : `DAY ${this.dayNumber} — CHECKED OUT OF MOTEL`, 3.4);
+    audio.heal();
+    this.saveToSlot(this.activeSlot);
+    this.pushHud();
+  }
+
+  public rentMotel() {
+    if (this.cash < 40) {
+      this.banner('NEED $40 TO RENT A MOTEL ROOM', 2.4);
+      return;
+    }
+    this.cash -= 40;
+    this.motelRented = true;
+    this.sleepAtHome(false);
+  }
+
+  public buySafehouse() {
+    if (this.safehouseOwned || this.cash < 450) {
+      this.banner(this.safehouseOwned ? 'SAFEHOUSE ALREADY OWNED' : 'NEED $450 TO BUY SAFEHOUSE', 2.4);
+      return;
+    }
+    this.cash -= 450;
+    this.safehouseOwned = true;
+    this.banner('BAYVIEW SAFEHOUSE PURCHASED!', 3.4);
+    audio.victory();
+    this.saveToSlot(this.activeSlot);
+    this.pushHud();
+  }
+
+  public bankDeposit(amt: number) {
+    const move = Math.min(Math.floor(this.cash), Math.max(0, amt));
+    if (move <= 0) return;
+    this.cash -= move;
+    this.bankCash += move;
+    audio.pickup(true);
+    this.floatText(this.player.x, this.player.y - 24, `DEPOSITED $${move}`, '#22c55e');
+    this.pushHud();
+  }
+
+  public bankWithdraw(amt: number) {
+    const move = Math.min(Math.floor(this.bankCash), Math.max(0, amt));
+    if (move <= 0) return;
+    this.bankCash -= move;
+    this.cash += move;
+    audio.pickup();
+    this.floatText(this.player.x, this.player.y - 24, `WITHDREW $${move}`, '#facc15');
+    this.pushHud();
+  }
+
+  public setWaypoint(tx: number, ty: number) {
+    const cx = Math.max(0, Math.min(WORLD_W - 1, tx)) * TILE_SIZE + 16;
+    const cy = Math.max(0, Math.min(WORLD_H - 1, ty)) * TILE_SIZE + 16;
+    this.waypoint = { x: cx, y: cy };
+    audio.pickup();
+    this.pushHud();
+  }
+
+  public clearWaypoint() {
+    this.waypoint = null;
+    this.pushHud();
+  }
+
+  public getStationCoords(type: Station['type']): { tx: number; ty: number } | null {
+    const st = this.stations.find((s) => s.type === type);
+    if (!st) return null;
+    return { tx: Math.floor(st.x / TILE_SIZE), ty: Math.floor(st.y / TILE_SIZE) };
   }
 
   public openCraft() {
@@ -2591,7 +3038,7 @@ export class GameEngine {
       }
     }
 
-    // 2. Scorch decals
+    // 2. Scorch & blood decals + persistent lying corpses
     for (const d of this.decals) {
       ctx.save();
       ctx.translate(d.x, d.y);
@@ -2600,6 +3047,10 @@ export class GameEngine {
       ctx.globalAlpha = d.alpha;
       ctx.fillRect(-d.w / 2, -d.h / 2, d.w, d.h);
       ctx.restore();
+    }
+    for (const c of this.corpses) {
+      if (c.x < camX - 40 || c.x > camX + this.vw + 40 || c.y < camY - 40 || c.y > camY + this.vh + 40) continue;
+      drawCorpse(ctx, c);
     }
 
     // 3. Stations
@@ -2630,12 +3081,27 @@ export class GameEngine {
       drawVehicle(ctx, v, this.time, nightAlpha);
     }
 
-    // 7. Actors sorted by Y for crisp 2.5D overlap
+    // 7. Living Wildlife & Actors sorted by Y for crisp 2.5D overlap
+    for (const an of this.animals) {
+      if (an.dead || an.x < camX - 40 || an.x > camX + this.vw + 40 || an.y < camY - 40 || an.y > camY + this.vh + 40) continue;
+      drawAnimal(ctx, an, this.time);
+    }
     const visActors = this.actors
       .filter((a) => !a.dead && a.x >= camX - 60 && a.x <= camX + this.vw + 60 && a.y >= camY - 60 && a.y <= camY + this.vh + 60)
       .sort((a, b) => a.y - b.y);
     for (const a of visActors) {
       drawActor(ctx, a, this.time);
+    }
+
+    // Glowing amber charge melee arc around player!
+    if (this.mode === 'playing' && this.player.vehicleId === null && this.meleeCharge > 0.08) {
+      ctx.save();
+      ctx.strokeStyle = this.meleeCharge >= 0.85 ? '#ef4444' : '#facc15';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(this.player.x, this.player.y, 20 + this.meleeCharge * 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * this.meleeCharge);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 8. Aim preview sightline while dragging right stick
@@ -2931,9 +3397,34 @@ export class GameEngine {
       }
     }
 
-    // Player directional chevron
+    // Custom GPS Waypoint Pin & dashed route line
     const px = (this.player.x / TILE_SIZE) * sx;
     const py = (this.player.y / TILE_SIZE) * sy;
+    if (this.waypoint) {
+      const wx = (this.waypoint.x / TILE_SIZE) * sx;
+      const wy = (this.waypoint.y / TILE_SIZE) * sy;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56,189,248,0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(wx, wy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = `rgba(56,189,248,${0.6 + pulse * 0.4})`;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 4 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(wx, wy, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Player directional chevron
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(this.player.angle);
@@ -3012,6 +3503,19 @@ export class GameEngine {
       activeSlot: this.activeSlot,
       npcCount: this.actors.filter((a) => !a.dead).length,
       disguiseHeatWarning: this.disguiseHeatWarning,
+      bankCash: Math.floor(this.bankCash),
+      safehouseOwned: this.safehouseOwned,
+      motelRented: this.motelRented,
+      waypoint: this.waypoint
+        ? {
+            x: Math.floor(this.waypoint.x / TILE_SIZE),
+            y: Math.floor(this.waypoint.y / TILE_SIZE),
+            distM: Math.round(Math.hypot(this.waypoint.x - this.player.x, this.waypoint.y - this.player.y) / 10),
+          }
+        : null,
+      meleeCharge: this.meleeCharge,
+      corpseCount: this.corpses.length,
+      animalCount: this.animals.filter((a) => !a.dead).length,
     });
   }
 }

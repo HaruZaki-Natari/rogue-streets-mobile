@@ -2,8 +2,10 @@ import { TILE_SIZE } from './constants';
 import { ATLAS } from './spriteAtlas';
 import {
   Actor,
+  Animal,
   BuildingDef,
   CharacterAppearance,
+  Corpse,
   GroundType,
   Pickup,
   PropType,
@@ -385,6 +387,27 @@ export function drawTileGround(
       ctx.fillStyle = ATLAS.patterns.sidewalk;
       ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
       ctx.restore();
+    } else if (
+      ATLAS.patterns.grass &&
+      (tile.ground === 'grass' || tile.ground === 'grass_flower')
+    ) {
+      ctx.save();
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = ATLAS.patterns.grass;
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+      ctx.restore();
+    } else if (ATLAS.patterns.water && tile.ground === 'water') {
+      ctx.save();
+      ctx.globalAlpha = 0.78;
+      ctx.fillStyle = ATLAS.patterns.water;
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+      ctx.restore();
+    } else if (ATLAS.patterns.woodFloor && tile.ground === 'floor_wood') {
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = ATLAS.patterns.woodFloor;
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+      ctx.restore();
     }
   }
 
@@ -658,7 +681,14 @@ export function drawProp(
       ctx.ellipse(x + 13, y + 15, 8, 5, -0.2, 0, Math.PI * 2);
       ctx.fill();
       break;
-    case 'crate':
+    case 'crate': {
+      const sp = ATLAS.props.crate;
+      if (sp) {
+        const s = 34;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(sp.canvas, x + 16 - s / 2, y + 30 - s, s, s);
+        break;
+      }
       ctx.fillStyle = '#7c4d25';
       ctx.fillRect(x + 4, y + 4, 24, 24);
       ctx.fillStyle = '#b4783e';
@@ -671,7 +701,16 @@ export function drawProp(
       ctx.lineTo(x + 26, y + 26);
       ctx.stroke();
       break;
-    case 'barrel_explosive':
+    }
+    case 'barrel_explosive': {
+      const sp = ATLAS.props.barrel_explosive;
+      if (sp) {
+        const drawH = 34;
+        const drawW = Math.round((sp.w / sp.h) * drawH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(sp.canvas, x + 16 - drawW / 2, y + 30 - drawH, drawW, drawH);
+        break;
+      }
       ctx.fillStyle = '#991b1b';
       ctx.fillRect(x + 7, y + 5, 18, 24);
       ctx.fillStyle = '#ef4444';
@@ -681,6 +720,7 @@ export function drawProp(
       ctx.fillStyle = '#1f2937';
       ctx.fillRect(x + 13, y + 3, 6, 3);
       break;
+    }
     case 'street_lamp':
       ctx.fillStyle = '#334155';
       ctx.fillRect(x + 14, y - 14, 4, 42);
@@ -868,7 +908,15 @@ export function drawProp(
       ctx.fillStyle = '#22c55e';
       ctx.fillRect(x + 8, y + 20, 5, 4);
       break;
-    case 'hydrant':
+    case 'hydrant': {
+      const sp = ATLAS.props.hydrant;
+      if (sp) {
+        const drawH = 30;
+        const drawW = Math.round((sp.w / sp.h) * drawH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(sp.canvas, x + 16 - drawW / 2, y + 30 - drawH, drawW, drawH);
+        break;
+      }
       ctx.fillStyle = '#1a0b0b';
       ctx.fillRect(x + 10, y + 9, 12, 19);
       ctx.fillRect(x + 8, y + 14, 16, 6);
@@ -883,6 +931,7 @@ export function drawProp(
       ctx.fillRect(x + 9, y + 16, 2, 2);
       ctx.fillRect(x + 21, y + 16, 2, 2);
       break;
+    }
     case 'trashcan':
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(x + 6, y + 7, 20, 22);
@@ -898,7 +947,19 @@ export function drawProp(
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(x + 13, y + 6, 6, 2);
       break;
-    case 'dumpster':
+    case 'dumpster': {
+      const sp = ATLAS.props.dumpster;
+      if (sp) {
+        const drawW = 40;
+        const drawH = Math.round((sp.h / sp.w) * drawW);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(sp.canvas, x + 16 - drawW / 2, y + 31 - drawH, drawW, drawH);
+        if (!lootCooldown || lootCooldown <= 0) {
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(x + 13, y + 31 - drawH - 4, 6, 3);
+        }
+        break;
+      }
       ctx.fillStyle = '#0b1410';
       ctx.fillRect(x, y + 3, 32, 26);
       ctx.fillStyle = lootCooldown && lootCooldown > 0 ? '#3f6212' : '#166534';
@@ -920,6 +981,7 @@ export function drawProp(
         ctx.fillRect(x + 13, y + 2, 6, 2);
       }
       break;
+    }
     case 'bench':
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(x + 2, y + 11, 28, 17);
@@ -2110,9 +2172,17 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: num
         ? 'cop'
         : v.type === 'armored_van' || v.type === 'swat_van'
           ? 'armored_van'
-          : v.type === 'sedan' || v.type === 'muscle'
-            ? 'car'
-            : null;
+          : v.type === 'muscle'
+            ? 'muscle'
+            : v.type === 'firetruck'
+              ? 'firetruck'
+              : v.type === 'ambulance'
+                ? 'ambulance'
+                : v.type === 'garbage'
+                  ? 'garbage'
+                  : v.type === 'sedan'
+                    ? 'car'
+                    : null;
   const sp = spriteKey ? ATLAS.vehicles[spriteKey] : null;
   if (sp) {
     // Fixed world-space SE cast shadow so the sun direction stays grounded as vehicles turn
@@ -2445,5 +2515,92 @@ export function drawAimPreview(
   ctx.beginPath();
   ctx.arc(rx, ry, 7, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.restore();
+}
+
+export function drawAnimal(ctx: CanvasRenderingContext2D, a: Animal, time: number) {
+  const sp = ATLAS.animals[a.species];
+  const moving = Math.hypot(a.vx, a.vy) > 6;
+  const hop = moving ? Math.abs(Math.sin(time * (a.species === 'pigeon' ? 14 : 9) + a.hopPhase)) * (a.species === 'pigeon' ? 4 : 3) : 0;
+  const faceLeft = Math.cos(a.angle) < -0.05;
+
+  // Soft ground contact shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(a.x, a.y + 4, a.species === 'deer' ? 13 : a.species === 'pigeon' ? 6 : 10, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(a.x, a.y - hop);
+  if (faceLeft) ctx.scale(-1, 1);
+
+  if (sp) {
+    const drawH = a.species === 'deer' ? 34 : a.species === 'dog' ? 24 : a.species === 'cat' ? 20 : 16;
+    const drawW = Math.round((sp.w / sp.h) * drawH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(sp.canvas, -drawW / 2, -drawH + 6, drawW, drawH);
+    if (a.hurtTimer > 0) {
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.5)';
+      ctx.fillRect(-drawW / 2, -drawH + 6, drawW, drawH);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  } else {
+    ctx.fillStyle = a.species === 'dog' ? '#d4a359' : a.species === 'cat' ? '#f97316' : a.species === 'deer' ? '#9a6337' : '#94a3b8';
+    ctx.beginPath();
+    ctx.ellipse(0, -4, 8, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function drawCorpse(ctx: CanvasRenderingContext2D, c: Corpse) {
+  ctx.save();
+  ctx.translate(c.x, c.y);
+
+  // Stylized crimson blood pool underneath body
+  ctx.fillStyle = 'rgba(127, 29, 29, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(2, 2, c.bloodRadius, c.bloodRadius * 0.65, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(185, 28, 28, 0.58)';
+  ctx.beginPath();
+  ctx.ellipse(-2, 1, c.bloodRadius * 0.58, c.bloodRadius * 0.42, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (c.isAnimal && c.species) {
+    ctx.rotate(c.angle + Math.PI / 2);
+    const sp = ATLAS.animals[c.species];
+    if (sp) {
+      const drawH = c.species === 'deer' ? 28 : c.species === 'pigeon' ? 14 : 18;
+      const drawW = Math.round((sp.w / sp.h) * drawH);
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(sp.canvas, -drawW / 2, -drawH / 2, drawW, drawH);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Lying flat human corpse with crisp dark outline
+  ctx.rotate(c.angle);
+  ctx.fillStyle = '#0f1419';
+  ctx.fillRect(-13, -6, 26, 12);
+  // Legs
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-12, -4, 9, 8);
+  // Torso shirt
+  ctx.fillStyle = c.shirtColor;
+  ctx.fillRect(-3, -5, 10, 10);
+  // Head
+  ctx.fillStyle = c.skinColor;
+  ctx.beginPath();
+  ctx.arc(10, 0, 4.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = c.hairColor;
+  ctx.fillRect(9, -4.5, 4, 9);
+  if (c.hatColor && c.hatColor !== 'transparent') {
+    ctx.fillStyle = c.hatColor;
+    ctx.fillRect(8, -5, 5, 6);
+  }
   ctx.restore();
 }

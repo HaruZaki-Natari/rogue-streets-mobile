@@ -15,11 +15,11 @@ import {
 } from './types';
 
 export const TILE_SIZE = 32;
-export const WORLD_W = 160;
-export const WORLD_H = 128;
-export const MAX_ACTIVE_NPCS = 72;
-export const MAX_PARTICLES = 150;
-export const GAME_VERSION = 'v5.1';
+export const WORLD_W = 224;
+export const WORLD_H = 168;
+export const MAX_ACTIVE_NPCS = 84;
+export const MAX_PARTICLES = 170;
+export const GAME_VERSION = 'v6.0';
 
 export const PROP_META: Record<
   PropType,

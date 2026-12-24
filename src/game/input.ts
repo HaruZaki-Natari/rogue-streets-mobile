@@ -32,6 +32,11 @@ export class InputManager {
 
   private driveBoostHeld = false;
   private driveBrakeHeld = false;
+  private driveGasHeld = false;
+  private driveSteerLeft = false;
+  private driveSteerRight = false;
+  private driveHornQueued = false;
+  private meleeChargeHeld = false;
 
   private leftStick: StickTracker | null = null;
   private rightStick: StickTracker | null = null;
@@ -44,6 +49,10 @@ export class InputManager {
       this.mouseDown = false;
       this.driveBoostHeld = false;
       this.driveBrakeHeld = false;
+      this.driveGasHeld = false;
+      this.driveSteerLeft = false;
+      this.driveSteerRight = false;
+      this.meleeChargeHeld = false;
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
@@ -126,7 +135,10 @@ export class InputManager {
       window.addEventListener('mouseup', end);
     };
 
-    bindTap('tbtn-melee', () => (this.meleeQueued = true));
+    bindHold('tbtn-melee', (h) => {
+      this.meleeChargeHeld = h;
+      if (h) this.meleeQueued = true;
+    });
     bindTap('tbtn-dash', () => (this.dashQueued = true));
     bindTap('tbtn-bomb', () => (this.bombQueued = true));
     bindTap('tbtn-use', () => (this.useQueued = true));
@@ -136,6 +148,10 @@ export class InputManager {
     bindTap('tbtn-exit', () => (this.useQueued = true));
     bindHold('tbtn-boost', (h) => (this.driveBoostHeld = h));
     bindHold('tbtn-brake', (h) => (this.driveBrakeHeld = h));
+    bindHold('tbtn-gas', (h) => (this.driveGasHeld = h));
+    bindHold('tbtn-steer-l', (h) => (this.driveSteerLeft = h));
+    bindHold('tbtn-steer-r', (h) => (this.driveSteerRight = h));
+    bindTap('tbtn-horn', () => (this.driveHornQueued = true));
   }
 
   private setupStick(zone: HTMLElement, knob: HTMLElement, isAimStick: boolean): StickTracker {
@@ -232,6 +248,7 @@ export class InputManager {
       this.useQueued = true;
     } else if (k === 'h') {
       this.healQueued = true;
+      this.driveHornQueued = true;
     } else if (k === 'r') {
       this.skillQueued = true;
     } else if (k === 'b' || k === 'c') {
@@ -239,7 +256,8 @@ export class InputManager {
     } else if (k === 'g') {
       this.bombQueued = true;
     } else if (k === 'f' || k === 'q') {
-      this.meleeQueued = true;
+      if (!e.repeat) this.meleeQueued = true;
+      this.meleeChargeHeld = true;
     } else if (k === 'tab') {
       e.preventDefault();
       this.cycleQueued += 1;
@@ -251,7 +269,11 @@ export class InputManager {
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    this.keys.delete(e.key.toLowerCase());
+    const k = e.key.toLowerCase();
+    this.keys.delete(k);
+    if (k === 'f' || k === 'q') {
+      this.meleeChargeHeld = false;
+    }
   };
 
   public queueUse() {
@@ -316,6 +338,11 @@ export class InputManager {
       craftPressed: this.craftQueued,
       driveBoostHeld: this.driveBoostHeld || this.keys.has('shift'),
       driveBrakeHeld: this.driveBrakeHeld,
+      driveGasHeld: this.driveGasHeld,
+      driveSteerLeft: this.driveSteerLeft,
+      driveSteerRight: this.driveSteerRight,
+      driveHornPressed: this.driveHornQueued,
+      chargeHeld: this.meleeChargeHeld || this.keys.has('f') || this.keys.has('q'),
       weaponCycle: this.cycleQueued,
       selectWeaponIdx: this.selectWeaponIdx,
     };
@@ -328,6 +355,7 @@ export class InputManager {
     this.skillQueued = false;
     this.craftQueued = false;
     this.releaseFireQueued = false;
+    this.driveHornQueued = false;
     this.cycleQueued = 0;
     this.selectWeaponIdx = -1;
     return state;

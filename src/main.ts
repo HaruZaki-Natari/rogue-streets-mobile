@@ -10,6 +10,8 @@ import {
   TOP_STYLES,
   WARDROBE_COLORS,
   WEAPONS,
+  WORLD_H,
+  WORLD_W,
 } from './game/constants';
 import { GameEngine } from './game/engine';
 import { InputManager } from './game/input';
@@ -81,6 +83,9 @@ const craftModal = el('craft-modal');
 const talkModal = el('talk-modal');
 const questsModal = el('quests-modal');
 const mapModal = el('map-modal');
+const phoneModal = el('phone-modal');
+const safeModal = el('safe-modal');
+const hackModal = el('hack-modal');
 const pauseModal = el('pause-modal');
 const gameoverModal = el('gameover-modal');
 
@@ -95,6 +100,9 @@ function syncOverlays(mode: HudSnapshot['mode']) {
   talkModal.classList.toggle('hidden', mode !== 'talk');
   questsModal.classList.toggle('hidden', mode !== 'quests');
   mapModal.classList.toggle('hidden', mode !== 'map');
+  phoneModal.classList.toggle('hidden', mode !== 'phone');
+  safeModal.classList.toggle('hidden', mode !== 'minigame_safe');
+  hackModal.classList.toggle('hidden', mode !== 'minigame_hack');
   pauseModal.classList.toggle('hidden', mode !== 'paused');
   gameoverModal.classList.toggle('hidden', mode !== 'gameover');
 }
@@ -161,13 +169,37 @@ function updateHud(s: HudSnapshot) {
     ctxBtn.classList.add('hidden');
   }
 
-  // Swap foot vs vehicle HUD controls
+  // Swap foot vs dedicated mobile vehicle controls (left steering + right gas/brake/horn/nitro/exit)
   const driving = s.vehicleName !== null;
+  el('joy-left').classList.toggle('hidden', driving);
+  el('drive-left-controls').classList.toggle('hidden', !driving);
   el('foot-controls').classList.toggle('hidden', driving);
   el('vehicle-controls').classList.toggle('hidden', !driving);
   if (driving) {
     el('veh-speed-txt').textContent = `${s.vehicleName} · ${s.vehicleSpeed} MPH`;
   }
+
+  // GPS Waypoint badge below radar & phone live stats
+  const gpsBadge = el('gps-badge');
+  if (s.waypoint) {
+    gpsBadge.classList.remove('hidden');
+    gpsBadge.textContent = `GPS: ${s.waypoint.distM}m`;
+    el('map-gps-info').textContent = `Pinned (${s.waypoint.x}, ${s.waypoint.y}) · ${s.waypoint.distM}m away`;
+  } else {
+    gpsBadge.classList.add('hidden');
+    el('map-gps-info').textContent = 'Tap anywhere to drop a GPS waypoint pin';
+  }
+  el('phone-clock').textContent = s.dayClock;
+  el('phone-cash').textContent = `$${s.cash}`;
+  el('phone-bank').textContent = `$${s.bankCash}`;
+  el('bank-pocket').textContent = `$${s.cash}`;
+  el('bank-vault').textContent = `$${s.bankCash}`;
+  el('phone-home-status').textContent = s.safehouseOwned
+    ? 'Safehouse OWNED — sleep free anytime!'
+    : 'No home owned yet. Rent a Motel ($40) or buy Bayview Safehouse ($450).';
+  (el('btn-phone-buy-home') as HTMLButtonElement).disabled = s.safehouseOwned || s.cash < 450;
+  (el('btn-phone-sleep') as HTMLButtonElement).disabled = !s.safehouseOwned;
+  (el('btn-phone-rent') as HTMLButtonElement).disabled = s.cash < 40;
 
   // Rebuild hotbar only when weapon/ammo/selection changes (saves DOM churn)
   const hbKey = `${s.activeWeapon}|${s.ownedWeapons.join(',')}|${s.ownedWeapons.map((w) => s.ammo[w] ?? 0).join(',')}`;
@@ -449,11 +481,75 @@ function buildCustomizer() {
   drawPreview();
 }
 
+// Safe Dial Lock & ATM Frequency Hack Minigame state
+let mgActive: 'none' | 'safe' | 'hack' = 'none';
+let mgStage = 0;
+let safeAngle = 0;
+let safeDir = 1;
+let safeZoneStart = 45;
+let safeZoneWidth = 48;
+let hackPos = 10;
+let hackDir = 1;
+let hackZoneLeft = 35;
+let hackZoneWidth = 24;
+let hackTimer = 10;
+
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+}
+
+function updateSafeArc() {
+  const p1 = polarToCartesian(90, 90, 64, safeZoneStart);
+  const p2 = polarToCartesian(90, 90, 64, safeZoneStart + safeZoneWidth);
+  const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A 64 64 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  el('safe-zone-arc').setAttribute('d', d);
+}
+
+function updateDots(containerId: string, done: number) {
+  const spans = el(containerId).querySelectorAll('span');
+  spans.forEach((sp, i) => sp.classList.toggle('ok', i < done));
+}
+
+function startSafeMinigame() {
+  mgActive = 'safe';
+  mgStage = 0;
+  safeAngle = 0;
+  safeDir = 1;
+  safeZoneStart = 40 + Math.random() * 220;
+  safeZoneWidth = 52;
+  updateSafeArc();
+  updateDots('safe-dots', 0);
+}
+
+function startHackMinigame() {
+  mgActive = 'hack';
+  mgStage = 0;
+  hackPos = 10;
+  hackDir = 1;
+  hackTimer = 12;
+  hackZoneLeft = 22 + Math.random() * 52;
+  hackZoneWidth = 24;
+  el('hack-zone').style.left = `${hackZoneLeft}%`;
+  el('hack-zone').style.width = `${hackZoneWidth}%`;
+  updateDots('hack-dots', 0);
+}
+
+function showPhoneView(view: 'home' | 'bank' | 'property') {
+  el('phone-home').classList.toggle('hidden', view !== 'home');
+  el('phone-bank-view').classList.toggle('hidden', view !== 'bank');
+  el('phone-home-view').classList.toggle('hidden', view !== 'property');
+}
+
 const engine = new GameEngine(canvas, input, {
   onHud: updateHud,
   onTalkOpen: (npc, opts) => renderTalk(npc.name || 'CITIZEN', opts),
   onShopOpen: (t, s, items) => renderShop(t, s, items),
   onCraftOpen: (items) => renderCraft(items),
+  onMinigameOpen: (kind) => {
+    if (kind === 'safe') startSafeMinigame();
+    else startHackMinigame();
+  },
 });
 
 // Wire buttons
@@ -519,6 +615,123 @@ el('btn-craft').onclick = () => engine.openCraft();
 el('btn-craft-close').onclick = () => engine.resumeGame();
 el('btn-shop-close').onclick = () => engine.resumeGame();
 el('btn-talk-close').onclick = () => engine.resumeGame();
+el('btn-phone').onclick = () => {
+  showPhoneView('home');
+  engine.setMode('phone');
+};
+el('phone-btn-close').onclick = () => engine.resumeGame();
+el('phone-btn-save').onclick = () => {
+  engine.saveToSlot(engine.activeSlot);
+  engine.resumeGame();
+};
+el('phone-app-map').onclick = () => {
+  engine.setMode('map');
+  engine.renderMinimap(fullmap, false);
+};
+el('phone-app-bank').onclick = () => showPhoneView('bank');
+el('phone-bank-back').onclick = () => showPhoneView('home');
+el('btn-bank-dep-100').onclick = () => engine.bankDeposit(100);
+el('btn-bank-dep-all').onclick = () => {
+  if (latestHud) engine.bankDeposit(latestHud.cash);
+};
+el('btn-bank-wd-100').onclick = () => engine.bankWithdraw(100);
+el('btn-bank-wd-all').onclick = () => {
+  if (latestHud) engine.bankWithdraw(latestHud.bankCash);
+};
+
+el('phone-app-home').onclick = () => showPhoneView('property');
+el('phone-home-back').onclick = () => showPhoneView('home');
+el('btn-gps-motel').onclick = () => {
+  const c = engine.getStationCoords('motel');
+  if (c) engine.setWaypoint(c.tx, c.ty);
+  engine.resumeGame();
+};
+el('btn-gps-safe').onclick = () => {
+  const c = engine.getStationCoords('safehouse');
+  if (c) engine.setWaypoint(c.tx, c.ty);
+  engine.resumeGame();
+};
+el('btn-phone-rent').onclick = () => {
+  engine.rentMotel();
+  engine.resumeGame();
+};
+el('btn-phone-buy-home').onclick = () => engine.buySafehouse();
+el('btn-phone-sleep').onclick = () => {
+  engine.sleepAtHome(true);
+  engine.resumeGame();
+};
+
+// Interactive Safe Dial Lock buttons
+el('btn-safe-stop').onclick = () => {
+  if (mgActive !== 'safe') return;
+  const norm = ((safeAngle % 360) + 360) % 360;
+  const end = (safeZoneStart + safeZoneWidth) % 360;
+  const hit =
+    safeZoneStart < end
+      ? norm >= safeZoneStart && norm <= end
+      : norm >= safeZoneStart || norm <= end;
+  if (hit) {
+    mgStage++;
+    updateDots('safe-dots', mgStage);
+    if (mgStage >= 3) {
+      mgActive = 'none';
+      engine.completeMinigame(true);
+      return;
+    }
+    safeDir = -safeDir;
+    safeZoneWidth = Math.max(32, safeZoneWidth - 8);
+    safeZoneStart = Math.random() * 290;
+    updateSafeArc();
+  } else {
+    mgActive = 'none';
+    engine.completeMinigame(false);
+  }
+};
+el('btn-safe-cancel').onclick = () => {
+  mgActive = 'none';
+  engine.completeMinigame(false);
+};
+
+// Interactive ATM/Terminal Frequency Hack buttons
+el('btn-hack-lock').onclick = () => {
+  if (mgActive !== 'hack') return;
+  const hit = hackPos >= hackZoneLeft && hackPos <= hackZoneLeft + hackZoneWidth;
+  if (hit) {
+    mgStage++;
+    updateDots('hack-dots', mgStage);
+    if (mgStage >= 3) {
+      mgActive = 'none';
+      engine.completeMinigame(true);
+      return;
+    }
+    hackZoneWidth = Math.max(14, hackZoneWidth - 4);
+    hackZoneLeft = 14 + Math.random() * (80 - hackZoneWidth);
+    el('hack-zone').style.left = `${hackZoneLeft}%`;
+    el('hack-zone').style.width = `${hackZoneWidth}%`;
+    hackDir = -hackDir;
+  } else {
+    mgActive = 'none';
+    engine.completeMinigame(false);
+  }
+};
+el('btn-hack-cancel').onclick = () => {
+  mgActive = 'none';
+  engine.completeMinigame(false);
+};
+
+// Interactive 224x168 GPS Map click-to-pin waypoint
+fullmap.onclick = (e) => {
+  const rect = fullmap.getBoundingClientRect();
+  const tx = Math.floor(((e.clientX - rect.left) / rect.width) * WORLD_W);
+  const ty = Math.floor(((e.clientY - rect.top) / rect.height) * WORLD_H);
+  engine.setWaypoint(tx, ty);
+  engine.renderMinimap(fullmap, false);
+};
+el('btn-map-clear').onclick = () => {
+  engine.clearWaypoint();
+  engine.renderMinimap(fullmap, false);
+};
+
 el('btn-map').onclick = () => {
   engine.setMode('map');
   engine.renderMinimap(fullmap, false);
@@ -545,11 +758,38 @@ el('btn-go-saves').onclick = () => {
 // Main loop
 let last = performance.now();
 function loop(now: number) {
-  const dt = (now - last) / 1000;
+  const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   engine.step(dt);
   engine.render();
   if (engine.mode === 'playing') engine.renderMinimap(minimap, true);
+  if (engine.mode === 'map') engine.renderMinimap(fullmap, false);
+
+  // Animate active minigame smoothly
+  if (mgActive === 'safe' && engine.mode === 'minigame_safe') {
+    const spd = 135 + mgStage * 55;
+    safeAngle = (safeAngle + safeDir * spd * dt + 360) % 360;
+    const tip = polarToCartesian(90, 90, 68, safeAngle);
+    el('safe-needle').setAttribute('x2', tip.x.toFixed(1));
+    el('safe-needle').setAttribute('y2', tip.y.toFixed(1));
+  } else if (mgActive === 'hack' && engine.mode === 'minigame_hack') {
+    const spd = 72 + mgStage * 28;
+    hackPos += hackDir * spd * dt;
+    if (hackPos >= 96) {
+      hackPos = 96;
+      hackDir = -1;
+    } else if (hackPos <= 2) {
+      hackPos = 2;
+      hackDir = 1;
+    }
+    el('hack-bar').style.left = `${hackPos}%`;
+    hackTimer -= dt;
+    el('hack-timer-fill').style.width = `${Math.max(0, (hackTimer / 12) * 100)}%`;
+    if (hackTimer <= 0) {
+      mgActive = 'none';
+      engine.completeMinigame(false);
+    }
+  }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

@@ -299,6 +299,43 @@ export interface Actor {
   dead: boolean;
   buildingId?: number;
   warnedPlayer?: boolean;
+  knockVx?: number;
+  knockVy?: number;
+  knockTimer?: number;
+  knockWallBreak?: boolean;
+}
+
+export type AnimalSpecies = 'dog' | 'cat' | 'deer' | 'pigeon';
+
+export interface Animal {
+  id: number;
+  species: AnimalSpecies;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  state: 'wander' | 'idle' | 'flee';
+  timer: number;
+  hurtTimer: number;
+  hopPhase: number;
+  dead: boolean;
+}
+
+export interface Corpse {
+  x: number;
+  y: number;
+  angle: number;
+  shirtColor: string;
+  skinColor: string;
+  hairColor: string;
+  hatColor: string;
+  bloodRadius: number;
+  isAnimal?: boolean;
+  species?: AnimalSpecies;
 }
 
 export type VehicleType =
@@ -428,7 +465,9 @@ export type StationType =
   | 'chop_shop'
   | 'black_market'
   | 'diner'
-  | 'gym';
+  | 'gym'
+  | 'motel'
+  | 'safehouse';
 
 export interface Station {
   id: number;
@@ -524,12 +563,17 @@ export interface InputState {
   craftPressed: boolean;
   driveBoostHeld: boolean;
   driveBrakeHeld: boolean;
+  driveGasHeld?: boolean;
+  driveSteerLeft?: boolean;
+  driveSteerRight?: boolean;
+  driveHornPressed?: boolean;
+  chargeHeld?: boolean;
   weaponCycle: number;
   selectWeaponIdx: number;
 }
 
 export interface ContextAction {
-  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag';
+  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse';
   label: string;
   subLabel: string;
 }
@@ -548,7 +592,10 @@ export interface HudSnapshot {
     | 'talk'
     | 'customizer'
     | 'saves'
-    | 'stats';
+    | 'stats'
+    | 'phone'
+    | 'minigame_safe'
+    | 'minigame_hack';
   hp: number;
   maxHp: number;
   armor: number;
@@ -598,4 +645,11 @@ export interface HudSnapshot {
   activeSlot: number;
   npcCount: number;
   disguiseHeatWarning: boolean;
+  bankCash: number;
+  safehouseOwned: boolean;
+  motelRented: boolean;
+  waypoint: { x: number; y: number; distM: number } | null;
+  meleeCharge: number;
+  corpseCount: number;
+  animalCount: number;
 }

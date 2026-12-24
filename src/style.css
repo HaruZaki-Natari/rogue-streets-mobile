@@ -821,6 +821,203 @@ canvas#game {
   border: 2.5px solid var(--amber);
   border-radius: 6px;
   width: 100%;
-  max-width: 400px;
+  max-width: 480px;
   height: auto;
+  cursor: crosshair;
+  image-rendering: pixelated;
 }
+
+/* =========================================================
+   v6.0 Pocket Smartphone, GPS Badge & Dedicated Driving Controls
+   ========================================================= */
+.mini-btn.phone {
+  border-color: var(--amber);
+  color: var(--gold-soft);
+  padding: 4px 8px;
+}
+
+.gps-badge {
+  background: rgba(14, 116, 144, 0.92);
+  border: 1.5px solid var(--cyan);
+  color: #e0f2fe;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 4px;
+  box-shadow: 0 2px 0 #082f49;
+}
+
+/* Dedicated Mobile Driving Controls */
+.drive-steer-wrap {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+.act-btn.steer {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 12px;
+  font-size: 24px;
+  border-color: var(--bevel-light);
+  background: linear-gradient(180deg, #3a322a, #191512);
+}
+.veh-top-btns {
+  display: flex;
+  gap: 6px;
+}
+.act-btn.veh.sm-veh {
+  position: relative;
+  width: 52px;
+  height: 44px;
+  border-radius: 8px;
+  font-size: 9px;
+}
+.act-btn.veh.pedal {
+  position: relative;
+  width: 64px;
+  height: 82px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.act-btn.veh.pedal.gas {
+  border-color: var(--emerald);
+  color: #bbf7d0;
+  background: linear-gradient(180deg, #166534, #052e16);
+}
+.act-btn.veh.pedal.brk {
+  border-color: var(--crimson);
+  color: #fecaca;
+  background: linear-gradient(180deg, #991b1b, #450a0a);
+}
+
+/* Pocket Smartphone Frame */
+.phone-frame {
+  width: min(310px, 92vw);
+  background: #171412;
+  border: 4px solid #6e6357;
+  box-shadow: 0 0 0 2px #0c0a08, 0 8px 0 rgba(0,0,0,0.65);
+  border-radius: 26px;
+  overflow: hidden;
+  padding: 10px 12px 14px;
+}
+.phone-notch {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--muted);
+  border-bottom: 1.5px solid #2e2822;
+  padding: 2px 6px 7px;
+  margin-bottom: 10px;
+}
+.phone-sig { color: var(--amber); }
+.phone-body { display: flex; flex-direction: column; gap: 10px; }
+.phone-wallet {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  background: #241f1b;
+  border: 1.5px solid #4a4239;
+  border-radius: 10px;
+  padding: 8px 10px;
+  text-align: center;
+}
+.phone-wallet small { display: block; font-size: 9px; color: var(--muted); }
+.phone-wallet b { font-size: 16px; color: var(--emerald); }
+.phone-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.phone-app {
+  border: 2px solid #4a4239;
+  border-radius: 12px;
+  padding: 12px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  color: var(--cream);
+  background: #28231e;
+  box-shadow: 0 3px 0 #0c0a08;
+}
+.phone-app span { font-size: 12px; font-weight: 900; }
+.phone-app small { font-size: 8px; color: #e7e5e4; opacity: 0.85; }
+.phone-app.amber { border-color: #f59e0b; background: #451a03; }
+.phone-app.sky { border-color: #38bdf8; background: #0c4a6e; }
+.phone-app.green { border-color: #22c55e; background: #052e16; }
+.phone-app.slate { border-color: #94a3b8; background: #1e293b; }
+.phone-app.orange { border-color: #f97316; background: #431407; }
+.phone-app.rose { border-color: #f43f5e; background: #4c0519; }
+.phone-footer-btns {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+.phone-footer-btns .btn { flex: 1; }
+
+/* Minigames (Safe Dial & ATM Hack) */
+.mg-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+.mg-dots span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #2e2822;
+  border: 2px solid #6e6357;
+}
+.mg-dots span.ok {
+  background: #22c55e;
+  border-color: #bbf7d0;
+}
+#safe-dial-svg {
+  display: block;
+  margin: 4px auto 8px;
+}
+.hack-track {
+  position: relative;
+  height: 36px;
+  background: #0f0d0b;
+  border: 2px solid #6e6357;
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 10px 0 8px;
+}
+.hack-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(34, 197, 94, 0.35);
+  border-left: 2px solid #4ade80;
+  border-right: 2px solid #4ade80;
+}
+.hack-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 8px;
+  border-radius: 3px;
+  background: #facc15;
+  box-shadow: 0 0 8px #facc15;
+}
+.hack-timer-bg {
+  height: 8px;
+  background: #100e0c;
+  border: 1px solid #4a4239;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.hack-timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e);
+  width: 100%;
+}
+

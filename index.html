@@ -6,10 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="description" content="Rogue Streets v5.2 - Raised 2.5D pixel-art open-world metropolis with pre-rendered sprites, tall brick facades, 12 districts, cutaway buildings, and freelance contracts." />
-    <meta property="og:title" content="Rogue Streets v5.2" />
-    <meta property="og:description" content="Raised 2.5D pixel-art open-world metropolis with pre-rendered sprites, tall brick facades, 12 districts, 12 vehicles, and live faction AI." />
-    <title>Rogue Streets v5.2</title>
+    <meta name="description" content="Rogue Streets v6.0 - Massive 224x168 Vice-Bayshore open world with pre-rendered 2.5D pixel sprites, charge wall-smash combat, wildlife, smartphone apps, minigames, and dedicated driving controls." />
+    <meta property="og:title" content="Rogue Streets v6.0" />
+    <meta property="og:description" content="Massive 224x168 Vice-Bayshore pixel-art open world with 12 districts, wildlife, charge melee physics, smartphone apps, and safehouses." />
+    <title>Rogue Streets v6.0</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -72,19 +72,11 @@
         </div>
 
         <div class="mini-btns">
-          <button id="btn-stats" class="mini-btn" title="Stats">
-            <svg viewBox="0 0 16 16" width="12" height="12"><path fill="currentColor" d="M2 14h2V7H2v7zm5 0h2V3H7v11zm5 0h2V9h-2v5z"/></svg>
-            <span>STA</span>
+          <button id="btn-phone" class="mini-btn phone" title="Smartphone">
+            <svg viewBox="0 0 16 16" width="12" height="12"><path fill="currentColor" d="M4 1h8a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1zm1 2v9h6V3H5zm3 10a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5z"/></svg>
+            <span>PHONE</span>
           </button>
-          <button id="btn-quests" class="mini-btn" title="Contracts">
-            <svg viewBox="0 0 16 16" width="12" height="12"><path fill="currentColor" d="M3 2h10v12H3V2zm2 3v1.5h6V5H5zm0 3v1.5h6V8H5zm0 3v1.5h4V11H5z"/></svg>
-            <span>JOB</span>
-          </button>
-          <button id="btn-craft" class="mini-btn" title="Craft">
-            <svg viewBox="0 0 16 16" width="12" height="12"><path fill="currentColor" d="M10.5 2a3.5 3.5 0 0 0-3.2 4.9L2.4 11.8l1.8 1.8 4.9-4.9A3.5 3.5 0 0 0 14 5.5l-2 2-1.5-1.5 2-2A3.5 3.5 0 0 0 10.5 2z"/></svg>
-            <span>CRF</span>
-          </button>
-          <button id="btn-map" class="mini-btn" title="Full Map">
+          <button id="btn-map" class="mini-btn" title="GPS World Map">
             <svg viewBox="0 0 16 16" width="12" height="12"><path fill="currentColor" d="M1 3l4-1 6 2 4-1v10l-4 1-6-2-4 1V3zm5 1v7l4 1.3V5.3L6 4z"/></svg>
             <span>MAP</span>
           </button>
@@ -92,6 +84,7 @@
             <svg viewBox="0 0 16 16" width="12" height="12"><path fill="currentColor" d="M4 2h3v12H4V2zm5 0h3v12H9V2z"/></svg>
           </button>
         </div>
+        <div id="gps-badge" class="gps-badge hidden"></div>
       </div>
 
       <div id="event-banner" class="event-banner hidden"></div>
@@ -108,6 +101,11 @@
             <span class="joy-arrow left"></span>
             <span class="joy-arrow right"></span>
             <div id="joy-left-knob" class="joy-knob"></div>
+          </div>
+          <!-- Dedicated steering buttons swapped in when driving -->
+          <div id="drive-left-controls" class="drive-steer-wrap hidden">
+            <button id="tbtn-steer-l" class="act-btn steer" aria-label="Steer Left">◀</button>
+            <button id="tbtn-steer-r" class="act-btn steer" aria-label="Steer Right">▶</button>
           </div>
           <!-- Context-sensitive single action button adjacent to joystick -->
           <button id="tbtn-use" class="ctx-btn hidden">
@@ -154,10 +152,14 @@
           <!-- Vehicle controls (swapped in when driving) -->
           <div id="vehicle-controls" class="hidden">
             <div class="veh-speed" id="veh-speed-txt">0 MPH</div>
+            <div class="veh-top-btns">
+              <button id="tbtn-horn" class="act-btn veh sm-veh">HORN</button>
+              <button id="tbtn-boost" class="act-btn veh sm-veh boost">NITRO</button>
+              <button id="tbtn-exit" class="act-btn veh sm-veh exit">EXIT</button>
+            </div>
             <div class="veh-btns">
-              <button id="tbtn-brake" class="act-btn veh">BRK</button>
-              <button id="tbtn-boost" class="act-btn veh boost">NITRO</button>
-              <button id="tbtn-exit" class="act-btn veh exit">EXIT</button>
+              <button id="tbtn-brake" class="act-btn veh pedal brk">BRK</button>
+              <button id="tbtn-gas" class="act-btn veh pedal gas">GAS</button>
             </div>
           </div>
         </div>
@@ -171,9 +173,9 @@
         <div class="emblem-box">
           <span class="rivet tl"></span><span class="rivet tr"></span>
           <span class="rivet bl"></span><span class="rivet br"></span>
-          <div class="ver-tag">v5.2 DIORAMA</div>
+          <div class="ver-tag">v6.0 VICE COUNTY</div>
           <h1 class="title">ROGUE<br/>STREETS</h1>
-          <p class="subtitle">METROPOLIS 160×128 · 12 DISTRICTS · LIVE AI</p>
+          <p class="subtitle">BAYSHORE 224×168 · 12 DISTRICTS · LIVE AI</p>
         </div>
 
         <nav class="title-menu">
@@ -304,14 +306,116 @@
       </div>
     </div>
 
-    <!-- Full Map Modal -->
+    <!-- Full Map Modal (Tap anywhere to set GPS pin!) -->
     <div id="map-modal" class="overlay hidden">
-      <div class="panel">
+      <div class="panel wide">
         <div class="panel-head">
-          <h2>CITY MAP (160×128)</h2>
-          <button id="btn-map-close" class="btn sm ghost">CLOSE</button>
+          <div>
+            <h2>CITY MAP (224×168)</h2>
+            <p id="map-gps-info" class="muted">Tap anywhere to drop a GPS waypoint pin</p>
+          </div>
+          <div class="head-actions">
+            <button id="btn-map-clear" class="btn sm">CLEAR PIN</button>
+            <button id="btn-map-close" class="btn sm ghost">CLOSE</button>
+          </div>
         </div>
-        <canvas id="fullmap-canvas" width="400" height="320"></canvas>
+        <canvas id="fullmap-canvas" width="448" height="336"></canvas>
+      </div>
+    </div>
+
+    <!-- Pocket Smartphone Modal -->
+    <div id="phone-modal" class="overlay hidden">
+      <div class="phone-frame">
+        <div class="phone-notch">
+          <span id="phone-clock">08:00</span>
+          <span class="phone-sig">5G · BAYSHORE</span>
+        </div>
+        <div id="phone-home" class="phone-body">
+          <div class="phone-wallet">
+            <div><small>CASH</small><b id="phone-cash">$0</b></div>
+            <div><small>BANK</small><b id="phone-bank">$0</b></div>
+          </div>
+          <div class="phone-grid">
+            <button id="btn-quests" class="phone-app amber"><span>JOB</span><small>Contracts</small></button>
+            <button id="phone-app-map" class="phone-app sky"><span>GPS</span><small>World Map</small></button>
+            <button id="phone-app-bank" class="phone-app green"><span>BANK</span><small>Vault Cash</small></button>
+            <button id="btn-stats" class="phone-app slate"><span>BIO</span><small>Skills</small></button>
+            <button id="btn-craft" class="phone-app orange"><span>FIX</span><small>Craft Gear</small></button>
+            <button id="phone-app-home" class="phone-app rose"><span>HOME</span><small>Motel/Safe</small></button>
+          </div>
+          <div class="phone-footer-btns">
+            <button id="phone-btn-save" class="btn sm">SAVE</button>
+            <button id="phone-btn-close" class="btn sm primary">CLOSE</button>
+          </div>
+        </div>
+        <div id="phone-bank-view" class="phone-body hidden">
+          <div class="panel-head">
+            <h3>BAYSHORE BANK</h3>
+            <button id="phone-bank-back" class="btn sm ghost">BACK</button>
+          </div>
+          <div class="phone-wallet">
+            <div><small>POCKET</small><b id="bank-pocket">$0</b></div>
+            <div><small>VAULT</small><b id="bank-vault">$0</b></div>
+          </div>
+          <div class="stack-btns">
+            <button id="btn-bank-dep-100" class="btn primary">DEPOSIT $100</button>
+            <button id="btn-bank-dep-all" class="btn">DEPOSIT ALL</button>
+            <button id="btn-bank-wd-100" class="btn">WITHDRAW $100</button>
+            <button id="btn-bank-wd-all" class="btn ghost">WITHDRAW ALL</button>
+          </div>
+        </div>
+        <div id="phone-home-view" class="phone-body hidden">
+          <div class="panel-head">
+            <h3>MOTEL & SAFEHOUSE</h3>
+            <button id="phone-home-back" class="btn sm ghost">BACK</button>
+          </div>
+          <p id="phone-home-status" class="muted"></p>
+          <div class="stack-btns">
+            <button id="btn-gps-motel" class="btn">PIN CITY MOTEL ($40)</button>
+            <button id="btn-gps-safe" class="btn">PIN SAFEHOUSE ($450)</button>
+            <button id="btn-phone-rent" class="btn primary">RENT MOTEL NIGHT ($40)</button>
+            <button id="btn-phone-buy-home" class="btn primary">BUY SAFEHOUSE ($450)</button>
+            <button id="btn-phone-sleep" class="btn">SLEEP FREE (OWNED)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Safe Dial Lock Minigame Modal -->
+    <div id="safe-modal" class="overlay hidden">
+      <div class="panel narrow">
+        <h2>CRACK THE SAFE</h2>
+        <p class="muted">Stop the needle in the green zone (3 tumblers)</p>
+        <div class="mg-dots" id="safe-dots"><span></span><span></span><span></span></div>
+        <svg id="safe-dial-svg" viewBox="0 0 180 180" width="168" height="168">
+          <circle cx="90" cy="90" r="76" fill="#181411" stroke="#6e6357" stroke-width="6"/>
+          <circle cx="90" cy="90" r="64" fill="none" stroke="#3a322a" stroke-width="10"/>
+          <path id="safe-zone-arc" fill="none" stroke="#22c55e" stroke-width="12" stroke-linecap="round"/>
+          <line id="safe-needle" x1="90" y1="90" x2="90" y2="22" stroke="#facc15" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="90" cy="90" r="10" fill="#d97706" stroke="#fef08a" stroke-width="2"/>
+        </svg>
+        <div class="stack-btns">
+          <button id="btn-safe-stop" class="btn primary">STOP DIAL</button>
+          <button id="btn-safe-cancel" class="btn ghost">ABORT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ATM / Terminal Frequency Hack Minigame Modal -->
+    <div id="hack-modal" class="overlay hidden">
+      <div class="panel narrow">
+        <h2>SYSTEM BREACH</h2>
+        <p class="muted">Lock the signal inside the target band (3 steps)</p>
+        <div class="mg-dots" id="hack-dots"><span></span><span></span><span></span></div>
+        <div class="hack-track">
+          <div id="hack-zone" class="hack-zone"></div>
+          <div id="hack-bar" class="hack-bar"></div>
+        </div>
+        <div class="hack-timer-bg"><div id="hack-timer-fill" class="hack-timer-fill"></div></div>
+        <div class="stack-btns">
+          <button id="btn-hack-lock" class="btn primary">LOCK SIGNAL</button>
+          <button id="btn-hack-cancel" class="btn ghost">DISCONNECT</button>
+        </div>
       </div>
     </div>
 

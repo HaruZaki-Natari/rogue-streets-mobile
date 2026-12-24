@@ -2,8 +2,14 @@ import asphaltUrl from '../assets/images/tex_ground_asphalt_1798132103857.jpg';
 import sidewalkUrl from '../assets/images/tex_sidewalk_stone_1798132104194.jpg';
 import brickUrl from '../assets/images/tex_downtown_brick_1798132101812.jpg';
 import roofUrl from '../assets/images/tex_roof_tar_1798132104367.jpg';
+import grassUrl from '../assets/images/tex_grass_lush_1798133145542.jpg';
+import waterUrl from '../assets/images/tex_water_ocean_1798133145252.jpg';
+import woodFloorUrl from '../assets/images/tex_interior_wood_1798133146245.jpg';
 import treesSheetUrl from '../assets/images/sprite_trees_sheet_1798132106091.jpg';
 import vehiclesSheetUrl from '../assets/images/sprite_vehicles_sheet_1798132105722.jpg';
+import vehiclesExtraUrl from '../assets/images/sprite_vehicles_extra_1798133146107.jpg';
+import propsSheetUrl from '../assets/images/sprite_props_sheet_1798133147149.jpg';
+import animalsSheetUrl from '../assets/images/sprite_animals_sheet_1798133148278.jpg';
 
 export interface SpriteSlice {
   canvas: HTMLCanvasElement;
@@ -18,6 +24,9 @@ export interface SpriteAtlasState {
     sidewalk: CanvasPattern | null;
     brick: CanvasPattern | null;
     roof: CanvasPattern | null;
+    grass: CanvasPattern | null;
+    water: CanvasPattern | null;
+    woodFloor: CanvasPattern | null;
   };
   trees: {
     tree: SpriteSlice | null;
@@ -30,6 +39,22 @@ export interface SpriteAtlasState {
     taxi: SpriteSlice | null;
     cop: SpriteSlice | null;
     armored_van: SpriteSlice | null;
+    muscle: SpriteSlice | null;
+    firetruck: SpriteSlice | null;
+    ambulance: SpriteSlice | null;
+    garbage: SpriteSlice | null;
+  };
+  props: {
+    dumpster: SpriteSlice | null;
+    hydrant: SpriteSlice | null;
+    crate: SpriteSlice | null;
+    barrel_explosive: SpriteSlice | null;
+  };
+  animals: {
+    dog: SpriteSlice | null;
+    cat: SpriteSlice | null;
+    deer: SpriteSlice | null;
+    pigeon: SpriteSlice | null;
   };
 }
 
@@ -40,6 +65,9 @@ export const ATLAS: SpriteAtlasState = {
     sidewalk: null,
     brick: null,
     roof: null,
+    grass: null,
+    water: null,
+    woodFloor: null,
   },
   trees: {
     tree: null,
@@ -52,6 +80,22 @@ export const ATLAS: SpriteAtlasState = {
     taxi: null,
     cop: null,
     armored_van: null,
+    muscle: null,
+    firetruck: null,
+    ambulance: null,
+    garbage: null,
+  },
+  props: {
+    dumpster: null,
+    hydrant: null,
+    crate: null,
+    barrel_explosive: null,
+  },
+  animals: {
+    dog: null,
+    cat: null,
+    deer: null,
+    pigeon: null,
   },
 };
 
@@ -105,7 +149,6 @@ function extractChromaSprite(
   const id = wctx.getImageData(0, 0, sw, sh);
   const d = id.data;
 
-  // Chroma-key pure magenta + anti-spill desaturation on boundary fringes
   for (let i = 0; i < d.length; i += 4) {
     const r = d[i];
     const g = d[i + 1];
@@ -116,7 +159,6 @@ function extractChromaSprite(
     if (r > 160 && b > 160 && g < 115 && magentaScore > 65) {
       d[i + 3] = 0;
     } else if (magentaScore > 32 && rbMin > 120 && Math.abs(r - b) < 75) {
-      // Soft feather + pink spill removal around dark pixel outlines
       const t = Math.min(1, (magentaScore - 32) / 55);
       d[i + 3] = Math.round(d[i + 3] * (1 - t));
       const clamp = Math.min(rbMin, g + 26);
@@ -126,7 +168,6 @@ function extractChromaSprite(
   }
   wctx.putImageData(id, 0, 0);
 
-  // Tight bounding-box crop
   let minX = sw;
   let minY = sh;
   let maxX = 0;
@@ -177,10 +218,19 @@ export function initSpriteAtlas(): void {
     loadImage(sidewalkUrl),
     loadImage(brickUrl),
     loadImage(roofUrl),
+    loadImage(grassUrl),
+    loadImage(waterUrl),
+    loadImage(woodFloorUrl),
     loadImage(treesSheetUrl),
     loadImage(vehiclesSheetUrl),
+    loadImage(vehiclesExtraUrl),
+    loadImage(propsSheetUrl),
+    loadImage(animalsSheetUrl),
   ]).then((res) => {
-    const [rAsph, rSide, rBrick, rRoof, rTrees, rVeh] = res;
+    const [
+      rAsph, rSide, rBrick, rRoof, rGrass, rWater, rWood,
+      rTrees, rVeh1, rVeh2, rProps, rAnimals,
+    ] = res;
 
     if (rAsph.status === 'fulfilled') {
       ATLAS.patterns.asphalt = patCtx.createPattern(makePatternCanvas(rAsph.value, 96), 'repeat');
@@ -194,20 +244,50 @@ export function initSpriteAtlas(): void {
     if (rRoof.status === 'fulfilled') {
       ATLAS.patterns.roof = patCtx.createPattern(makePatternCanvas(rRoof.value, 96), 'repeat');
     }
+    if (rGrass.status === 'fulfilled') {
+      ATLAS.patterns.grass = patCtx.createPattern(makePatternCanvas(rGrass.value, 96), 'repeat');
+    }
+    if (rWater.status === 'fulfilled') {
+      ATLAS.patterns.water = patCtx.createPattern(makePatternCanvas(rWater.value, 96), 'repeat');
+    }
+    if (rWood.status === 'fulfilled') {
+      ATLAS.patterns.woodFloor = patCtx.createPattern(makePatternCanvas(rWood.value, 96), 'repeat');
+    }
+
     if (rTrees.status === 'fulfilled') {
       const img = rTrees.value;
-      // 14px seam inset cleanly removes the black quadrant divider crosshair
       ATLAS.trees.tree = extractChromaSprite(img, 0, 0, 14, 160);
       ATLAS.trees.pine = extractChromaSprite(img, 1, 0, 14, 160);
       ATLAS.trees.autumn_tree = extractChromaSprite(img, 0, 1, 14, 160);
       ATLAS.trees.palm = extractChromaSprite(img, 1, 1, 14, 160);
     }
-    if (rVeh.status === 'fulfilled') {
-      const img = rVeh.value;
+    if (rVeh1.status === 'fulfilled') {
+      const img = rVeh1.value;
       ATLAS.vehicles.car = extractChromaSprite(img, 0, 0, 10, 160);
       ATLAS.vehicles.taxi = extractChromaSprite(img, 1, 0, 10, 160);
       ATLAS.vehicles.cop = extractChromaSprite(img, 0, 1, 10, 160);
       ATLAS.vehicles.armored_van = extractChromaSprite(img, 1, 1, 10, 160);
+    }
+    if (rVeh2.status === 'fulfilled') {
+      const img = rVeh2.value;
+      ATLAS.vehicles.muscle = extractChromaSprite(img, 0, 0, 10, 160);
+      ATLAS.vehicles.firetruck = extractChromaSprite(img, 1, 0, 10, 170);
+      ATLAS.vehicles.ambulance = extractChromaSprite(img, 0, 1, 10, 165);
+      ATLAS.vehicles.garbage = extractChromaSprite(img, 1, 1, 10, 170);
+    }
+    if (rProps.status === 'fulfilled') {
+      const img = rProps.value;
+      ATLAS.props.dumpster = extractChromaSprite(img, 0, 0, 14, 96);
+      ATLAS.props.hydrant = extractChromaSprite(img, 1, 0, 14, 96);
+      ATLAS.props.crate = extractChromaSprite(img, 0, 1, 14, 96);
+      ATLAS.props.barrel_explosive = extractChromaSprite(img, 1, 1, 14, 96);
+    }
+    if (rAnimals.status === 'fulfilled') {
+      const img = rAnimals.value;
+      ATLAS.animals.dog = extractChromaSprite(img, 0, 0, 14, 96);
+      ATLAS.animals.cat = extractChromaSprite(img, 1, 0, 14, 96);
+      ATLAS.animals.deer = extractChromaSprite(img, 0, 1, 14, 110);
+      ATLAS.animals.pigeon = extractChromaSprite(img, 1, 1, 14, 80);
     }
 
     ATLAS.ready = true;

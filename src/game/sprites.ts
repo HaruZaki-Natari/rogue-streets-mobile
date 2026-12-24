@@ -1576,6 +1576,36 @@ export function drawProp(
       ctx.fillStyle = '#e0f2fe'; ctx.fillRect(x + 22, y + 11 + bob, 4, 8);
       break;
     }
+
+    case 'factory_bench': {
+      const pulse = Math.sin(time * 7 + tx) > 0;
+      ctx.fillStyle = 'rgba(0,0,0,0.36)'; ctx.fillRect(x + 2, y + 11, 30, 19);
+      ctx.fillStyle = '#0f1419'; ctx.fillRect(x + 1, y + 2, 30, 26);
+      ctx.fillStyle = '#475569'; ctx.fillRect(x + 2, y + 3, 28, 16);
+      ctx.fillStyle = '#334155'; ctx.fillRect(x + 2, y + 19, 28, 8);
+      // Hazard stripe & hydraulic press head
+      ctx.fillStyle = '#facc15'; ctx.fillRect(x + 3, y + 17, 26, 3);
+      ctx.fillStyle = '#0f172a';
+      for (let hx = x + 5; hx < x + 27; hx += 6) ctx.fillRect(hx, y + 17, 3, 3);
+      ctx.fillStyle = '#94a3b8'; ctx.fillRect(x + 9, y + 4, 14, 8);
+      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(x + 11, y + 5, 10, 4);
+      ctx.fillStyle = pulse ? '#22c55e' : '#f59e0b';
+      ctx.fillRect(x + 24, y + 5, 4, 4);
+      break;
+    }
+
+    case 'timber_pile':
+      ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fillRect(x + 3, y + 14, 28, 15);
+      ctx.fillStyle = '#0f1419'; ctx.fillRect(x + 2, y + 6, 28, 22);
+      // Stacked cut pine logs with bright wood-ring ends
+      for (const [lx, ly] of [[4, 18], [13, 18], [21, 18], [8, 11], [17, 11], [12, 5]] as const) {
+        ctx.fillStyle = '#78350f'; ctx.fillRect(x + lx, y + ly, 8, 8);
+        ctx.fillStyle = '#92400e'; ctx.fillRect(x + lx + 1, y + ly + 1, 6, 6);
+        ctx.fillStyle = '#f5d0a9'; ctx.fillRect(x + lx + 2, y + ly + 2, 4, 4);
+        ctx.fillStyle = '#b45309'; ctx.fillRect(x + lx + 3, y + ly + 3, 2, 2);
+      }
+      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(x + 22, y + 8, 6, 2);
+      break;
   }
 
   if (hpRatio < 0.7 && hpRatio > 0 && prop !== 'rug' && prop !== 'door') {
@@ -1648,6 +1678,9 @@ export function drawBuildingExteriorAndRoof(
   ctx.fillRect(px + pw - 9, wallTop + 2, 4, wallH - 3); // vertical metal drainpipe
   ctx.fillStyle = '#2c333d';
   ctx.fillRect(px, py + ph - 5, pw, 5);
+  // Subtle sidewalk ambient occlusion along base of façade
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(px, py + ph, pw, 4);
 
   if (wallH >= 52) {
     ctx.fillStyle = 'rgba(10, 14, 20, 0.65)';
@@ -1818,17 +1851,38 @@ export function drawLayeredCharacter(
   app: CharacterAppearance,
   x: number,
   y: number,
-  opts: { scale?: number; walkPhase?: number; angle?: number; weapon?: WeaponId; swinging?: boolean } = {}
+  opts: {
+    scale?: number;
+    walkPhase?: number;
+    angle?: number;
+    weapon?: WeaponId;
+    swinging?: boolean;
+    punchProgress?: number;
+    punchHand?: 0 | 1;
+    chargeRatio?: number;
+    hurtFlash?: boolean;
+  } = {}
 ) {
   const scale = opts.scale ?? 1;
   const wp = opts.walkPhase ?? 0;
   const stride = Math.sin(wp) * 3.5;
   const bob = Math.abs(Math.sin(wp)) * 1.4;
   const dir = facingFromAngle(opts.angle ?? Math.PI / 2);
+  const punchP = opts.punchProgress ?? 0;
+  const punchHand = opts.punchHand ?? 0;
+  const chargeRatio = opts.chargeRatio ?? 0;
 
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
+
+  if (chargeRatio > 0.08) {
+    ctx.strokeStyle = chargeRatio >= 0.45 ? 'rgba(249, 115, 22, 0.85)' : 'rgba(250, 204, 21, 0.72)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 6, 13 + chargeRatio * 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, chargeRatio));
+    ctx.stroke();
+  }
 
   ctx.fillStyle = 'rgba(0,0,0,0.34)';
   ctx.beginPath(); ctx.ellipse(0, 11, 10, 4.5, 0, 0, Math.PI * 2); ctx.fill();
@@ -1875,7 +1929,10 @@ export function drawLayeredCharacter(
     const tw = isSide ? 11 : 14;
     const tx0 = isSide ? -5 : -7;
     ctx.fillStyle = '#0c0f14'; ctx.fillRect(tx0 - 1, -8, tw + 2, 14);
-    ctx.fillStyle = app.topColor; ctx.fillRect(tx0, -7, tw, 12);
+    ctx.fillStyle = opts.hurtFlash ? '#ffffff' : app.topColor; ctx.fillRect(tx0, -7, tw, 12);
+    // 2.5D top highlight & lower crease shadow on torso
+    ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(tx0, -7, tw, 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(tx0, 2, tw, 3);
 
     if (dir !== 'up') {
       if (app.top === 'tank') {
@@ -1906,18 +1963,27 @@ export function drawLayeredCharacter(
       ctx.fillStyle = '#64748b'; ctx.fillRect(tx0 + 1, -5, tw - 2, 7);
     }
 
+    const windup = chargeRatio > 0.08 ? -3 * Math.min(1, chargeRatio) : 0;
+    const leftPunchExt = opts.weapon === 'fists' && punchP > 0 && punchHand === 0 ? punchP * 7.5 : 0;
+    const rightPunchExt = opts.weapon === 'fists' && punchP > 0 && punchHand === 1 ? punchP * 7.5 : 0;
     ctx.fillStyle = app.skinColor;
     if (isSide) {
-      ctx.fillRect(-1 + stride * 0.45, -4, 4, 7);
+      const ext = Math.max(leftPunchExt, rightPunchExt);
+      ctx.fillRect(-1 + stride * 0.45 + ext + windup, -4, 4 + ext * 0.35, 7);
+      if (ext > 2.5) {
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(4 + ext, -3, 3, 4);
+      }
     } else {
-      ctx.fillRect(-9, -6 - stride * 0.35, 3, 7);
-      ctx.fillRect(6, -6 + stride * 0.35, 3, 7);
+      const punchDy = dir === 'up' ? -1 : 1;
+      ctx.fillRect(-9, -6 - stride * 0.35 + leftPunchExt * punchDy - windup, 3.5, 7);
+      ctx.fillRect(6, -6 + stride * 0.35 + rightPunchExt * punchDy - windup, 3.5, 7);
     }
 
     const hw = isSide ? 11 : 12;
     const hx0 = isSide ? -5 : -6;
     ctx.fillStyle = '#0c0f14'; ctx.fillRect(hx0 - 1, -19, hw + 2, 13);
-    ctx.fillStyle = app.skinColor; ctx.fillRect(hx0, -18, hw, 11);
+    ctx.fillStyle = opts.hurtFlash ? '#ffffff' : app.skinColor; ctx.fillRect(hx0, -18, hw, 11);
 
     if (dir === 'up') {
       ctx.fillStyle = app.hairColor; ctx.fillRect(-6, -20, 12, 12);
@@ -2034,6 +2100,20 @@ export function drawLayeredCharacter(
     ctx.restore();
   }
 
+  // Forward punch lunge streak along aim angle
+  if (opts.weapon === 'fists' && punchP > 0.15) {
+    ctx.save();
+    ctx.rotate(opts.angle ?? 0);
+    const sideOffset = punchHand === 0 ? -4.5 : 4.5;
+    ctx.fillStyle = '#0c0f14';
+    ctx.fillRect(5 + punchP * 8, sideOffset - 3, 6, 6);
+    ctx.fillStyle = app.skinColor;
+    ctx.fillRect(6 + punchP * 8, sideOffset - 2, 4, 4);
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.72)';
+    ctx.fillRect(10 + punchP * 9, sideOffset - 2, 4, 4);
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -2076,6 +2156,8 @@ function drawWeaponSprite(ctx: CanvasRenderingContext2D, weapon: WeaponId) {
 export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number) {
   if (a.dead || a.vehicleId !== null) return;
 
+  const punchP = a.punchTimer && a.punchTimer > 0 ? Math.min(1, a.punchTimer / 0.14) : 0;
+
   if (a.appearance) {
     drawLayeredCharacter(ctx, a.appearance, a.x, a.y, {
       scale: a.isBoss ? 1.25 : 1,
@@ -2083,6 +2165,10 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number)
       angle: a.angle,
       weapon: a.weapon,
       swinging: a.swingTimer > 0,
+      punchProgress: punchP,
+      punchHand: a.punchHand ?? 0,
+      chargeRatio: a.chargeRatio ?? 0,
+      hurtFlash: a.hurtTimer > 0,
     });
   } else {
     const dir = facingFromAngle(a.angle);
@@ -2123,13 +2209,17 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number)
     ctx.fillStyle = '#0c0f14'; ctx.fillRect(tx0 - 1, -7, tw + 2, 13);
     ctx.fillStyle = a.hurtTimer > 0 ? '#ffffff' : a.shirtColor;
     ctx.fillRect(tx0, -6, tw, 11);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(tx0, -6, tw, 2);
 
     ctx.fillStyle = a.bodyColor;
+    const armExt = a.weapon === 'fists' && punchP > 0 ? punchP * 6 : 0;
     if (isSide) {
-      ctx.fillRect(-1 + stride * 0.4, -3, 3, 6);
+      ctx.fillRect(-1 + stride * 0.4 + armExt, -3, 3 + armExt * 0.3, 6);
     } else {
-      ctx.fillRect(-9, -5 - stride * 0.3, 2.5, 6);
-      ctx.fillRect(6.5, -5 + stride * 0.3, 2.5, 6);
+      const lExt = (a.punchHand ?? 0) === 0 ? armExt : 0;
+      const rExt = (a.punchHand ?? 0) === 1 ? armExt : 0;
+      ctx.fillRect(-9, -5 - stride * 0.3 + lExt * (dir === 'up' ? -1 : 1), 2.5, 6);
+      ctx.fillRect(6.5, -5 + stride * 0.3 + rExt * (dir === 'up' ? -1 : 1), 2.5, 6);
     }
 
     const hw = isSide ? 9 : 10;

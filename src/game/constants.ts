@@ -113,6 +113,8 @@ export const PROP_META: Record<
   planter_box: { hp: 44, material: 'stone', solid: true, dropScrap: 2 },
   work_board: { hp: 999, material: 'wood', solid: true },
   metro_kiosk: { hp: 999, material: 'steel', solid: true },
+  factory_bench: { hp: 180, material: 'steel', solid: true, dropScrap: 8 },
+  timber_pile: { hp: 140, material: 'wood', solid: true, dropScrap: 8 },
 };
 
 export const MATERIAL_COLORS: Record<MaterialType, string[]> = {
@@ -142,8 +144,8 @@ export const WEAPON_ORDER: WeaponId[] = [
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   fists: {
-    id: 'fists', name: 'FISTS', icon: '✊', rarity: 'common', damage: 20, wallMult: 1.0,
-    fireRate: 3.3, speed: 0, spread: 0, pellets: 1, range: 44, ammoCost: 0,
+    id: 'fists', name: 'FISTS', icon: '✊', rarity: 'common', damage: 18, wallMult: 1.0,
+    fireRate: 5.8, speed: 0, spread: 0, pellets: 1, range: 46, ammoCost: 0,
     color: '#f1c27d', recoil: 1.5, price: 0, source: 'Starter',
   },
   pipe: {

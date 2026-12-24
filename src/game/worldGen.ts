@@ -795,6 +795,10 @@ export function generateWorld(seed: number): WorldResult {
       setProp(tx + 2, ty + 1, 'pallet_stack');
       setProp(tx + tw - 2, ty + 1, 'generator');
       setProp(tx + tw - 2, ty + th - 2, 'forklift');
+      if (opts.interiorPreset === 'warehouse' && tw >= 10) {
+        setProp(tx + 3, ty + 2, 'factory_bench');
+        setProp(tx + 5, ty + 2, 'factory_bench');
+      }
       if (opts.interiorPreset === 'chop_shop') {
         spawnActor(tx + 3, ty + 2, 'shopkeeper', 'shopkeeper', 'pipe', {
           buildingId: bid,
@@ -1065,11 +1069,13 @@ export function generateWorld(seed: number): WorldResult {
     roofStyle: 'tin', roofColor: '#44403c', wallColor: '#78716c',
     interiorPreset: 'warehouse',
   });
+  spawnActor(220, 146, 'worker', 'citizen', 'pipe', { name: 'Foreman Gage' });
   placeBuilding({
     name: 'SCRAP & SALVAGE YARD', kind: 'warehouse', tx: 264, ty: 141, tw: 14, th: 8,
     roofStyle: 'tin', roofColor: '#7c2d12', wallColor: '#9a3412', awningColor: '#f59e0b',
     interiorPreset: 'chop_shop', shopType: 'scrap_yard', shopLabel: 'SCRAP YARD',
   });
+  setProp(268, 150, 'timber_pile');
   placeBuilding({
     name: 'HARBOR MASTER OFFICE', kind: 'clinic', tx: 234, ty: 158, tw: 11, th: 8,
     roofStyle: 'concrete', roofColor: '#1e3a8a', wallColor: '#e2e8f0', awningColor: '#0284c7',
@@ -1121,7 +1127,8 @@ export function generateWorld(seed: number): WorldResult {
     roofStyle: 'shingle', roofColor: '#78350f', wallColor: '#92400e',
     wallProp: 'wood_wall', interiorPreset: 'house',
   });
-  // Wilderness Campground
+  // Wilderness Campground & Lumberjack Timber Depot
+  setProp(25, 47, 'timber_pile');
   setProp(46, 32, 'campfire');
   setProp(44, 32, 'log');
   setProp(48, 32, 'log');

@@ -46,6 +46,7 @@
         <div class="stat-chips">
           <span id="cash-txt" class="chip cash">$160</span>
           <span id="scrap-txt" class="chip scrap">SCRAP 14</span>
+          <span id="timber-txt" class="chip timber">LOGS 0</span>
           <span id="lv-txt" class="chip lv">LV 1</span>
         </div>
 
@@ -431,6 +432,24 @@
         <div class="stack-btns">
           <button id="btn-hack-lock" class="btn primary">LOCK SIGNAL</button>
           <button id="btn-hack-cancel" class="btn ghost">DISCONNECT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Factory Foundry Assembly Press Minigame Modal -->
+    <div id="factory-modal" class="overlay hidden">
+      <div class="panel narrow">
+        <h2>FOUNDRY PRESS SHIFT</h2>
+        <p class="muted">Stamp the hot ingot inside the amber zone (4 cycles)</p>
+        <div class="mg-dots" id="factory-dots"><span></span><span></span><span></span><span></span></div>
+        <div class="hack-track">
+          <div id="factory-zone" class="hack-zone factory-zone"></div>
+          <div id="factory-bar" class="hack-bar"></div>
+        </div>
+        <div class="hack-timer-bg"><div id="factory-timer-fill" class="hack-timer-fill"></div></div>
+        <div class="stack-btns">
+          <button id="btn-factory-press" class="btn primary">STAMP PRESS</button>
+          <button id="btn-factory-cancel" class="btn ghost">CLOCK OUT</button>
         </div>
       </div>
     </div>

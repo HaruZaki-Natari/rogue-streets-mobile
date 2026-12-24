@@ -116,7 +116,9 @@ export type PropType =
   | 'ac_unit'
   | 'planter_box'
   | 'work_board'
-  | 'metro_kiosk';
+  | 'metro_kiosk'
+  | 'factory_bench'
+  | 'timber_pile';
 
 export type MaterialType = 'flora' | 'wood' | 'glass' | 'brick' | 'steel' | 'explosive' | 'stone';
 export type WeatherType = 'clear' | 'rain' | 'storm' | 'fog';
@@ -337,6 +339,11 @@ export interface Actor {
   shopType?: StationType;
   shopLabel?: string;
   isTravelAgent?: boolean;
+  punchTimer?: number;
+  punchHand?: 0 | 1;
+  chargeRatio?: number;
+  encounterRole?: 'mugger' | 'victim' | 'carjacker' | 'stranded' | 'hiker';
+  encounterRewarded?: boolean;
 }
 
 export type AnimalSpecies = 'dog' | 'cat' | 'deer' | 'pigeon' | 'monkey';
@@ -533,6 +540,7 @@ export interface MetroStop {
 export interface Quest {
   id: string;
   kind: 'main' | 'side';
+  alignment?: 'white' | 'black';
   title: string;
   desc: string;
   type:
@@ -546,7 +554,11 @@ export interface Quest {
     | 'smash_props'
     | 'atm_heist'
     | 'salvage'
-    | 'loot_safe';
+    | 'loot_safe'
+    | 'lumberjack'
+    | 'factory'
+    | 'smuggle'
+    | 'chop_car';
   progress: number;
   target: number;
   rewardCash: number;
@@ -622,7 +634,7 @@ export interface InputState {
 }
 
 export interface ContextAction {
-  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro';
+  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro' | 'factory' | 'timber' | 'encounter';
   label: string;
   subLabel: string;
 }
@@ -645,13 +657,15 @@ export interface HudSnapshot {
     | 'phone'
     | 'metro'
     | 'minigame_safe'
-    | 'minigame_hack';
+    | 'minigame_hack'
+    | 'minigame_factory';
   hp: number;
   maxHp: number;
   armor: number;
   energy: number;
   cash: number;
   scrap: number;
+  timber: number;
   medkits: number;
   wanted: number;
   wantedPhase: WantedPhase;

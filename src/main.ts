@@ -91,6 +91,7 @@ const phoneModal = el('phone-modal');
 const metroModal = el('metro-modal');
 const safeModal = el('safe-modal');
 const hackModal = el('hack-modal');
+const factoryModal = el('factory-modal');
 const pauseModal = el('pause-modal');
 const gameoverModal = el('gameover-modal');
 
@@ -109,6 +110,7 @@ function syncOverlays(mode: HudSnapshot['mode']) {
   metroModal.classList.toggle('hidden', mode !== 'metro');
   safeModal.classList.toggle('hidden', mode !== 'minigame_safe');
   hackModal.classList.toggle('hidden', mode !== 'minigame_hack');
+  factoryModal.classList.toggle('hidden', mode !== 'minigame_factory');
   pauseModal.classList.toggle('hidden', mode !== 'paused');
   gameoverModal.classList.toggle('hidden', mode !== 'gameover');
 }
@@ -126,6 +128,7 @@ function updateHud(s: HudSnapshot) {
 
   el('cash-txt').textContent = `$${s.cash}`;
   el('scrap-txt').textContent = `SCRAP ${s.scrap}`;
+  el('timber-txt').textContent = `LOGS ${s.timber}`;
   el('lv-txt').textContent = `LV ${s.level}`;
   el('district-txt').textContent = s.district;
   el('clock-txt').textContent = `DAY ${s.dayNumber} · ${s.dayClock}`;
@@ -307,36 +310,43 @@ function renderQuests(s: HudSnapshot) {
     list.appendChild(row);
   }
 
-  const availHdr = document.createElement('div');
-  availHdr.className = 'section-hdr';
-  availHdr.textContent = 'AVAILABLE FREELANCE CONTRACTS';
-  list.appendChild(availHdr);
+  const renderContractGroup = (heading: string, styleCls: 'white' | 'black', contracts: typeof s.availableContracts) => {
+    const hdr = document.createElement('div');
+    hdr.className = `section-hdr ${styleCls}`;
+    hdr.textContent = heading;
+    list.appendChild(hdr);
 
-  if (!s.availableContracts.length) {
-    const empty = document.createElement('div');
-    empty.className = 'muted';
-    empty.textContent = 'No open contracts. Tap REFRESH for new jobs.';
-    list.appendChild(empty);
-    return;
-  }
+    if (!contracts.length) {
+      const empty = document.createElement('div');
+      empty.className = 'muted';
+      empty.textContent = 'No open shifts right now. Tap REFRESH for more.';
+      list.appendChild(empty);
+      return;
+    }
 
-  for (const c of s.availableContracts) {
-    const row = document.createElement('div');
-    row.className = 'item-row contract';
-    row.innerHTML = `<div><strong>${c.title}</strong><small>${c.desc}</small></div>`;
-    const right = document.createElement('div');
-    right.className = 'row-right';
-    const reward = document.createElement('span');
-    reward.className = 'chip cash';
-    reward.textContent = `$${c.rewardCash}`;
-    const btn = document.createElement('button');
-    btn.className = 'btn sm primary';
-    btn.textContent = 'ACCEPT';
-    btn.onclick = () => engine.acceptContract(c.id);
-    right.append(reward, btn);
-    row.appendChild(right);
-    list.appendChild(row);
-  }
+    for (const c of contracts) {
+      const row = document.createElement('div');
+      row.className = `item-row contract ${styleCls}`;
+      row.innerHTML = `<div><strong>${c.title}</strong><small>${c.desc}</small></div>`;
+      const right = document.createElement('div');
+      right.className = 'row-right';
+      const reward = document.createElement('span');
+      reward.className = 'chip cash';
+      reward.textContent = `$${c.rewardCash}`;
+      const btn = document.createElement('button');
+      btn.className = 'btn sm primary';
+      btn.textContent = 'ACCEPT';
+      btn.onclick = () => engine.acceptContract(c.id);
+      right.append(reward, btn);
+      row.appendChild(right);
+      list.appendChild(row);
+    }
+  };
+
+  const whiteJobs = s.availableContracts.filter((c) => c.alignment !== 'black');
+  const blackJobs = s.availableContracts.filter((c) => c.alignment === 'black');
+  renderContractGroup('LEGAL WHITE JOBS', 'white', whiteJobs);
+  renderContractGroup('UNDERWORLD BLACK JOBS', 'black', blackJobs);
 }
 
 function renderStats(s: HudSnapshot) {
@@ -516,8 +526,8 @@ function buildCustomizer() {
   drawPreview();
 }
 
-// Safe Dial Lock & ATM Frequency Hack Minigame state
-let mgActive: 'none' | 'safe' | 'hack' = 'none';
+// Safe Dial Lock, ATM Frequency Hack & Foundry Press Shift Minigame state
+let mgActive: 'none' | 'safe' | 'hack' | 'factory' = 'none';
 let mgStage = 0;
 let safeAngle = 0;
 let safeDir = 1;
@@ -528,6 +538,11 @@ let hackDir = 1;
 let hackZoneLeft = 35;
 let hackZoneWidth = 24;
 let hackTimer = 10;
+let factoryPos = 10;
+let factoryDir = 1;
+let factoryZoneLeft = 36;
+let factoryZoneWidth = 24;
+let factoryTimer = 15;
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -570,6 +585,19 @@ function startHackMinigame() {
   updateDots('hack-dots', 0);
 }
 
+function startFactoryMinigame() {
+  mgActive = 'factory';
+  mgStage = 0;
+  factoryPos = 10;
+  factoryDir = 1;
+  factoryTimer = 15;
+  factoryZoneLeft = 20 + Math.random() * 54;
+  factoryZoneWidth = 24;
+  el('factory-zone').style.left = `${factoryZoneLeft}%`;
+  el('factory-zone').style.width = `${factoryZoneWidth}%`;
+  updateDots('factory-dots', 0);
+}
+
 function showPhoneView(view: 'home' | 'bank' | 'property') {
   el('phone-home').classList.toggle('hidden', view !== 'home');
   el('phone-bank-view').classList.toggle('hidden', view !== 'bank');
@@ -583,7 +611,8 @@ const engine = new GameEngine(canvas, input, {
   onCraftOpen: (items) => renderCraft(items),
   onMinigameOpen: (kind) => {
     if (kind === 'safe') startSafeMinigame();
-    else startHackMinigame();
+    else if (kind === 'hack') startHackMinigame();
+    else startFactoryMinigame();
   },
 });
 
@@ -764,6 +793,33 @@ el('btn-hack-cancel').onclick = () => {
   engine.completeMinigame(false);
 };
 
+// Interactive Foundry Press Shift buttons
+el('btn-factory-press').onclick = () => {
+  if (mgActive !== 'factory') return;
+  const hit = factoryPos >= factoryZoneLeft && factoryPos <= factoryZoneLeft + factoryZoneWidth;
+  if (hit) {
+    mgStage++;
+    updateDots('factory-dots', mgStage);
+    if (mgStage >= 4) {
+      mgActive = 'none';
+      engine.completeMinigame(true);
+      return;
+    }
+    factoryZoneWidth = Math.max(14, factoryZoneWidth - 3);
+    factoryZoneLeft = 14 + Math.random() * (80 - factoryZoneWidth);
+    el('factory-zone').style.left = `${factoryZoneLeft}%`;
+    el('factory-zone').style.width = `${factoryZoneWidth}%`;
+    factoryDir = -factoryDir;
+  } else {
+    mgActive = 'none';
+    engine.completeMinigame(false);
+  }
+};
+el('btn-factory-cancel').onclick = () => {
+  mgActive = 'none';
+  engine.completeMinigame(false);
+};
+
 // Interactive 320x220 GPS Map click-to-pin waypoint
 fullmap.onclick = (e) => {
   const rect = fullmap.getBoundingClientRect();
@@ -834,7 +890,31 @@ function loop(now: number) {
       mgActive = 'none';
       engine.completeMinigame(false);
     }
+  } else if (mgActive === 'factory' && engine.mode === 'minigame_factory') {
+    const spd = 68 + mgStage * 24;
+    factoryPos += factoryDir * spd * dt;
+    if (factoryPos >= 96) {
+      factoryPos = 96;
+      factoryDir = -1;
+    } else if (factoryPos <= 2) {
+      factoryPos = 2;
+      factoryDir = 1;
+    }
+    el('factory-bar').style.left = `${factoryPos}%`;
+    factoryTimer -= dt;
+    el('factory-timer-fill').style.width = `${Math.max(0, (factoryTimer / 15) * 100)}%`;
+    if (factoryTimer <= 0) {
+      mgActive = 'none';
+      engine.completeMinigame(false);
+    }
   }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+
+// Instant exact-spot auto-save when closing, refreshing, or backgrounding the browser/tab
+window.addEventListener('beforeunload', () => engine.saveNow());
+window.addEventListener('pagehide', () => engine.saveNow());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') engine.saveNow();
+});

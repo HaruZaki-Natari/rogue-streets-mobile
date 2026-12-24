@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#11151d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="description" content="Open-world destructible pixel-art sandbox game inspired by Streets of Rogue 2, built for mobile and desktop." />
+    <title>Rogue Streets — Open-World Destructible Sandbox</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Active Gameplay HUD -->
+      <div id="hud" class="hud hidden">
+        <!-- Top Left: Stats -->
+        <div class="hud-top-left">
+          <div class="stat-panel">
+            <div class="hp-row">
+              <span class="badge-label">HP</span>
+              <div class="hp-bar">
+                <div id="hp-fill" class="hp-fill"></div>
+                <span id="hp-text" class="hp-text">100/100</span>
+              </div>
+            </div>
+            <div class="meta-row">
+              <span id="cash-text" class="chip chip-cash">$0</span>
+              <span id="scrap-text" class="chip chip-scrap">🧱 0</span>
+              <span id="wanted-text" class="chip chip-wanted hidden"></span>
+            </div>
+            <div id="mission-text" class="mission-pill">🎯 โค่นนายกเทศมนตรี (Mayor)</div>
+          </div>
+          <div id="vehicle-hud" class="vehicle-pill hidden">
+            <span id="veh-name">SEDAN</span>
+            <div class="veh-hp-bar"><div id="veh-hp-fill"></div></div>
+          </div>
+        </div>
+
+        <!-- Top Right: Minimap + Buttons -->
+        <div class="hud-top-right">
+          <div class="minimap-wrap">
+            <canvas id="minimap-canvas" width="120" height="120"></canvas>
+            <div id="clock-text" class="clock-badge">DAY 12:00</div>
+          </div>
+          <div class="top-actions">
+            <button id="btn-mute" class="icon-btn" aria-label="Toggle sound" title="Sound">🔊</button>
+            <button id="btn-pause" class="icon-btn" aria-label="Pause" title="Menu">☰</button>
+          </div>
+        </div>
+
+        <!-- Boss Bar -->
+        <div id="boss-hud" class="boss-hud hidden">
+          <div class="boss-name">👑 CORRUPT MAYOR</div>
+          <div class="boss-bar"><div id="boss-fill"></div></div>
+        </div>
+
+        <!-- Toast / Context Prompt -->
+        <div id="context-prompt" class="context-prompt hidden"></div>
+        <div id="toast" class="toast hidden"></div>
+
+        <!-- Bottom Center: Weapon Hotbar -->
+        <div id="weapon-bar" class="weapon-bar"></div>
+
+        <!-- Mobile Multi-Touch Controls -->
+        <div id="touch-controls" class="touch-controls">
+          <!-- Left Joystick (Move / Drive) -->
+          <div id="joy-left" class="joystick-zone joystick-left">
+            <div class="joy-base">
+              <div id="joy-left-knob" class="joy-knob"></div>
+            </div>
+            <span class="joy-label">MOVE</span>
+          </div>
+
+          <!-- Right Action Cluster + Aim Joystick -->
+          <div class="right-controls">
+            <div class="action-buttons">
+              <button id="tbtn-use" class="tbtn tbtn-use" type="button">
+                <span>USE</span>
+                <small id="tbtn-use-sub">รถ/ของ</small>
+              </button>
+              <button id="tbtn-dash" class="tbtn tbtn-dash" type="button">
+                <span>DASH</span>
+              </button>
+              <button id="tbtn-bomb" class="tbtn tbtn-bomb" type="button">
+                <span>💣</span>
+                <small id="tbtn-bomb-count">3</small>
+              </button>
+              <button id="tbtn-melee" class="tbtn tbtn-melee" type="button">
+                <span>⚔️</span>
+                <small>HIT</small>
+              </button>
+              <button id="tbtn-weapon" class="tbtn tbtn-weapon" type="button">
+                <span>🔁</span>
+                <small id="tbtn-weapon-name">PISTOL</small>
+              </button>
+            </div>
+            <div id="joy-right" class="joystick-zone joystick-right">
+              <div class="joy-base joy-base-fire">
+                <div id="joy-right-knob" class="joy-knob joy-knob-fire"></div>
+              </div>
+              <span class="joy-label">AIM/FIRE</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Title Overlay (Over Live Animated World) -->
+      <div id="title-screen" class="overlay">
+        <div class="title-card">
+          <div class="title-kicker">OPEN-WORLD PIXEL SANDBOX</div>
+          <h1 class="game-title">ROGUE<br /><span>STREETS</span></h1>
+          <p class="title-sub">พังทุกอย่าง • ขับรถชนกำแพง • ยึดเมืองในสไตล์ Streets of Rogue 2</p>
+
+          <div class="class-picker" id="class-picker"></div>
+
+          <div class="title-actions">
+            <button id="btn-play" class="primary-btn" type="button">▶ เริ่มเล่น (PLAY)</button>
+            <button id="btn-new-seed" class="secondary-btn" type="button">🎲 สุ่มเมืองใหม่</button>
+          </div>
+          <div class="controls-hint">
+            <span>มือถือ: จอยซ้ายเดิน/ขับ • จอยขวาเล็งยิง • ปุ่ม USE ขึ้นรถ</span>
+            <span>คอม: WASD เดิน • เมาส์ยิง • E ขึ้นรถ • G ระเบิด • Space Dash</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause / Game Over / Victory Overlay -->
+      <div id="menu-overlay" class="overlay hidden">
+        <div class="title-card compact-card">
+          <h2 id="menu-title" class="menu-title">PAUSED</h2>
+          <p id="menu-stats" class="menu-stats"></p>
+          <div class="toggle-list">
+            <label class="toggle-row">
+              <span>แสดงปุ่มสัมผัส (Touch Controls)</span>
+              <input id="opt-touch" type="checkbox" checked />
+            </label>
+            <label class="toggle-row">
+              <span>ช่วยเล็งอัตโนมัติ (Mobile Auto-Aim)</span>
+              <input id="opt-autoaim" type="checkbox" checked />
+            </label>
+          </div>
+          <div class="title-actions">
+            <button id="btn-resume" class="primary-btn" type="button">▶ เล่นต่อ</button>
+            <button id="btn-restart" class="secondary-btn" type="button">🔄 เริ่มเมืองใหม่</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

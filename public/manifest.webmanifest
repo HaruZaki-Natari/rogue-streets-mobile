@@ -1,0 +1,10 @@
+{
+  "name": "Rogue Streets",
+  "short_name": "RogueStreets",
+  "description": "Open-world destructible pixel-art sandbox game for mobile and desktop",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#11151d",
+  "theme_color": "#11151d"
+}

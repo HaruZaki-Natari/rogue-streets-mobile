@@ -1,3 +1,5 @@
+export type CountryId = 'thailand' | 'japan' | 'korea' | 'china' | 'india';
+
 export type GroundType =
   | 'water'
   | 'sand'
@@ -24,6 +26,7 @@ export type GroundType =
   | 'floor_tile'
   | 'floor_concrete'
   | 'floor_carpet'
+  | 'floor_bath'
   | 'rubble';
 
 export type PropType =
@@ -32,6 +35,7 @@ export type PropType =
   | 'wood_wall'
   | 'brick_wall'
   | 'steel_wall'
+  | 'interior_wall'
   | 'glass_window'
   | 'door'
   | 'hedge'
@@ -86,7 +90,22 @@ export type PropType =
   | 'fuel_tank'
   | 'watchtower'
   | 'fountain'
-  | 'yacht';
+  | 'yacht'
+  // Cultural & Detailed v7.0 Props
+  | 'sakura'
+  | 'bamboo'
+  | 'ginkgo'
+  | 'banyan'
+  | 'torii_gate'
+  | 'spirit_house'
+  | 'red_lantern'
+  | 'market_stall'
+  | 'neon_sign'
+  | 'tv_stand'
+  | 'toilet'
+  | 'ac_unit'
+  | 'planter_box'
+  | 'work_board';
 
 export type MaterialType = 'flora' | 'wood' | 'glass' | 'brick' | 'steel' | 'explosive' | 'stone';
 export type WeatherType = 'clear' | 'rain' | 'storm' | 'fog';
@@ -121,7 +140,7 @@ export type DistrictType =
   | 'airport'
   | 'port';
 
-export type RoofStyle = 'tin' | 'shingle' | 'concrete' | 'brick_flat' | 'skylight';
+export type RoofStyle = 'tin' | 'shingle' | 'concrete' | 'brick_flat' | 'skylight' | 'temple' | 'pagoda' | 'dome';
 
 export interface BuildingDef {
   id: number;
@@ -160,7 +179,8 @@ export type NpcRole =
   | 'shopkeeper'
   | 'quest_giver'
   | 'mayor'
-  | 'maniac';
+  | 'maniac'
+  | 'travel_agent';
 
 export type EmotionIcon = '' | '!' | '?' | 'eye' | 'phone' | 'angry' | 'chat' | 'heart' | 'cash' | 'honk';
 
@@ -303,9 +323,12 @@ export interface Actor {
   knockVy?: number;
   knockTimer?: number;
   knockWallBreak?: boolean;
+  shopType?: StationType;
+  shopLabel?: string;
+  isTravelAgent?: boolean;
 }
 
-export type AnimalSpecies = 'dog' | 'cat' | 'deer' | 'pigeon';
+export type AnimalSpecies = 'dog' | 'cat' | 'deer' | 'pigeon' | 'monkey';
 
 export interface Animal {
   id: number;
@@ -350,7 +373,9 @@ export type VehicleType =
   | 'firetruck'
   | 'garbage'
   | 'icecream'
-  | 'bike';
+  | 'bike'
+  | 'tuktuk'
+  | 'bus';
 
 export interface Vehicle {
   id: number;
@@ -358,6 +383,8 @@ export interface Vehicle {
   x: number;
   y: number;
   angle: number;
+  steerAngle?: number;
+  braking?: boolean;
   speed: number;
   maxSpeed: number;
   accel: number;
@@ -467,7 +494,8 @@ export type StationType =
   | 'diner'
   | 'gym'
   | 'motel'
-  | 'safehouse';
+  | 'safehouse'
+  | 'airport';
 
 export interface Station {
   id: number;
@@ -534,6 +562,7 @@ export interface SaveSlotMeta {
   day: number;
   cash: number;
   district: string;
+  countryName?: string;
   repLabel: string;
   weaponLevel: number;
   seed: number;
@@ -573,7 +602,7 @@ export interface InputState {
 }
 
 export interface ContextAction {
-  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse';
+  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'travel';
   label: string;
   subLabel: string;
 }
@@ -594,8 +623,12 @@ export interface HudSnapshot {
     | 'saves'
     | 'stats'
     | 'phone'
+    | 'travel'
     | 'minigame_safe'
     | 'minigame_hack';
+  countryId: CountryId;
+  countryName: string;
+  countryFlag: string;
   hp: number;
   maxHp: number;
   armor: number;

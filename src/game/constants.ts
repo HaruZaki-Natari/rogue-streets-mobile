@@ -1,6 +1,8 @@
 import {
   BeardStyle,
   CharacterAppearance,
+  CountryId,
+  DistrictType,
   ExpressionStyle,
   GlassesStyle,
   HairStyle,
@@ -17,9 +19,182 @@ import {
 export const TILE_SIZE = 32;
 export const WORLD_W = 224;
 export const WORLD_H = 168;
-export const MAX_ACTIVE_NPCS = 84;
+export const MAX_ACTIVE_NPCS = 92;
 export const MAX_PARTICLES = 170;
-export const GAME_VERSION = 'v6.0';
+export const GAME_VERSION = 'v7.0';
+
+export interface CountryConfig {
+  id: CountryId;
+  name: string;
+  city: string;
+  flag: string;
+  tagline: string;
+  bossName: string;
+  seedOffset: number;
+  ticketCost: number;
+  accentColor: string;
+  treePrimary: PropType;
+  treePark: PropType;
+  taxiColor: string;
+  busColor: string;
+  skinTones: string[];
+  districts: Record<DistrictType, string>;
+}
+
+export const COUNTRY_ORDER: CountryId[] = ['thailand', 'japan', 'korea', 'china', 'india'];
+
+export const COUNTRIES: Record<CountryId, CountryConfig> = {
+  thailand: {
+    id: 'thailand',
+    name: 'THAILAND',
+    city: 'BANGKOK',
+    flag: '🇹🇭',
+    tagline: 'Night Markets, Floating Canals & Tuk-Tuk Chaos',
+    bossName: 'CHAO PHO SOMCHAI',
+    seedOffset: 101,
+    ticketCost: 25,
+    accentColor: '#facc15',
+    treePrimary: 'palm',
+    treePark: 'banyan',
+    taxiColor: '#ec4899',
+    busColor: '#dc2626',
+    skinTones: ['#f1c27d', '#e0ac69', '#c68642'],
+    districts: {
+      city_hall: 'GRAND WAT PLAZA',
+      downtown: 'SIAM NEON CORE',
+      slums: 'KLONG TOEI SOI',
+      rich_hills: 'THONGLOR ESTATES',
+      industrial: 'SAMUT REFINERY',
+      forest: 'KHAO YAI JUNGLE',
+      beach: 'PATTAYA BAY',
+      central_park: 'LUMPHINI PARK',
+      military: 'FORT CHAOPHRAYA',
+      suburbs: 'LAT PHRAO LANE',
+      airport: 'SUVARNABHUMI AIR',
+      port: 'KLONG TOEI PORT',
+    },
+  },
+  japan: {
+    id: 'japan',
+    name: 'JAPAN',
+    city: 'NEO-TOKYO',
+    flag: '🇯🇵',
+    tagline: 'Sakura Boulevards, Shrines & Shibuya Crossing',
+    bossName: 'OYABUN KENJI',
+    seedOffset: 202,
+    ticketCost: 45,
+    accentColor: '#f472b6',
+    treePrimary: 'sakura',
+    treePark: 'sakura',
+    taxiColor: '#16a34a',
+    busColor: '#0284c7',
+    skinTones: ['#ffdbac', '#f1c27d'],
+    districts: {
+      city_hall: 'IMPERIAL KEEP',
+      downtown: 'SHINJUKU SCRAMBLE',
+      slums: 'KABUKI BACKALLEY',
+      rich_hills: 'ROPPONGI HILLS',
+      industrial: 'KAWASAKI DOCKS',
+      forest: 'KYOTO BAMBOO WOODS',
+      beach: 'ODAIBA COAST',
+      central_park: 'UENO SAKURA PARK',
+      military: 'YOKOTA BASE',
+      suburbs: 'SETAGAYA HOMES',
+      airport: 'HANEDA TERMINAL',
+      port: 'YOKOHAMA HARBOR',
+    },
+  },
+  korea: {
+    id: 'korea',
+    name: 'SOUTH KOREA',
+    city: 'SEOUL',
+    flag: '🇰🇷',
+    tagline: 'Neon Gangnam, Hanok Villages & Street Cafes',
+    bossName: 'CHAIRMAN MIN-HO',
+    seedOffset: 303,
+    ticketCost: 45,
+    accentColor: '#38bdf8',
+    treePrimary: 'ginkgo',
+    treePark: 'birch',
+    taxiColor: '#f97316',
+    busColor: '#2563eb',
+    skinTones: ['#ffdbac', '#f1c27d'],
+    districts: {
+      city_hall: 'GYEONGBOK PLAZA',
+      downtown: 'MYEONGDONG STRIP',
+      slums: 'EULJIRO ALLEY',
+      rich_hills: 'GANGNAM HEIGHTS',
+      industrial: 'ULSAN FOUNDRY',
+      forest: 'BUKHANSAN RIDGE',
+      beach: 'HAEUNDAE SHORE',
+      central_park: 'NAMSAN PARK',
+      military: 'DMZ GARRISON',
+      suburbs: 'HONGDAE VILLAS',
+      airport: 'INCHEON GATEWAY',
+      port: 'BUSAN CONTAINER PORT',
+    },
+  },
+  china: {
+    id: 'china',
+    name: 'CHINA',
+    city: 'SHANGHAI',
+    flag: '🇨🇳',
+    tagline: 'Red Lantern Quarters, Pagodas & Mega Harbor',
+    bossName: 'TRIAD LORD WEI',
+    seedOffset: 404,
+    ticketCost: 45,
+    accentColor: '#ef4444',
+    treePrimary: 'bamboo',
+    treePark: 'willow',
+    taxiColor: '#0ea5e9',
+    busColor: '#16a34a',
+    skinTones: ['#ffdbac', '#f1c27d', '#e0ac69'],
+    districts: {
+      city_hall: 'DRAGON CITADEL',
+      downtown: 'NANJING LANTERN ROAD',
+      slums: 'OLD KOWLOON MAZE',
+      rich_hills: 'PUDONG TOWERS',
+      industrial: 'SHENZHEN MILLS',
+      forest: 'GUILIN BAMBOO FOREST',
+      beach: 'HAINAN COVE',
+      central_park: 'JADE WILLOW GARDEN',
+      military: 'RED WALL GARRISON',
+      suburbs: 'SUZHOU COURTYARDS',
+      airport: 'PUDONG INTL AIR',
+      port: 'SHANGHAI MEGA PORT',
+    },
+  },
+  india: {
+    id: 'india',
+    name: 'INDIA',
+    city: 'MUMBAI',
+    flag: '🇮🇳',
+    tagline: 'Spice Bazaars, Grand Palaces & Colorful Express',
+    bossName: 'RAJA VIKRAM',
+    seedOffset: 505,
+    ticketCost: 35,
+    accentColor: '#fb923c',
+    treePrimary: 'banyan',
+    treePark: 'palm',
+    taxiColor: '#facc15',
+    busColor: '#f97316',
+    skinTones: ['#e0ac69', '#c68642', '#8d5524', '#5c3818'],
+    districts: {
+      city_hall: 'MARBLE MAHAL',
+      downtown: 'CHANDNI BAZAAR',
+      slums: 'DHARAVI LANES',
+      rich_hills: 'MALABAR ESTATES',
+      industrial: 'SURAT IRONWORKS',
+      forest: 'RISHIKESH GROVE',
+      beach: 'JUHU BOARDWALK',
+      central_park: 'LOTUS GARDEN',
+      military: 'DECCAN FORT',
+      suburbs: 'JAIPUR TERRACES',
+      airport: 'CHHATRAPATI AIR',
+      port: 'MUMBAI DOCKYARD',
+    },
+  },
+};
 
 export const PROP_META: Record<
   PropType,
@@ -30,6 +205,7 @@ export const PROP_META: Record<
   wood_wall: { hp: 72, material: 'wood', solid: true, dropScrap: 4 },
   brick_wall: { hp: 160, material: 'brick', solid: true, dropScrap: 6 },
   steel_wall: { hp: 360, material: 'steel', solid: true, dropScrap: 10 },
+  interior_wall: { hp: 64, material: 'wood', solid: true, dropScrap: 3 },
   glass_window: { hp: 20, material: 'glass', solid: true, dropScrap: 1 },
   door: { hp: 46, material: 'wood', solid: false, dropScrap: 2 },
   hedge: { hp: 30, material: 'flora', solid: true },
@@ -85,6 +261,20 @@ export const PROP_META: Record<
   watchtower: { hp: 260, material: 'steel', solid: true, dropScrap: 10 },
   fountain: { hp: 320, material: 'stone', solid: true },
   yacht: { hp: 380, material: 'wood', solid: true },
+  sakura: { hp: 75, material: 'flora', solid: true, dropScrap: 4 },
+  bamboo: { hp: 52, material: 'flora', solid: true, dropScrap: 3 },
+  ginkgo: { hp: 82, material: 'flora', solid: true, dropScrap: 4 },
+  banyan: { hp: 110, material: 'flora', solid: true, dropScrap: 6 },
+  torii_gate: { hp: 220, material: 'wood', solid: false, dropScrap: 8 },
+  spirit_house: { hp: 70, material: 'stone', solid: true, dropCash: 35, dropScrap: 3 },
+  red_lantern: { hp: 26, material: 'wood', solid: false, dropScrap: 1 },
+  market_stall: { hp: 46, material: 'wood', solid: true, dropCash: 38, dropScrap: 4 },
+  neon_sign: { hp: 40, material: 'glass', solid: false, dropScrap: 2 },
+  tv_stand: { hp: 32, material: 'glass', solid: true, dropCash: 25, dropScrap: 3 },
+  toilet: { hp: 38, material: 'stone', solid: true, dropScrap: 2 },
+  ac_unit: { hp: 48, material: 'steel', solid: true, dropScrap: 4 },
+  planter_box: { hp: 44, material: 'stone', solid: true, dropScrap: 2 },
+  work_board: { hp: 999, material: 'wood', solid: true },
 };
 
 export const MATERIAL_COLORS: Record<MaterialType, string[]> = {
@@ -126,7 +316,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   bat: {
     id: 'bat', name: 'BAT', icon: '🏏', rarity: 'common', damage: 40, wallMult: 1.6,
     fireRate: 2.8, speed: 0, spread: 0, pellets: 1, range: 50, ammoCost: 0,
-    color: '#e6c28b', recoil: 2.6, price: 65, source: 'Shops / Houses',
+    color: '#e6c28b', recoil: 2.6, price: 65, source: 'Armory NPC',
   },
   katana: {
     id: 'katana', name: 'KATANA', icon: '⚔️', rarity: 'rare', damage: 64, wallMult: 1.2,
@@ -136,42 +326,42 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   taser: {
     id: 'taser', name: 'TASER', icon: '⚡', rarity: 'uncommon', damage: 14, wallMult: 0.2,
     fireRate: 2.2, speed: 500, spread: 0.03, pellets: 1, range: 205, stun: 2.5,
-    ammoCost: 0, color: '#38bdf8', recoil: 1.0, price: 95, source: 'Gun Shop / Cops',
+    ammoCost: 0, color: '#38bdf8', recoil: 1.0, price: 95, source: 'Armory NPC / Police',
   },
   pistol: {
     id: 'pistol', name: '9MM', icon: '🔫', rarity: 'common', damage: 25, wallMult: 1.0,
     fireRate: 4.8, speed: 640, spread: 0.04, pellets: 1, range: 430, ammoCost: 0,
-    color: '#ffe082', recoil: 2.4, price: 110, source: 'Gun Shop / Patrols',
+    color: '#ffe082', recoil: 2.4, price: 110, source: 'Armory NPC / Patrols',
   },
   shotgun: {
     id: 'shotgun', name: 'SHOTGUN', icon: '💥', rarity: 'uncommon', damage: 21, wallMult: 1.6,
     fireRate: 1.45, speed: 540, spread: 0.34, pellets: 6, range: 260, ammoCost: 1,
-    color: '#ffb74d', recoil: 5.5, price: 220, source: 'Gun Shop / Guards',
+    color: '#ffb74d', recoil: 5.5, price: 220, source: 'Armory NPC / Guards',
   },
   smg: {
     id: 'smg', name: 'SMG', icon: '🔥', rarity: 'rare', damage: 17, wallMult: 0.9,
     fireRate: 11.5, speed: 650, spread: 0.13, pellets: 1, range: 390, ammoCost: 1,
-    color: '#ffd54f', recoil: 1.4, price: 270, source: 'Gun Shop / Supply Drop',
+    color: '#ffd54f', recoil: 1.4, price: 270, source: 'Armory NPC / Drops',
   },
   rifle: {
     id: 'rifle', name: 'CARBINE', icon: '🎯', rarity: 'epic', damage: 36, wallMult: 1.25,
     fireRate: 6.5, speed: 740, spread: 0.04, pellets: 1, range: 520, ammoCost: 1,
-    color: '#fcd34d', recoil: 3.1, price: 380, source: 'SWAT / Air-Drop',
+    color: '#fcd34d', recoil: 3.1, price: 380, source: 'SWAT / Arms Dealer',
   },
   flame: {
     id: 'flame', name: 'FLAMER', icon: '🧨', rarity: 'epic', damage: 11, wallMult: 0.7,
     fireRate: 15, speed: 255, spread: 0.38, pellets: 2, range: 175, burn: true,
-    ammoCost: 1, color: '#ff7b00', recoil: 0.6, price: 340, source: 'Black Market / Industrial',
+    ammoCost: 1, color: '#ff7b00', recoil: 0.6, price: 340, source: 'Black Market NPC',
   },
   molotov: {
     id: 'molotov', name: 'MOLOTOV', icon: '🍾', rarity: 'uncommon', damage: 55, wallMult: 1.8,
     fireRate: 1.3, speed: 300, spread: 0.04, pellets: 1, range: 290, explosive: 88, burn: true, throwable: true,
-    ammoCost: 1, color: '#fb923c', recoil: 2.0, price: 115, source: 'Craft / Rioters',
+    ammoCost: 1, color: '#fb923c', recoil: 2.0, price: 115, source: 'Craft / Black Market',
   },
   rocket: {
     id: 'rocket', name: 'RPG', icon: '🚀', rarity: 'legendary', damage: 120, wallMult: 2.8,
     fireRate: 0.9, speed: 460, spread: 0.02, pellets: 1, range: 560, explosive: 110,
-    ammoCost: 1, color: '#ff5252', recoil: 8.5, price: 480, source: 'Black Market / Air-Drop',
+    ammoCost: 1, color: '#ff5252', recoil: 8.5, price: 480, source: 'Black Market NPC',
   },
 };
 
@@ -196,6 +386,14 @@ export const VEHICLE_SPECS: Record<
   taxi: {
     label: 'CITY TAXI', maxSpeed: 335, accel: 365, turnRate: 3.1, hp: 175, width: 30, length: 52, ramPower: 1.2,
     colors: ['#facc15'],
+  },
+  tuktuk: {
+    label: 'TUK-TUK', maxSpeed: 345, accel: 460, turnRate: 3.9, hp: 140, width: 24, length: 42, ramPower: 0.95,
+    colors: ['#2563eb', '#16a34a', '#dc2626', '#facc15'],
+  },
+  bus: {
+    label: 'CITY BUS', maxSpeed: 245, accel: 215, turnRate: 1.75, hp: 520, width: 38, length: 78, ramPower: 4.2,
+    colors: ['#dc2626', '#0284c7', '#f97316', '#16a34a'],
   },
   cop: {
     label: 'CRUISER', maxSpeed: 370, accel: 440, turnRate: 3.2, hp: 230, width: 30, length: 54, ramPower: 1.5,
@@ -239,7 +437,7 @@ export const VEHICLE_SPECS: Record<
   },
 };
 
-export const DISTRICT_NAMES = {
+export const DISTRICT_NAMES: Record<DistrictType, string> = {
   city_hall: 'CITY HALL',
   downtown: 'DOWNTOWN CORE',
   slums: 'THE TRENCHES',
@@ -289,8 +487,8 @@ export const DEFAULT_APPEARANCE: CharacterAppearance = {
 
 export const NPC_FIRST_NAMES = [
   'Alex', 'Maya', 'Ken', 'Nora', 'Jax', 'Mina', 'Leo', 'Rina', 'Cole', 'Tara',
-  'Zane', 'Pim', 'Gabe', 'Yuki', 'Sam', 'Lina', 'Drew', 'Sora', 'Max', 'Kiko',
-  'Vic', 'Nadia', 'Omar', 'Faye', 'Ben', 'Juno', 'Eli', 'Tess', 'Rico', 'Hana',
+  'Zane', 'Pim', 'Natt', 'Yuki', 'Ren', 'Ji-Hoon', 'Wei', 'Arjun', 'Priya', 'Kiko',
+  'Sora', 'Mei', 'Raj', 'Min-Seo', 'Som', 'Tan', 'Bo', 'Dev', 'Ananya', 'Hana',
 ];
 
 export const NPC_SPEECH = {

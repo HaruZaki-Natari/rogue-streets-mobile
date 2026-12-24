@@ -1,5 +1,7 @@
 import {
   BEARD_STYLES,
+  COUNTRIES,
+  COUNTRY_ORDER,
   DEFAULT_APPEARANCE,
   EXPRESSION_STYLES,
   GLASSES_STYLES,
@@ -32,6 +34,8 @@ let showFps = false;
 let draftAppearance: CharacterAppearance = { ...DEFAULT_APPEARANCE };
 let latestHud: HudSnapshot | null = null;
 let lastHotbarKey = '';
+const PREVIEW_ANGLES = [Math.PI / 2, 0, -Math.PI / 2, Math.PI];
+let previewAngleIdx = 0;
 
 // Inline SVG pixel weapon silhouettes for crisp square weapon slots
 function weaponSvg(id: WeaponId): string {
@@ -84,6 +88,7 @@ const talkModal = el('talk-modal');
 const questsModal = el('quests-modal');
 const mapModal = el('map-modal');
 const phoneModal = el('phone-modal');
+const travelModal = el('travel-modal');
 const safeModal = el('safe-modal');
 const hackModal = el('hack-modal');
 const pauseModal = el('pause-modal');
@@ -101,6 +106,7 @@ function syncOverlays(mode: HudSnapshot['mode']) {
   questsModal.classList.toggle('hidden', mode !== 'quests');
   mapModal.classList.toggle('hidden', mode !== 'map');
   phoneModal.classList.toggle('hidden', mode !== 'phone');
+  travelModal.classList.toggle('hidden', mode !== 'travel');
   safeModal.classList.toggle('hidden', mode !== 'minigame_safe');
   hackModal.classList.toggle('hidden', mode !== 'minigame_hack');
   pauseModal.classList.toggle('hidden', mode !== 'paused');
@@ -121,6 +127,7 @@ function updateHud(s: HudSnapshot) {
   el('cash-txt').textContent = `$${s.cash}`;
   el('scrap-txt').textContent = `SCRAP ${s.scrap}`;
   el('lv-txt').textContent = `LV ${s.level}`;
+  el('country-badge').textContent = `${s.countryFlag} ${s.countryId.toUpperCase()}`;
   el('district-txt').textContent = s.district;
   el('clock-txt').textContent = `DAY ${s.dayNumber} · ${s.dayClock}`;
   el('title-slot-badge').textContent = `SLOT ${s.activeSlot}`;
@@ -224,6 +231,7 @@ function updateHud(s: HudSnapshot) {
   }
   if (s.mode === 'quests') renderQuests(s);
   if (s.mode === 'stats') renderStats(s);
+  if (s.mode === 'travel') renderTravel(s);
 }
 
 function renderShop(title: string, sub: string, items: ShopItem[]) {
@@ -351,6 +359,35 @@ function renderStats(s: HudSnapshot) {
     .join('');
 }
 
+function renderTravel(s: HudSnapshot) {
+  const free = engine.travelFreeAtGate;
+  el('travel-fee-note').textContent = free
+    ? 'At Airport Gate — FREE boarding pass! Keep all cash, weapons & stats.'
+    : 'Remote SkyPass booking — carry all cash, weapons, bank & stats!';
+  const list = el('travel-list');
+  list.innerHTML = '';
+  for (const cid of COUNTRY_ORDER) {
+    const c = COUNTRIES[cid];
+    const isHere = s.countryId === cid;
+    const cost = free ? 0 : c.ticketCost;
+    const row = document.createElement('div');
+    row.className = `item-row${isHere ? ' current' : ''}`;
+    row.innerHTML = `<div><strong>${c.flag} ${c.name} — ${c.city}</strong><small>${c.tagline} · Boss: ${c.bossName}</small></div>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn sm primary';
+    if (isHere) {
+      btn.textContent = 'HERE';
+      btn.disabled = true;
+    } else {
+      btn.textContent = cost === 0 ? 'FLY FREE' : `FLY $${cost}`;
+      btn.disabled = s.cash < cost;
+      btn.onclick = () => engine.travelToCountry(cid);
+    }
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+
 function renderSaves() {
   const list = el('saves-list');
   list.innerHTML = '';
@@ -365,7 +402,8 @@ function renderSaves() {
       btn.onclick = () => engine.startNewGame(slot.slot);
       row.appendChild(btn);
     } else {
-      row.innerHTML = `<div><strong>SLOT ${slot.slot} · ${slot.name}</strong><small>Day ${slot.day} · $${slot.cash} · ${slot.district} · Wpn Lv.${slot.weaponLevel}</small></div>`;
+      const countryPart = slot.countryName ? `${slot.countryName} · ` : '';
+      row.innerHTML = `<div><strong>SLOT ${slot.slot} · ${slot.name}</strong><small>${countryPart}Day ${slot.day} · $${slot.cash} · ${slot.district} · Wpn Lv.${slot.weaponLevel}</small></div>`;
       const grp = document.createElement('div');
       grp.className = 'row-right';
       const loadBtn = document.createElement('button');
@@ -391,7 +429,11 @@ function drawPreview() {
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = '#2b2520';
   ctx.fillRect(0, 0, charPreview.width, charPreview.height);
-  drawLayeredCharacter(ctx, draftAppearance, 90, 128, { scale: 4.5, weapon: 'pistol' });
+  drawLayeredCharacter(ctx, draftAppearance, 90, 128, {
+    scale: 4.5,
+    angle: PREVIEW_ANGLES[previewAngleIdx],
+    weapon: 'pistol',
+  });
   const vibe =
     draftAppearance.mask !== 'none'
       ? 'Masked Outlaw (Cops watch closer)'
@@ -588,6 +630,10 @@ el('btn-rand-char').onclick = () => {
   };
   buildCustomizer();
 };
+el('btn-cust-turn').onclick = () => {
+  previewAngleIdx = (previewAngleIdx + 1) % PREVIEW_ANGLES.length;
+  drawPreview();
+};
 el('btn-cust-done').onclick = () => {
   engine.setAppearance(draftAppearance);
   engine.setMode('title');
@@ -627,6 +673,14 @@ el('phone-btn-save').onclick = () => {
 el('phone-app-map').onclick = () => {
   engine.setMode('map');
   engine.renderMinimap(fullmap, false);
+};
+el('phone-app-travel').onclick = () => {
+  engine.travelFreeAtGate = false;
+  engine.setMode('travel');
+};
+el('btn-travel-close').onclick = () => {
+  engine.travelFreeAtGate = false;
+  engine.resumeGame();
 };
 el('phone-app-bank').onclick = () => showPhoneView('bank');
 el('phone-bank-back').onclick = () => showPhoneView('home');

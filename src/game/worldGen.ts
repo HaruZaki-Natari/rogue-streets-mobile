@@ -1,4 +1,5 @@
 import {
+  COUNTRIES,
   NPC_FIRST_NAMES,
   PROP_META,
   TILE_SIZE,
@@ -11,6 +12,7 @@ import {
   Animal,
   AnimalSpecies,
   BuildingDef,
+  CountryId,
   DistrictType,
   Faction,
   GroundType,
@@ -19,6 +21,7 @@ import {
   PropType,
   RoofStyle,
   Station,
+  StationType,
   Tile,
   Vehicle,
   VehicleType,
@@ -60,32 +63,23 @@ class SeededRng {
   }
 }
 
-// Ring highway & main city avenues scaled cleanly to 224 × 168
 export const H_ROADS = [34, 78, 124];
 export const V_ROADS = [40, 106, 170];
+export const RAIL_H_Y = 135;
+export const RAIL_V_X = 174;
 
 function districtAt(tx: number, ty: number): DistrictType {
-  // Bottom ocean & Bayshore boardwalk/beach strip
   if (tx >= 146 && ty >= 122) return 'port';
   if (ty >= 146) return 'beach';
-  // NW Wilderness & Pine Mountains
-  if (tx < 40 && ty < 48) return 'forest';
-  // Mid-West Luxury Heights & Coastal Estates
-  if (tx < 40 && ty >= 48 && ty < 104) return 'rich_hills';
-  // SW Industrial Wastes & Refineries
+  if (tx < 39 && ty < 48) return 'forest';
+  if (tx < 39 && ty >= 48 && ty < 104) return 'rich_hills';
   if (tx < 64 && ty >= 104) return 'industrial';
-  // North-Center-Left Central Park
-  if (tx >= 40 && tx < 96 && ty < 34) return 'central_park';
-  // North-Center-Right Military Red Zone
+  if (tx >= 41 && tx < 96 && ty < 34) return 'central_park';
   if (tx >= 96 && tx < 148 && ty < 34) return 'military';
-  // NE Suburban Sprawl
   if (tx >= 148 && ty < 46) return 'suburbs';
-  // Far-East International Airport
   if (tx >= 172 && ty >= 46 && ty < 122) return 'airport';
-  // South-Center The Slums / Trenches
   if (tx >= 64 && tx < 146 && ty >= 122) return 'slums';
-  // City Hall Plaza inside Downtown
-  if (tx >= 90 && tx <= 122 && ty >= 40 && ty <= 60) return 'city_hall';
+  if (tx >= 108 && tx <= 129 && ty >= 40 && ty <= 55) return 'city_hall';
   return 'downtown';
 }
 
@@ -136,24 +130,34 @@ function fillGround(tiles: Tile[][], x0: number, y0: number, x1: number, y1: num
   }
 }
 
-function isRoadTile(tx: number, ty: number): boolean {
+export function isRoadTile(tx: number, ty: number): boolean {
   const onH = H_ROADS.some((r) => ty >= r - 1 && ty <= r + 1);
   const onV = V_ROADS.some((r) => tx >= r - 1 && tx <= r + 1);
   return onH || onV;
 }
 
+function isProtectedCorridor(tx: number, ty: number): boolean {
+  if (isRoadTile(tx, ty)) return true;
+  if (ty >= RAIL_H_Y - 1 && ty <= RAIL_H_Y + 1 && tx >= 8 && tx <= RAIL_V_X + 1) return true;
+  if (tx >= RAIL_V_X - 1 && tx <= RAIL_V_X + 1 && ty >= 40 && ty <= RAIL_H_Y + 1) return true;
+  if (tx >= 175 && ty >= 73 && ty <= 83) return true; // Airport runway corridor
+  return false;
+}
+
 function makeNpc(
   id: number,
   rng: SeededRng,
+  country: CountryId,
   x: number,
   y: number,
   faction: Faction,
   role: NpcRole,
   opts: Partial<Actor> = {}
 ): Actor {
-  const skinPalette = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524'];
+  const cfg = COUNTRIES[country];
+  const skinPalette = cfg.skinTones;
   const citizenShirts = ['#4f7cac', '#6c9a8b', '#c97b63', '#8d6e63', '#9aa5b1', '#c7a252', '#7e57c2', '#0284c7'];
-  const hairPalette = ['#2b1e14', '#4a3525', '#1a1a1a', '#7c5330', '#9e9e9e', '#b45309'];
+  const hairPalette = ['#1a1614', '#2b1e14', '#3b281c', '#18181b', '#6b7280'];
   const personalities: Actor['personality'][] = ['brave', 'coward', 'greedy', 'friendly', 'grumpy'];
 
   let shirt = rng.pick(citizenShirts);
@@ -161,7 +165,7 @@ function makeNpc(
   let maxHp = 65;
   let speed = 94;
   let weapon: Actor['weapon'] = 'fists';
-  let hostile = false;
+  const hostile = false;
   let armor = 0;
 
   if (role === 'cop') {
@@ -179,12 +183,11 @@ function makeNpc(
     weapon = 'rifle';
     armor = 65;
   } else if (role === 'gang') {
-    shirt = '#b91c1c';
-    hat = '#7f1d1d';
+    shirt = country === 'japan' ? '#1e293b' : country === 'china' ? '#991b1b' : '#b91c1c';
+    hat = '#450a0a';
     maxHp = 88;
     speed = 108;
-    weapon = rng.next() < 0.42 ? 'pipe' : rng.next() < 0.72 ? 'pistol' : 'smg';
-    hostile = false;
+    weapon = country === 'japan' && rng.next() < 0.45 ? 'katana' : rng.next() < 0.4 ? 'pipe' : rng.next() < 0.72 ? 'pistol' : 'smg';
   } else if (role === 'guard') {
     shirt = '#334155';
     hat = '#0f172a';
@@ -192,20 +195,18 @@ function makeNpc(
     speed = 108;
     weapon = rng.next() < 0.5 ? 'shotgun' : 'pistol';
     armor = 35;
-    hostile = false;
   } else if (role === 'mayor') {
     shirt = '#7c2d12';
     hat = '#facc15';
-    maxHp = 520;
+    maxHp = 540;
     speed = 106;
     weapon = 'shotgun';
-    armor = 135;
-    hostile = false;
+    armor = 140;
   } else if (role === 'medic') {
     shirt = '#e2e8f0';
     hat = '#dc2626';
-    maxHp = 75;
-    speed = 112;
+    maxHp = 80;
+    speed = 108;
     weapon = 'fists';
   } else if (role === 'rich') {
     shirt = rng.pick(['#a855f7', '#0f766e', '#ca8a04', '#be123c']);
@@ -220,9 +221,15 @@ function makeNpc(
   } else if (role === 'shopkeeper') {
     shirt = '#0f766e';
     hat = '#f8fafc';
-    maxHp = 90;
-    speed = 90;
+    maxHp = 95;
+    speed = 82;
     weapon = 'shotgun';
+  } else if (role === 'travel_agent') {
+    shirt = '#1d4ed8';
+    hat = '#0f172a';
+    maxHp = 100;
+    speed = 80;
+    weapon = 'pistol';
   }
 
   return {
@@ -258,8 +265,8 @@ function makeNpc(
     aiTimer: rng.range(1.2, 4.5),
     homeX: x,
     homeY: y,
-    workX: x + rng.range(-340, 340),
-    workY: y + rng.range(-340, 340),
+    workX: x + (role === 'shopkeeper' || role === 'travel_agent' ? 0 : rng.range(-300, 300)),
+    workY: y + (role === 'shopkeeper' || role === 'travel_agent' ? 0 : rng.range(-300, 300)),
     hostileToPlayer: hostile,
     weapon,
     vehicleId: null,
@@ -289,14 +296,23 @@ interface BuildingSpec {
   hasFireEscape?: boolean;
   hasGraffiti?: boolean;
   windows?: boolean;
+  shop?: {
+    type: StationType;
+    label: string;
+    shortIcon: string;
+    color: string;
+    npcName: string;
+    role: NpcRole;
+  };
 }
 
 function carveBuilding(
   id: number,
   tiles: Tile[][],
   rng: SeededRng,
-  spec: BuildingSpec
-): BuildingDef {
+  spec: BuildingSpec,
+  occupied: boolean[][]
+): { building: BuildingDef; shopAnchor?: { x: number; y: number } } {
   const { tx, ty, tw, th, wallProp, floorGround, doorSide } = spec;
   let doorTx = tx + Math.floor(tw / 2);
   let doorTy = ty + th - 1;
@@ -314,6 +330,7 @@ function carveBuilding(
   for (let y = ty; y < ty + th; y++) {
     for (let x = tx; x < tx + tw; x++) {
       if (x < 1 || y < 1 || x >= WORLD_W - 1 || y >= WORLD_H - 1) continue;
+      occupied[y][x] = true;
       const t = tiles[y][x];
       t.ground = floorGround;
       t.buildingId = id;
@@ -336,7 +353,7 @@ function carveBuilding(
     }
   }
 
-  // Guarantee exterior doorway clearance (never trap player or NPCs!)
+  // Guarantee exterior doorway clearance (never block entry!)
   const outDx = doorSide === 'e' ? 1 : doorSide === 'w' ? -1 : 0;
   const outDy = doorSide === 's' ? 1 : doorSide === 'n' ? -1 : 0;
   for (let step = 1; step <= 2; step++) {
@@ -359,55 +376,118 @@ function carveBuilding(
     if (tiles[py][px].prop === 'none') setProp(tiles, px, py, p);
   };
 
+  // Helper to carve multi-room interior partitions matching cutaway style!
+  const addRoomDividerV = (xDiv: number, yStart: number, yEnd: number, doorY: number, bathRight = false) => {
+    if (xDiv <= ix0 + 1 || xDiv >= ix1 - 1) return;
+    for (let y = yStart; y <= yEnd; y++) {
+      if (y === doorY) {
+        setProp(tiles, xDiv, y, 'door');
+      } else {
+        setProp(tiles, xDiv, y, 'interior_wall');
+      }
+    }
+    if (bathRight) {
+      for (let y = yStart; y <= yEnd; y++) {
+        for (let x = xDiv + 1; x <= ix1; x++) {
+          tiles[y][x].ground = 'floor_bath';
+        }
+      }
+    }
+  };
+
+  let shopAnchor: { x: number; y: number } | undefined;
+  const midX = Math.floor((ix0 + ix1) / 2);
+
   if (spec.kind === 'house' || spec.kind === 'slum_shack') {
-    tryPlace(ix0, iy0, 'bed');
-    tryPlace(ix0 + 1, iy0, 'wardrobe');
-    tryPlace(ix1, iy0, spec.kind === 'house' ? 'desk' : 'crate');
-    tryPlace(ix0, iy1, 'sofa');
-    tryPlace(ix0 + 1, iy1, 'rug');
-    tryPlace(ix1, iy1, spec.kind === 'house' ? 'potted_plant' : 'trashcan');
-    if (tw >= 8 && th >= 7) {
-      tryPlace(ix0 + 3, iy0 + 2, 'table');
-      tryPlace(ix1 - 1, iy0 + 1, 'shelf');
-      if (spec.kind === 'house' && rng.next() < 0.72) tryPlace(ix1, iy0 + 1, 'safe');
+    if (tw >= 10 && th >= 7) {
+      const splitX = ix0 + Math.floor((ix1 - ix0) * 0.52);
+      addRoomDividerV(splitX, iy0, iy0 + 3, iy0 + 2, spec.kind === 'house');
+      for (let y = iy0; y <= iy0 + 3; y++) {
+        for (let x = ix0; x < splitX; x++) tiles[y][x].ground = 'floor_carpet';
+      }
+      tryPlace(ix0, iy0, 'bed');
+      tryPlace(ix0 + 1, iy0, 'wardrobe');
+      tryPlace(ix1, iy0, 'toilet');
+      tryPlace(ix0, iy1, 'sofa');
+      tryPlace(ix0 + 1, iy1, 'rug');
+      tryPlace(ix0 + 2, iy1, 'tv_stand');
+      tryPlace(ix1, iy1, 'potted_plant');
+      tryPlace(ix1 - 1, iy1, 'table');
+      if (spec.kind === 'house' && rng.next() < 0.72) tryPlace(ix1 - 1, iy0 + 1, 'safe');
+    } else {
+      tryPlace(ix0, iy0, 'bed');
+      tryPlace(ix0 + 1, iy0, 'wardrobe');
+      tryPlace(ix1, iy0, spec.kind === 'house' ? 'desk' : 'crate');
+      tryPlace(ix0, iy1, 'sofa');
+      tryPlace(ix0 + 1, iy1, 'rug');
+      tryPlace(ix1, iy1, spec.kind === 'house' ? 'potted_plant' : 'trashcan');
+    }
+    if (spec.shop) {
+      tryPlace(midX, iy0 + 2, 'counter');
+      shopAnchor = { x: midX * TILE_SIZE + 16, y: (iy0 + 1) * TILE_SIZE + 16 };
     }
   } else if (spec.kind === 'shop') {
-    for (let x = ix0 + 1; x <= ix1 - 1; x += 2) tryPlace(x, iy0 + 1, 'counter');
+    // Back storage room + main retail floor with counter!
+    if (th >= 7 && tw >= 10) {
+      const splitX = ix1 - 2;
+      addRoomDividerV(splitX, iy0, iy0 + 2, iy0 + 1, false);
+      tryPlace(ix1, iy0, 'safe');
+      tryPlace(ix1 - 1, iy0, 'shelf');
+    }
+    for (let x = ix0 + 1; x <= Math.min(ix1 - 2, ix0 + 4); x++) {
+      if (x !== doorTx) tryPlace(x, iy0 + 2, 'counter');
+    }
     tryPlace(ix0, iy0, 'shelf');
-    tryPlace(ix1, iy0, 'shelf');
-    tryPlace(ix1, iy0 + 1, 'safe');
-    tryPlace(ix0, iy1, 'crate');
+    tryPlace(ix0 + 1, iy0, 'shelf');
+    tryPlace(ix0, iy1, 'vending');
     tryPlace(ix1, iy1, 'potted_plant');
+    shopAnchor = { x: (ix0 + 2) * TILE_SIZE + 16, y: (iy0 + 1) * TILE_SIZE + 16 };
   } else if (spec.kind === 'diner') {
-    for (let x = ix0 + 1; x <= ix1 - 1; x++) tryPlace(x, iy0 + 1, 'counter');
+    for (let x = ix0 + 1; x <= ix1 - 1; x++) tryPlace(x, iy0 + 2, 'counter');
     tryPlace(ix0 + 1, iy1, 'table');
     tryPlace(ix1 - 1, iy1, 'table');
     tryPlace(ix0, iy0, 'shelf');
     tryPlace(ix1, iy0, 'potted_plant');
+    tryPlace(ix0, iy1, 'vending');
+    shopAnchor = { x: midX * TILE_SIZE + 16, y: (iy0 + 1) * TILE_SIZE + 16 };
   } else if (spec.kind === 'clinic') {
-    tryPlace(ix0, iy0, 'bed');
+    const splitX = ix0 + Math.floor((ix1 - ix0) * 0.55);
+    addRoomDividerV(splitX, iy0, iy1 - 2, iy0 + 2, true);
     tryPlace(ix1, iy0, 'bed');
-    tryPlace(Math.floor((ix0 + ix1) / 2), iy0, 'desk');
+    tryPlace(ix1, iy0 + 2, 'bed');
+    tryPlace(ix0 + 1, iy0 + 2, 'counter');
+    tryPlace(ix0, iy0, 'shelf');
     tryPlace(ix0, iy1, 'potted_plant');
-    tryPlace(ix1, iy1, 'shelf');
-    tryPlace(ix1 - 1, iy0 + 1, 'safe');
+    tryPlace(ix1 - 1, iy1, 'safe');
+    shopAnchor = { x: (ix0 + 1) * TILE_SIZE + 16, y: (iy0 + 1) * TILE_SIZE + 16 };
   } else if (spec.kind === 'bank') {
+    // Vault back room + teller counter row
     for (let x = ix0; x <= ix1; x++) {
-      if (x !== doorTx) tryPlace(x, iy0 + 2, 'counter');
+      if (Math.abs(x - doorTx) > 1) tryPlace(x, iy0 + 3, 'counter');
     }
     tryPlace(ix0, iy0, 'safe');
     tryPlace(ix0 + 1, iy0, 'safe');
+    tryPlace(ix0 + 2, iy0, 'safe');
     tryPlace(ix1, iy0, 'desk');
     tryPlace(ix1, iy1, 'potted_plant');
     tryPlace(ix0, iy1, 'atm');
+    tryPlace(ix0 + 1, iy1, 'atm');
+    shopAnchor = { x: midX * TILE_SIZE + 16, y: (iy0 + 2) * TILE_SIZE + 16 };
   } else if (spec.kind === 'gym') {
-    tryPlace(ix0 + 1, iy0 + 1, 'punching_bag');
-    tryPlace(ix1 - 1, iy0 + 1, 'punching_bag');
+    tryPlace(ix0 + 1, iy0 + 2, 'punching_bag');
+    tryPlace(ix1 - 1, iy0 + 2, 'punching_bag');
+    tryPlace(ix0 + 2, iy0 + 1, 'counter');
     tryPlace(ix0, iy1, 'bench');
     tryPlace(ix1, iy0, 'wardrobe');
     tryPlace(ix1, iy1, 'vending');
-    tryPlace(Math.floor((ix0 + ix1) / 2), iy0 + 2, 'rug');
+    tryPlace(midX, iy1 - 1, 'rug');
+    shopAnchor = { x: (ix0 + 2) * TILE_SIZE + 16, y: iy0 * TILE_SIZE + 16 };
   } else if (spec.kind === 'police') {
+    const splitX = ix1 - 3;
+    addRoomDividerV(splitX, iy0, iy0 + 3, iy0 + 2, false);
+    for (let y = iy0; y <= iy0 + 3; y++) {
+      for (let x = splitX + 1; x <= ix1; x++) tiles[y][x].ground = 'floor_concrete';
+    }
     tryPlace(ix0, iy0, 'desk');
     tryPlace(ix0 + 2, iy0, 'desk');
     tryPlace(ix1, iy0, 'safe');
@@ -421,50 +501,61 @@ function carveBuilding(
     tryPlace(ix1 - 1, iy0 + 1, 'crate');
     tryPlace(ix0, iy1, 'crate');
     tryPlace(ix1, iy1, 'safe');
-    tryPlace(ix0 + 2, iy0 + 2, 'table');
-  } else if (spec.kind === 'city_hall') {
-    for (let x = ix0 + 2; x <= ix1 - 2; x++) {
-      tiles[iy0 + 1][x].ground = 'floor_carpet';
-      tiles[iy0 + 2][x].ground = 'floor_carpet';
+    tryPlace(ix0 + 3, iy0 + 2, 'counter');
+    if (spec.shop) {
+      shopAnchor = { x: (ix0 + 3) * TILE_SIZE + 16, y: (iy0 + 1) * TILE_SIZE + 16 };
     }
-    tryPlace(Math.floor((ix0 + ix1) / 2), iy0 + 1, 'desk');
+  } else if (spec.kind === 'city_hall') {
+    for (let y = iy0 + 1; y <= iy1 - 1; y++) {
+      for (let x = ix0 + 3; x <= ix1 - 3; x++) {
+        tiles[y][x].ground = 'floor_carpet';
+      }
+    }
+    tryPlace(midX, iy0 + 2, 'desk');
     tryPlace(ix0, iy0, 'safe');
     tryPlace(ix1, iy0, 'safe');
     tryPlace(ix0 + 1, iy0, 'shelf');
     tryPlace(ix1 - 1, iy0, 'shelf');
-    tryPlace(ix0, iy1, 'statue');
-    tryPlace(ix1, iy1, 'statue');
-    tryPlace(ix0 + 2, iy1 - 1, 'sofa');
-    tryPlace(ix1 - 2, iy1 - 1, 'sofa');
+    tryPlace(ix0 + 1, iy1, 'statue');
+    tryPlace(ix1 - 1, iy1, 'statue');
+    tryPlace(ix0 + 2, iy1 - 2, 'sofa');
+    tryPlace(ix1 - 2, iy1 - 2, 'sofa');
+    tryPlace(ix0, iy0 + 3, 'potted_plant');
+    tryPlace(ix1, iy0 + 3, 'potted_plant');
   }
 
   return {
-    id,
-    name: spec.name,
-    kind: spec.kind,
-    tx,
-    ty,
-    tw,
-    th,
-    roofStyle: spec.roofStyle,
-    roofColor: spec.roofColor,
-    awningColor: spec.awningColor,
-    wallColor: spec.wallColor,
-    roofAlpha: 1,
-    hasClothesline: spec.hasClothesline,
-    hasWaterTank: spec.hasWaterTank,
-    hasAcUnit: spec.hasAcUnit,
-    hasFireEscape: spec.hasFireEscape,
-    hasGraffiti: spec.hasGraffiti,
-    signText: spec.signText,
-    doorTx,
-    doorTy,
+    building: {
+      id,
+      name: spec.name,
+      kind: spec.kind,
+      tx,
+      ty,
+      tw,
+      th,
+      roofStyle: spec.roofStyle,
+      roofColor: spec.roofColor,
+      awningColor: spec.awningColor,
+      wallColor: spec.wallColor,
+      roofAlpha: 1,
+      hasClothesline: spec.hasClothesline,
+      hasWaterTank: spec.hasWaterTank,
+      hasAcUnit: spec.hasAcUnit,
+      hasFireEscape: spec.hasFireEscape,
+      hasGraffiti: spec.hasGraffiti,
+      signText: spec.signText,
+      doorTx,
+      doorTy,
+    },
+    shopAnchor,
   };
 }
 
-export function generateWorld(seed: number): GeneratedWorld {
-  const rng = new SeededRng(seed);
+export function generateWorld(seed: number, country: CountryId = 'thailand'): GeneratedWorld {
+  const cfg = COUNTRIES[country];
+  const rng = new SeededRng((seed + cfg.seedOffset * 7919) >>> 0);
   const tiles: Tile[][] = [];
+  const occupied: boolean[][] = Array.from({ length: WORLD_H }, () => Array(WORLD_W).fill(false));
   const buildings: BuildingDef[] = [];
   const stations: Station[] = [];
   const actors: Actor[] = [];
@@ -479,13 +570,12 @@ export function generateWorld(seed: number): GeneratedWorld {
   let nextVehicleId = 1;
   let nextPickupId = 1;
 
-  // 1. Base terrain tailored to all 12 Vice-Bayshore County regions (224 × 168)
+  // 1. Base terrain tailored cleanly to country & 12 regions (224 × 168)
   for (let ty = 0; ty < WORLD_H; ty++) {
     const row: Tile[] = [];
     for (let tx = 0; tx < WORLD_W; tx++) {
       const d = districtAt(tx, ty);
       let ground: GroundType = 'grass';
-      // Gently curved natural southern shoreline!
       const shoreCurve = Math.round(Math.sin(tx * 0.085) * 3 + Math.cos(tx * 0.035) * 2);
       const coastWaterY = 156 + shoreCurve;
       const coastSandY = 146 + shoreCurve;
@@ -505,16 +595,12 @@ export function generateWorld(seed: number): GeneratedWorld {
       } else if (d === 'military') {
         ground = 'dirt';
       } else if (d === 'slums') {
-        ground = rng.next() < 0.56 ? 'dirt' : 'sidewalk';
+        ground = rng.next() < 0.52 ? 'dirt' : 'cobble';
       } else if (d === 'rich_hills') {
         const westCurve = Math.round(Math.sin(ty * 0.12) * 1.8);
-        ground = tx <= 5 + westCurve ? 'water' : tx <= 10 + westCurve ? 'sand' : rng.next() < 0.24 ? 'grass_flower' : 'grass';
-      } else if (d === 'central_park') {
-        ground = rng.next() < 0.28 ? 'grass_flower' : 'grass';
-      } else if (d === 'suburbs') {
-        ground = rng.next() < 0.16 ? 'grass_flower' : 'grass';
-      } else if (d === 'forest') {
-        ground = rng.next() < 0.14 ? 'grass_flower' : 'grass';
+        ground = tx <= 5 + westCurve ? 'water' : tx <= 10 + westCurve ? 'sand' : rng.next() < 0.28 ? 'grass_flower' : 'grass';
+      } else if (d === 'central_park' || d === 'suburbs' || d === 'forest') {
+        ground = rng.next() < 0.22 ? 'grass_flower' : 'grass';
       }
       const tile = makeTile(ground, d, rng.int(0, 3));
       if (ground === 'water') tile.solid = true;
@@ -523,45 +609,47 @@ export function generateWorld(seed: number): GeneratedWorld {
     tiles.push(row);
   }
 
-  // 2. Natural landmarks across the 224 × 168 Vice-Bayshore map
-  // 2a. Central Park oval lake + scenic cobble trails + fishing dock
-  for (let ty = 9; ty <= 24; ty++) {
-    for (let tx = 54; tx <= 80; tx++) {
-      const dx = (tx - 67) / 13;
-      const dy = (ty - 16.5) / 7;
+  // 2. Natural landmarks + canals + airport + railway + port
+  // 2a. Central Park Lake + Winding Cobble Trails + Gazebo Deck
+  for (let ty = 10; ty <= 23; ty++) {
+    for (let tx = 55; tx <= 79; tx++) {
+      const dx = (tx - 67) / 12;
+      const dy = (ty - 16.5) / 6.5;
       if (dx * dx + dy * dy <= 1.0) {
         tiles[ty][tx].ground = 'water';
         tiles[ty][tx].solid = true;
+        occupied[ty][tx] = true;
       } else if (dx * dx + dy * dy <= 1.32) {
         tiles[ty][tx].ground = 'sand';
       }
     }
   }
-  fillGround(tiles, 64, 22, 70, 29, 'wood_dock');
+  fillGround(tiles, 65, 22, 69, 28, 'wood_dock');
   fillGround(tiles, 44, 28, 92, 29, 'cobble');
   fillGround(tiles, 44, 6, 46, 29, 'cobble');
   fillGround(tiles, 88, 6, 90, 29, 'cobble');
 
   // 2b. Wilderness winding dirt trail + scenic forest pond
-  for (let i = 0; i < 38; i++) {
+  for (let i = 0; i < 36; i++) {
     const wx = 5 + Math.floor(i * 0.85);
-    const wy = 9 + Math.floor(Math.sin(i * 0.24) * 5 + i * 0.82);
+    const wy = 9 + Math.floor(Math.sin(i * 0.24) * 5 + i * 0.8);
     fillGround(tiles, wx, wy, wx + 1, wy + 1, 'dirt');
   }
-  for (let ty = 14; ty <= 21; ty++) {
-    for (let tx = 22; tx <= 31; tx++) {
-      const dx = (tx - 26.5) / 4.5;
-      const dy = (ty - 17.5) / 3.2;
+  for (let ty = 14; ty <= 20; ty++) {
+    for (let tx = 22; tx <= 30; tx++) {
+      const dx = (tx - 26) / 4;
+      const dy = (ty - 17) / 3;
       if (dx * dx + dy * dy <= 1.0) {
         tiles[ty][tx].ground = 'water';
         tiles[ty][tx].solid = true;
+        occupied[ty][tx] = true;
       } else if (dx * dx + dy * dy <= 1.35) {
         tiles[ty][tx].ground = 'sand';
       }
     }
   }
 
-  // 2c. Luxury Heights swimming pools, tennis court, coastal piers & yachts
+  // 2c. Luxury Heights pools, tennis court, coastal piers & anchored yachts
   fillGround(tiles, 15, 55, 22, 59, 'pool_water');
   fillGround(tiles, 15, 79, 22, 83, 'pool_water');
   fillGround(tiles, 15, 90, 24, 97, 'tennis');
@@ -570,7 +658,7 @@ export function generateWorld(seed: number): GeneratedWorld {
   setProp(tiles, 3, 59, 'yacht');
   setProp(tiles, 3, 83, 'yacht');
 
-  // 2d. Grand Downtown Canal moat separating Downtown Island (with wide bridges!)
+  // 2d. Thailand floating canal / scenic canal moat with wide bridges
   for (let tx = 41; tx <= 169; tx++) {
     if (tx < 102 || tx > 110) {
       fillGround(tiles, tx, 38, tx, 38, 'water');
@@ -578,42 +666,39 @@ export function generateWorld(seed: number): GeneratedWorld {
     }
   }
 
-  // 2e. International Airport Runway + Concrete Apron + Control Tower pad
-  fillGround(tiles, 178, 50, 217, 114, 'floor_concrete');
+  // 2e. International Airport Runway & Apron
+  fillGround(tiles, 178, 50, 218, 114, 'floor_concrete');
   for (let tx = 176; tx <= 219; tx++) {
     tiles[76][tx].ground = 'runway_h';
-    tiles[77][tx].ground = 'runway_mark';
+    tiles[77][tx].ground = tx % 5 === 0 ? 'runway_h' : 'runway_mark';
     tiles[78][tx].ground = 'runway_h';
     tiles[79][tx].ground = 'runway_h';
-    tiles[80][tx].ground = 'runway_mark';
+    tiles[80][tx].ground = tx % 5 === 0 ? 'runway_h' : 'runway_mark';
     tiles[81][tx].ground = 'runway_h';
-    if (tx % 6 === 0) {
-      tiles[77][tx].ground = 'runway_h';
-      tiles[80][tx].ground = 'runway_h';
-    }
-  }
-  // Railway network connecting Airport → Port → Industrial
-  for (let ty = 42; ty <= 136; ty++) {
-    tiles[ty][174].ground = 'rail_v';
-  }
-  for (let tx = 12; tx <= 174; tx++) {
-    tiles[136][tx].ground = 'rail_h';
   }
 
-  // 2f. Port of Chaos concrete cargo piers extending into deep ocean water
+  // Railway tracks (strictly clear of all buildings!)
+  for (let ty = 42; ty <= RAIL_H_Y; ty++) {
+    tiles[ty][RAIL_V_X].ground = 'rail_v';
+  }
+  for (let tx = 12; tx <= RAIL_V_X; tx++) {
+    tiles[RAIL_H_Y][tx].ground = 'rail_h';
+  }
+
+  // 2f. Port Cargo Piers
   fillGround(tiles, 146, 142, 223, 167, 'water');
-  fillGround(tiles, 150, 126, 170, 159, 'floor_concrete');
-  fillGround(tiles, 178, 126, 198, 159, 'floor_concrete');
+  fillGround(tiles, 150, 126, 170, 158, 'floor_concrete');
+  fillGround(tiles, 178, 126, 198, 158, 'floor_concrete');
   fillGround(tiles, 206, 126, 219, 157, 'floor_concrete');
   fillGround(tiles, 170, 139, 178, 141, 'wood_dock');
   fillGround(tiles, 198, 139, 206, 141, 'wood_dock');
-  setProp(tiles, 174, 153, 'yacht');
-  setProp(tiles, 202, 152, 'yacht');
+  setProp(tiles, 174, 152, 'yacht');
+  setProp(tiles, 202, 151, 'yacht');
 
-  // Bayshore Boardwalk along southern beachfront
+  // Bayshore Boardwalk
   fillGround(tiles, 48, 143, 144, 145, 'wood_dock');
 
-  // 3. Looping Ring Highway & Inner Avenues with Bridges & Sidewalks
+  // 3. Roads + Sidewalks + Bridges (marked protected before building placement!)
   for (let ty = 0; ty < 146; ty++) {
     for (let tx = 0; tx < WORLD_W; tx++) {
       const onH = H_ROADS.some((r) => ty >= r - 1 && ty <= r + 1);
@@ -621,20 +706,23 @@ export function generateWorld(seed: number): GeneratedWorld {
       const isRingH = (ty >= 33 && ty <= 35) || (ty >= 123 && ty <= 125);
       const isRingV = (tx >= 39 && tx <= 41) || (tx >= 169 && tx <= 171);
 
-      if (tx >= 175 && ty >= 75 && ty <= 82) continue; // keep airport runway clear
-      if (tx >= 148 && ty >= 126) continue; // keep port piers clean
+      if (tx >= 175 && ty >= 75 && ty <= 82) continue;
+      if (tx >= 148 && ty >= 126) continue;
 
       const wasWater = tiles[ty][tx].ground === 'water';
 
       if (onH && onV) {
         tiles[ty][tx].ground = isRingH || isRingV ? 'highway_x' : 'road_x';
         tiles[ty][tx].solid = false;
+        occupied[ty][tx] = true;
       } else if (onH) {
         tiles[ty][tx].ground = wasWater ? 'bridge' : isRingH ? 'highway_h' : 'road_h';
         tiles[ty][tx].solid = false;
+        occupied[ty][tx] = true;
       } else if (onV) {
         tiles[ty][tx].ground = wasWater ? 'bridge' : isRingV ? 'highway_v' : 'road_v';
         tiles[ty][tx].solid = false;
+        occupied[ty][tx] = true;
       } else {
         const nearH = H_ROADS.some((r) => Math.abs(ty - r) === 2);
         const nearV = V_ROADS.some((r) => Math.abs(tx - r) === 2);
@@ -652,25 +740,25 @@ export function generateWorld(seed: number): GeneratedWorld {
     }
   }
 
-  // Downtown Central Fountain Plaza (exact player spawn hub!)
-  fillGround(tiles, 92, 64, 120, 92, 'cobble');
+  // Downtown Central Fountain Plaza (clear around intersection 106,78!)
+  fillGround(tiles, 92, 66, 120, 90, 'cobble');
   for (let tx = 92; tx <= 120; tx++) {
     tiles[77][tx].ground = 'road_h';
     tiles[78][tx].ground = 'road_h';
     tiles[79][tx].ground = 'road_h';
   }
-  for (let ty = 64; ty <= 92; ty++) {
+  for (let ty = 66; ty <= 90; ty++) {
     tiles[ty][105].ground = 'road_v';
     tiles[ty][106].ground = 'road_v';
     tiles[ty][107].ground = 'road_v';
   }
   fillGround(tiles, 104, 76, 108, 80, 'road_x');
-  setProp(tiles, 98, 70, 'fountain');
+  setProp(tiles, 97, 70, 'fountain');
   setProp(tiles, 114, 70, 'fountain');
-  setProp(tiles, 98, 86, 'bush_flower');
-  setProp(tiles, 114, 86, 'bush_flower');
+  setProp(tiles, 97, 85, 'bush_flower');
+  setProp(tiles, 114, 85, 'bush_flower');
 
-  // 4. Outer Border Fences/Hedges (north & land edges)
+  // 4. Perimeter hedges + Military Red Zone steel fence
   for (let tx = 0; tx < WORLD_W; tx++) {
     setProp(tiles, tx, 0, 'hedge');
     setProp(tiles, tx, 1, 'pine');
@@ -680,7 +768,6 @@ export function generateWorld(seed: number): GeneratedWorld {
     if (tiles[ty][WORLD_W - 1].ground !== 'water') setProp(tiles, WORLD_W - 1, ty, 'wood_fence');
   }
 
-  // Military Red Zone perimeter steel fence + jersey barriers + 4 watchtowers
   for (let tx = 98; tx <= 144; tx++) {
     if (tx < 118 || tx > 124) {
       setProp(tiles, tx, 6, 'steel_wall');
@@ -700,347 +787,311 @@ export function generateWorld(seed: number): GeneratedWorld {
   setProp(tiles, 108, 14, 'fuel_tank');
   setProp(tiles, 113, 14, 'fuel_tank');
 
-  // 5. Cutaway 2.5D Buildings across ALL 12 districts (36+ detailed buildings including Motels & Safehouse!)
+  // 5. Country-Themed Cutaway 2.5D Buildings (44 Dense, Zero-Overlap Buildings!)
+  const landmarkNames: Record<CountryId, { hall: string; hallSign: string; hallRoof: RoofStyle; diner: string; dinerSign: string; club: string; roofAccent: string }> = {
+    thailand: { hall: 'GRAND WAT PALACE', hallSign: 'WAT', hallRoof: 'temple', diner: 'BANGKOK STREET FOOD', dinerSign: 'SOMTAM', club: 'SIAM NIGHT CLUB', roofAccent: '#d97706' },
+    japan: { hall: 'IMPERIAL KEEP', hallSign: 'CASTLE', hallRoof: 'pagoda', diner: 'ICHIRAN RAMEN', dinerSign: 'RAMEN', club: 'SHIBUYA IZAKAYA', roofAccent: '#db2777' },
+    korea: { hall: 'GYEONGBOK HALL', hallSign: 'PALACE', hallRoof: 'pagoda', diner: 'SEOUL K-BBQ', dinerSign: 'K-BBQ', club: 'HONGDAE KARAOKE', roofAccent: '#2563eb' },
+    china: { hall: 'DRAGON CITADEL', hallSign: 'PALACE', hallRoof: 'pagoda', diner: 'GOLDEN DUMPLING', dinerSign: 'DIMSUM', club: 'JADE TEA LOUNGE', roofAccent: '#dc2626' },
+    india: { hall: 'MARBLE MAHAL', hallSign: 'MAHAL', hallRoof: 'dome', diner: 'MUMBAI SPICE KITCHEN', dinerSign: 'CURRY', club: 'BOLLYWOOD LOUNGE', roofAccent: '#ea580c' },
+  };
+  const lm = landmarkNames[country];
+
   const specs: BuildingSpec[] = [
-    // --- DOWNTOWN & CITY HALL ---
+    // --- DOWNTOWN CIVIC & COMMERCIAL NORTH BLOCK (y=41..54) ---
     {
-      name: 'CITY HALL', kind: 'city_hall',
-      tx: 98, ty: 42, tw: 17, th: 12,
-      wallProp: 'brick_wall', floorGround: 'floor_tile',
-      roofStyle: 'skylight', roofColor: '#475569', wallColor: '#e2e8f0',
-      awningColor: '#b91c1c', signText: 'CITY HALL', doorSide: 's',
-      hasAcUnit: true, hasWaterTank: true,
+      name: 'ARMORY GUN SHOP', kind: 'shop', tx: 46, ty: 42, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'brick_flat', roofColor: '#7c2d12', wallColor: '#b8aea5',
+      awningColor: '#dc2626', signText: 'GUNS', doorSide: 's', hasAcUnit: true, hasWaterTank: true, hasFireEscape: true,
+      shop: { type: 'gun_shop', label: 'ARMORY GUNS', shortIcon: 'GUN', color: '#dc2626', npcName: 'ARMS DEALER', role: 'shopkeeper' },
     },
     {
-      name: 'ARMORY GUN SHOP', kind: 'shop',
-      tx: 48, ty: 44, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_wood',
-      roofStyle: 'brick_flat', roofColor: '#7c2d12', wallColor: '#b8aea5',
-      awningColor: '#dc2626', signText: 'GUNS', doorSide: 's',
-      hasAcUnit: true, hasWaterTank: true, hasFireEscape: true,
+      name: lm.diner, kind: 'diner', tx: 61, ty: 42, tw: 12, th: 8,
+      wallProp: 'wood_wall', floorGround: 'floor_tile', roofStyle: 'concrete', roofColor: '#475569', wallColor: '#fef3c7',
+      awningColor: '#f59e0b', signText: lm.dinerSign, doorSide: 's', hasAcUnit: true,
+      shop: { type: 'diner', label: lm.diner, shortIcon: 'FOOD', color: '#f59e0b', npcName: 'CHEF', role: 'shopkeeper' },
     },
     {
-      name: 'SUNSET DINER', kind: 'diner',
-      tx: 64, ty: 44, tw: 10, th: 7,
-      wallProp: 'wood_wall', floorGround: 'floor_tile',
-      roofStyle: 'concrete', roofColor: '#475569', wallColor: '#fef3c7',
-      awningColor: '#f59e0b', signText: 'DINER', doorSide: 's',
-      hasAcUnit: true,
+      name: '7-MART CORNER', kind: 'shop', tx: 76, ty: 42, tw: 10, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'concrete', roofColor: '#334155', wallColor: '#f8fafc',
+      awningColor: '#16a34a', signText: 'MART', doorSide: 's', hasAcUnit: true,
+      shop: { type: 'diner', label: '24H MART', shortIcon: 'MART', color: '#16a34a', npcName: 'CLERK', role: 'shopkeeper' },
     },
     {
-      name: 'MERCY CLINIC', kind: 'clinic',
-      tx: 48, ty: 58, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_tile',
-      roofStyle: 'concrete', roofColor: '#64748b', wallColor: '#f1f5f9',
-      awningColor: '#10b981', signText: 'CLINIC', doorSide: 's',
-      hasAcUnit: true, hasWaterTank: true,
+      name: 'FIRST NATIONAL BANK', kind: 'bank', tx: 89, ty: 42, tw: 13, th: 10,
+      wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'skylight', roofColor: '#334155', wallColor: '#e7e5e4',
+      awningColor: '#ca8a04', signText: 'BANK', doorSide: 's', hasAcUnit: true, hasWaterTank: true, hasFireEscape: true,
+    },
+    // City Landmark cleanly East of V_ROADS=106 so ZERO roads overlap!
+    {
+      name: lm.hall, kind: 'city_hall', tx: 110, ty: 41, tw: 18, th: 12,
+      wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: lm.hallRoof, roofColor: lm.roofAccent, wallColor: '#f8fafc',
+      awningColor: lm.roofAccent, signText: lm.hallSign, doorSide: 's', hasAcUnit: true, hasWaterTank: true,
     },
     {
-      name: 'IRON GYM', kind: 'gym',
-      tx: 64, ty: 58, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_concrete',
-      roofStyle: 'brick_flat', roofColor: '#334155', wallColor: '#94a3b8',
-      awningColor: '#0284c7', signText: 'GYM', doorSide: 's',
-      hasAcUnit: true, hasGraffiti: true,
+      name: 'PRECINCT POLICE HQ', kind: 'police', tx: 131, ty: 42, tw: 13, th: 10,
+      wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'concrete', roofColor: '#1e3a8a', wallColor: '#cbd5e1',
+      awningColor: '#2563eb', signText: 'POLICE', doorSide: 's', hasAcUnit: true, hasWaterTank: true,
     },
     {
-      name: 'DOWNTOWN MOTEL', kind: 'house',
-      tx: 78, ty: 58, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_wood',
-      roofStyle: 'brick_flat', roofColor: '#9a3412', wallColor: '#fde68a',
-      awningColor: '#f59e0b', signText: 'MOTEL', doorSide: 's',
-      hasAcUnit: true, hasFireEscape: true,
+      name: 'METRO EMPORIUM', kind: 'house', tx: 147, ty: 42, tw: 15, th: 9,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'skylight', roofColor: '#475569', wallColor: '#e2e8f0',
+      awningColor: '#8b5cf6', signText: 'MALL', doorSide: 's', hasAcUnit: true, hasFireEscape: true,
+    },
+
+    // --- DOWNTOWN SERVICE ROW (y=56..66) ---
+    {
+      name: 'MERCY CLINIC', kind: 'clinic', tx: 46, ty: 56, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'concrete', roofColor: '#64748b', wallColor: '#f1f5f9',
+      awningColor: '#10b981', signText: 'CLINIC', doorSide: 's', hasAcUnit: true, hasWaterTank: true,
+      shop: { type: 'clinic', label: 'MERCY CLINIC', shortIcon: 'MED', color: '#10b981', npcName: 'DR. LIN', role: 'medic' },
     },
     {
-      name: 'FIRST NATIONAL BANK', kind: 'bank',
-      tx: 124, ty: 44, tw: 12, th: 8,
-      wallProp: 'brick_wall', floorGround: 'floor_tile',
-      roofStyle: 'skylight', roofColor: '#334155', wallColor: '#e7e5e4',
-      awningColor: '#ca8a04', signText: 'BANK', doorSide: 's',
-      hasAcUnit: true, hasWaterTank: true, hasFireEscape: true,
+      name: 'IRON GYM', kind: 'gym', tx: 61, ty: 56, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_concrete', roofStyle: 'brick_flat', roofColor: '#334155', wallColor: '#94a3b8',
+      awningColor: '#0284c7', signText: 'GYM', doorSide: 's', hasAcUnit: true, hasGraffiti: true,
+      shop: { type: 'gym', label: 'IRON GYM', shortIcon: 'GYM', color: '#0284c7', npcName: 'COACH MAX', role: 'shopkeeper' },
     },
     {
-      name: 'PRECINCT 4 POLICE', kind: 'police',
-      tx: 124, ty: 58, tw: 12, th: 8,
-      wallProp: 'brick_wall', floorGround: 'floor_tile',
-      roofStyle: 'concrete', roofColor: '#1e3a8a', wallColor: '#cbd5e1',
-      awningColor: '#2563eb', signText: 'POLICE', doorSide: 's',
-      hasAcUnit: true, hasWaterTank: true,
+      name: 'CITY MOTEL', kind: 'house', tx: 76, ty: 56, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'brick_flat', roofColor: '#9a3412', wallColor: '#fde68a',
+      awningColor: '#f59e0b', signText: 'MOTEL', doorSide: 's', hasAcUnit: true, hasFireEscape: true,
+      shop: { type: 'motel', label: 'CITY MOTEL', shortIcon: 'BED', color: '#f59e0b', npcName: 'FRONT DESK', role: 'shopkeeper' },
     },
     {
-      name: 'BLACK MARKET PAWN', kind: 'shop',
-      tx: 146, ty: 84, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_wood',
-      roofStyle: 'tin', roofColor: '#44403c', wallColor: '#8d847c',
-      awningColor: '#7e22ce', signText: 'PAWN', doorSide: 's',
-      hasGraffiti: true, hasFireEscape: true,
+      name: 'BAYVIEW SAFEHOUSE', kind: 'house', tx: 131, ty: 56, tw: 13, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#0f766e', wallColor: '#f1f5f9',
+      awningColor: '#10b981', signText: 'HOME', doorSide: 's', hasAcUnit: true,
+      shop: { type: 'safehouse', label: 'SAFEHOUSE', shortIcon: 'HOME', color: '#10b981', npcName: 'BROKER', role: 'shopkeeper' },
     },
     {
-      name: 'DOWNTOWN LOFT', kind: 'house',
-      tx: 50, ty: 85, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_wood',
-      roofStyle: 'shingle', roofColor: '#6d4c41', wallColor: '#e5ddd5',
-      awningColor: '#0f766e', doorSide: 'n',
-      hasClothesline: true, hasAcUnit: true,
+      name: 'SUNRISE CONDOS', kind: 'house', tx: 147, ty: 56, tw: 14, th: 9,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'brick_flat', roofColor: '#5c4033', wallColor: '#d6c7b2',
+      awningColor: '#b45309', doorSide: 's', hasClothesline: true, hasFireEscape: true,
+    },
+
+    // --- DOWNTOWN SOUTH BLOCK (y=83..115) ---
+    {
+      name: 'DOWNTOWN LOFTS', kind: 'house', tx: 46, ty: 84, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#6d4c41', wallColor: '#e5ddd5',
+      awningColor: '#0f766e', doorSide: 'n', hasClothesline: true, hasAcUnit: true,
     },
     {
-      name: 'NEON ARCADE', kind: 'shop',
-      tx: 66, ty: 85, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_tile',
-      roofStyle: 'brick_flat', roofColor: '#312e81', wallColor: '#cbd5e1',
-      awningColor: '#ec4899', signText: 'CLUB', doorSide: 'n',
-      hasAcUnit: true, hasFireEscape: true,
+      name: lm.club, kind: 'shop', tx: 61, ty: 84, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'brick_flat', roofColor: '#312e81', wallColor: '#cbd5e1',
+      awningColor: '#ec4899', signText: 'CLUB', doorSide: 'n', hasAcUnit: true, hasFireEscape: true,
     },
     {
-      name: 'CORNER APARTMENTS', kind: 'house',
-      tx: 124, ty: 85, tw: 11, th: 8,
-      wallProp: 'brick_wall', floorGround: 'floor_wood',
-      roofStyle: 'brick_flat', roofColor: '#5c4033', wallColor: '#d6c7b2',
-      awningColor: '#b45309', doorSide: 'n',
-      hasClothesline: true, hasWaterTank: true, hasFireEscape: true,
+      name: 'NIGHT STREET BISTRO', kind: 'diner', tx: 76, ty: 84, tw: 11, th: 8,
+      wallProp: 'wood_wall', floorGround: 'floor_tile', roofStyle: 'concrete', roofColor: '#475569', wallColor: '#fef3c7',
+      awningColor: '#ea580c', signText: 'FOOD', doorSide: 'n', hasAcUnit: true,
     },
     {
-      name: 'BAYVIEW SAFEHOUSE', kind: 'house',
-      tx: 146, ty: 58, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_wood',
-      roofStyle: 'shingle', roofColor: '#0f766e', wallColor: '#f1f5f9',
-      awningColor: '#10b981', signText: 'HOME', doorSide: 's',
-      hasAcUnit: true,
+      name: 'GRAND HOTEL TOWER', kind: 'house', tx: 125, ty: 84, tw: 14, th: 9,
+      wallProp: 'brick_wall', floorGround: 'floor_carpet', roofStyle: 'skylight', roofColor: '#1e293b', wallColor: '#e5e7eb',
+      awningColor: '#e11d48', signText: 'HOTEL', doorSide: 'n', hasAcUnit: true, hasWaterTank: true,
     },
     {
-      name: 'MIDTOWN CAFE', kind: 'diner',
-      tx: 50, ty: 100, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_tile',
-      roofStyle: 'concrete', roofColor: '#475569', wallColor: '#fde68a',
-      awningColor: '#0ea5e9', signText: 'CAFE', doorSide: 'n',
-      hasAcUnit: true,
+      name: 'BLACK MARKET PAWN', kind: 'shop', tx: 143, ty: 84, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'tin', roofColor: '#44403c', wallColor: '#8d847c',
+      awningColor: '#7e22ce', signText: 'BLACK', doorSide: 's', hasGraffiti: true, hasFireEscape: true,
+      shop: { type: 'black_market', label: 'BLACK MARKET', shortIcon: 'BMKT', color: '#7e22ce', npcName: 'SHADOW', role: 'shopkeeper' },
     },
     {
-      name: 'METRO PHARMACY', kind: 'clinic',
-      tx: 146, ty: 100, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_tile',
-      roofStyle: 'concrete', roofColor: '#334155', wallColor: '#e2e8f0',
-      awningColor: '#14b8a6', signText: 'MED', doorSide: 'n',
-      hasAcUnit: true,
+      name: 'MIDTOWN CAFE', kind: 'diner', tx: 46, ty: 100, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'concrete', roofColor: '#475569', wallColor: '#fde68a',
+      awningColor: '#0ea5e9', signText: 'CAFE', doorSide: 'n', hasAcUnit: true,
     },
     {
-      name: 'VICE HOTEL TOWER', kind: 'house',
-      tx: 78, ty: 100, tw: 12, th: 8,
-      wallProp: 'brick_wall', floorGround: 'floor_carpet',
-      roofStyle: 'skylight', roofColor: '#1e293b', wallColor: '#e5e7eb',
-      awningColor: '#e11d48', signText: 'HOTEL', doorSide: 'n',
-      hasAcUnit: true, hasWaterTank: true,
+      name: 'CORNER APARTMENTS', kind: 'house', tx: 62, ty: 100, tw: 14, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'brick_flat', roofColor: '#7c2d12', wallColor: '#e2e8f0',
+      doorSide: 'n', hasClothesline: true, hasWaterTank: true,
+    },
+    {
+      name: 'METRO PHARMACY', kind: 'clinic', tx: 80, ty: 100, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'concrete', roofColor: '#334155', wallColor: '#e2e8f0',
+      awningColor: '#14b8a6', signText: 'MED', doorSide: 'n', hasAcUnit: true,
+      shop: { type: 'clinic', label: 'PHARMACY', shortIcon: 'MED', color: '#14b8a6', npcName: 'PHARMACIST', role: 'medic' },
+    },
+    {
+      name: 'SOUTHSIDE ARMORY', kind: 'shop', tx: 143, ty: 100, tw: 12, th: 8,
+      wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'brick_flat', roofColor: '#7f1d1d', wallColor: '#cbd5e1',
+      awningColor: '#dc2626', signText: 'AMMO', doorSide: 'n', hasAcUnit: true,
+      shop: { type: 'gun_shop', label: 'AMMO SHOP', shortIcon: 'GUN', color: '#dc2626', npcName: 'GUNSMITH', role: 'shopkeeper' },
+    },
+
+    // --- CENTRAL PARK PAVILION ---
+    {
+      name: 'PARK TEA HOUSE', kind: 'diner', tx: 49, ty: 8, tw: 9, th: 6,
+      wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: country === 'japan' || country === 'china' ? 'pagoda' : 'shingle',
+      roofColor: '#92400e', wallColor: '#fef3c7', awningColor: '#16a34a', signText: 'TEA', doorSide: 's',
     },
 
     // --- MILITARY RED ZONE ---
     {
-      name: 'RED ZONE HQ', kind: 'police',
-      tx: 120, ty: 10, tw: 13, th: 9,
-      wallProp: 'steel_wall', floorGround: 'floor_concrete',
-      roofStyle: 'concrete', roofColor: '#3f4a3c', wallColor: '#787e6c',
-      awningColor: '#b91c1c', signText: 'HQ', doorSide: 's',
-      hasAcUnit: true, hasWaterTank: true,
+      name: 'RED ZONE HQ', kind: 'police', tx: 120, ty: 9, tw: 14, th: 9,
+      wallProp: 'steel_wall', floorGround: 'floor_concrete', roofStyle: 'concrete', roofColor: '#3f4a3c', wallColor: '#787e6c',
+      awningColor: '#b91c1c', signText: 'HQ', doorSide: 's', hasAcUnit: true, hasWaterTank: true,
+    },
+    {
+      name: 'BARRACKS', kind: 'house', tx: 102, ty: 9, tw: 12, th: 7,
+      wallProp: 'steel_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#4d5d46', wallColor: '#94a3b8',
+      signText: 'BASE', doorSide: 's',
     },
 
-    // --- SUBURBIA (NE) ---
-    {
-      name: 'MAPLE HOUSE 1', kind: 'house',
-      tx: 156, ty: 10, tw: 10, th: 7,
-      wallProp: 'wood_wall', floorGround: 'floor_wood',
-      roofStyle: 'shingle', roofColor: '#7c2d12', wallColor: '#fef3c7',
-      doorSide: 's', hasClothesline: true,
-    },
-    {
-      name: 'MAPLE HOUSE 2', kind: 'house',
-      tx: 174, ty: 10, tw: 10, th: 7,
-      wallProp: 'wood_wall', floorGround: 'floor_wood',
-      roofStyle: 'shingle', roofColor: '#1e3a8a', wallColor: '#f1f5f9',
-      doorSide: 's',
-    },
-    {
-      name: 'MAPLE HOUSE 3', kind: 'house',
-      tx: 192, ty: 12, tw: 10, th: 7,
-      wallProp: 'wood_wall', floorGround: 'floor_wood',
-      roofStyle: 'shingle', roofColor: '#3f6212', wallColor: '#ffedd5',
-      doorSide: 's',
-    },
-    {
-      name: 'MAPLE HOUSE 4', kind: 'house',
-      tx: 156, ty: 22, tw: 10, th: 7,
-      wallProp: 'wood_wall', floorGround: 'floor_wood',
-      roofStyle: 'shingle', roofColor: '#92400e', wallColor: '#fef9c3',
-      doorSide: 's',
-    },
+    // --- SUBURBIA (6 Complete Houses + Corner Shop!) ---
+    { name: 'MAPLE VILLA 1', kind: 'house', tx: 152, ty: 8, tw: 11, th: 7, wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#7c2d12', wallColor: '#fef3c7', doorSide: 's', hasClothesline: true },
+    { name: 'MAPLE VILLA 2', kind: 'house', tx: 168, ty: 8, tw: 11, th: 7, wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#1e3a8a', wallColor: '#f1f5f9', doorSide: 's' },
+    { name: 'MAPLE VILLA 3', kind: 'house', tx: 184, ty: 8, tw: 11, th: 7, wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#3f6212', wallColor: '#ffedd5', doorSide: 's' },
+    { name: 'MAPLE VILLA 4', kind: 'house', tx: 200, ty: 8, tw: 11, th: 7, wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#9a3412', wallColor: '#fef9c3', doorSide: 's' },
+    { name: 'GARDEN HOUSE 5', kind: 'house', tx: 152, ty: 20, tw: 11, th: 7, wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#92400e', wallColor: '#fef9c3', doorSide: 's', hasClothesline: true },
+    { name: 'GARDEN HOUSE 6', kind: 'house', tx: 176, ty: 20, tw: 11, th: 7, wallProp: 'brick_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#0f766e', wallColor: '#f8fafc', doorSide: 's' },
+    { name: 'SUBURB MART', kind: 'shop', tx: 196, ty: 20, tw: 11, th: 7, wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'concrete', roofColor: '#475569', wallColor: '#f8fafc', awningColor: '#0ea5e9', signText: 'SHOP', doorSide: 's' },
 
-    // --- LUXURY HEIGHTS (West Coast Estates) ---
-    {
-      name: 'OCEAN VILLA', kind: 'house',
-      tx: 16, ty: 60, tw: 13, th: 8,
-      wallProp: 'brick_wall', floorGround: 'floor_carpet',
-      roofStyle: 'shingle', roofColor: '#b45309', wallColor: '#f8fafc',
-      awningColor: '#0f766e', doorSide: 'e',
-      hasAcUnit: true,
-    },
-    {
-      name: 'GOLD MANOR', kind: 'house',
-      tx: 16, ty: 70, tw: 13, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_tile',
-      roofStyle: 'shingle', roofColor: '#334155', wallColor: '#fef3c7',
-      awningColor: '#ca8a04', doorSide: 'e',
-      hasAcUnit: true,
-    },
+    // --- LUXURY HEIGHTS ---
+    { name: 'OCEAN VILLA', kind: 'house', tx: 15, ty: 49, tw: 14, th: 8, wallProp: 'brick_wall', floorGround: 'floor_carpet', roofStyle: 'shingle', roofColor: '#b45309', wallColor: '#f8fafc', awningColor: '#0f766e', doorSide: 'e', hasAcUnit: true },
+    { name: 'GOLD MANOR', kind: 'house', tx: 15, ty: 68, tw: 14, th: 8, wallProp: 'brick_wall', floorGround: 'floor_tile', roofStyle: 'shingle', roofColor: '#334155', wallColor: '#fef3c7', awningColor: '#ca8a04', doorSide: 'e', hasAcUnit: true },
 
-    // --- WILDERNESS (NW) ---
-    {
-      name: 'RANGER CABIN', kind: 'house',
-      tx: 12, ty: 22, tw: 8, th: 6,
-      wallProp: 'wood_wall', floorGround: 'floor_wood',
-      roofStyle: 'shingle', roofColor: '#5d4037', wallColor: '#a17a5f',
-      doorSide: 's', hasClothesline: true,
-    },
+    // --- WILDERNESS ---
+    { name: 'RANGER CABIN', kind: 'house', tx: 11, ty: 22, tw: 9, th: 6, wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#5d4037', wallColor: '#a17a5f', doorSide: 's', hasClothesline: true },
+    { name: 'TIMBER LODGE', kind: 'house', tx: 10, ty: 34, tw: 10, th: 7, wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'shingle', roofColor: '#7c2d12', wallColor: '#d6c7b2', doorSide: 'e' },
 
-    // --- INTERNATIONAL AIRPORT (East) ---
+    // --- INTERNATIONAL AIRPORT (East, w/ Travel Flight Terminal!) ---
     {
-      name: 'HANGAR ALPHA', kind: 'warehouse',
-      tx: 184, ty: 54, tw: 16, th: 10,
-      wallProp: 'steel_wall', floorGround: 'floor_concrete',
-      roofStyle: 'tin', roofColor: '#475569', wallColor: '#94a3b8',
+      name: `${cfg.city} INTL TERMINAL`, kind: 'city_hall', tx: 178, ty: 48, tw: 18, th: 10,
+      wallProp: 'steel_wall', floorGround: 'floor_tile', roofStyle: 'skylight', roofColor: '#0284c7', wallColor: '#f8fafc',
+      awningColor: '#38bdf8', signText: 'AIRPORT', doorSide: 's', hasAcUnit: true,
+      shop: { type: 'airport', label: 'WORLD FLIGHTS', shortIcon: 'FLY', color: '#38bdf8', npcName: 'SKYPASS GATE', role: 'travel_agent' },
+    },
+    {
+      name: 'HANGAR ALPHA', kind: 'warehouse', tx: 200, ty: 48, tw: 16, th: 10,
+      wallProp: 'steel_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#475569', wallColor: '#94a3b8',
       signText: 'AIR', doorSide: 's', hasAcUnit: true,
     },
     {
-      name: 'CONTROL TOWER', kind: 'police',
-      tx: 204, ty: 56, tw: 8, th: 9,
-      wallProp: 'steel_wall', floorGround: 'floor_tile',
-      roofStyle: 'skylight', roofColor: '#0284c7', wallColor: '#e2e8f0',
+      name: 'CONTROL TOWER', kind: 'police', tx: 206, ty: 61, tw: 9, th: 8,
+      wallProp: 'steel_wall', floorGround: 'floor_tile', roofStyle: 'skylight', roofColor: '#0ea5e9', wallColor: '#e2e8f0',
       signText: 'ATC', doorSide: 'w', hasAcUnit: true,
     },
     {
-      name: 'CARGO HANGAR B', kind: 'warehouse',
-      tx: 186, ty: 94, tw: 15, th: 10,
-      wallProp: 'steel_wall', floorGround: 'floor_concrete',
-      roofStyle: 'tin', roofColor: '#334155', wallColor: '#64748b',
+      name: 'CARGO HANGAR B', kind: 'warehouse', tx: 184, ty: 94, tw: 16, th: 10,
+      wallProp: 'steel_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#334155', wallColor: '#64748b',
       signText: 'CARGO', doorSide: 'n', hasWaterTank: true,
     },
 
-    // --- INDUSTRIAL IRONWORKS (SW) ---
+    // --- INDUSTRIAL IRONWORKS (strictly clear of RAIL_H_Y=135!) ---
     {
-      name: 'FOUNDRY DEPOT', kind: 'warehouse',
-      tx: 14, ty: 112, tw: 13, th: 8,
-      wallProp: 'steel_wall', floorGround: 'floor_concrete',
-      roofStyle: 'tin', roofColor: '#3f3f46', wallColor: '#71717a',
-      signText: 'FORGE', doorSide: 'e',
-      hasWaterTank: true, hasAcUnit: true,
+      name: 'FOUNDRY DEPOT', kind: 'warehouse', tx: 14, ty: 110, tw: 14, th: 8,
+      wallProp: 'steel_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#3f3f46', wallColor: '#71717a',
+      signText: 'FORGE', doorSide: 'e', hasWaterTank: true, hasAcUnit: true,
     },
     {
-      name: 'POWER PLANT', kind: 'warehouse',
-      tx: 36, ty: 138, tw: 12, th: 8,
-      wallProp: 'steel_wall', floorGround: 'floor_concrete',
-      roofStyle: 'tin', roofColor: '#44403c', wallColor: '#78716c',
-      signText: 'POWER', doorSide: 'n',
-      hasWaterTank: true, hasAcUnit: true,
+      name: 'SCRAP WORKSHOP', kind: 'warehouse', tx: 12, ty: 138, tw: 13, th: 7,
+      wallProp: 'brick_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#52525b', wallColor: '#8d847c',
+      signText: 'SCRAP', doorSide: 'n', hasGraffiti: true,
+      shop: { type: 'scrap_yard', label: 'SCRAP SMITH', shortIcon: 'CRFT', color: '#475569', npcName: 'SMITH', role: 'shopkeeper' },
     },
     {
-      name: 'SCRAP YARD OFFICE', kind: 'warehouse',
-      tx: 14, ty: 138, tw: 12, th: 8,
-      wallProp: 'brick_wall', floorGround: 'floor_concrete',
-      roofStyle: 'tin', roofColor: '#52525b', wallColor: '#8d847c',
-      signText: 'SCRAP', doorSide: 'n',
-      hasGraffiti: true,
+      name: 'POWER PLANT', kind: 'warehouse', tx: 34, ty: 138, tw: 13, th: 7,
+      wallProp: 'steel_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#44403c', wallColor: '#78716c',
+      signText: 'POWER', doorSide: 'n', hasWaterTank: true, hasAcUnit: true,
     },
 
-    // --- THE SLUMS / TRENCHES ---
+    // --- THE SLUMS & CHOP SHOP (clear of RAIL_H_Y=135!) ---
+    { name: 'TIN ALLEY A', kind: 'slum_shack', tx: 68, ty: 127, tw: 10, th: 6, wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'tin', roofColor: '#6b4f3a', wallColor: '#9c8370', doorSide: 'n', hasClothesline: true, hasGraffiti: true },
     {
-      name: 'TIN ALLEY A', kind: 'slum_shack',
-      tx: 70, ty: 129, tw: 9, th: 6,
-      wallProp: 'wood_wall', floorGround: 'floor_wood',
-      roofStyle: 'tin', roofColor: '#6b4f3a', wallColor: '#9c8370',
-      doorSide: 'n', hasClothesline: true, hasGraffiti: true,
+      name: 'SLUM BODEGA', kind: 'shop', tx: 82, ty: 127, tw: 11, th: 6,
+      wallProp: 'brick_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#52525b', wallColor: '#a8a29e',
+      awningColor: '#ea580c', signText: 'MART', doorSide: 'n', hasAcUnit: true, hasGraffiti: true,
+      shop: { type: 'diner', label: 'ALLEY BODEGA', shortIcon: 'FOOD', color: '#ea580c', npcName: 'VENDOR', role: 'shopkeeper' },
     },
     {
-      name: 'SLUM BODEGA', kind: 'shop',
-      tx: 84, ty: 129, tw: 10, th: 7,
-      wallProp: 'brick_wall', floorGround: 'floor_concrete',
-      roofStyle: 'tin', roofColor: '#52525b', wallColor: '#a8a29e',
-      awningColor: '#ea580c', signText: 'MART', doorSide: 's',
-      hasAcUnit: true, hasGraffiti: true, hasFireEscape: true,
+      name: 'CHOP SHOP GARAGE', kind: 'warehouse', tx: 108, ty: 127, tw: 12, th: 6,
+      wallProp: 'steel_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#3f3f46', wallColor: '#64748b',
+      signText: 'CHOP', doorSide: 'n', hasGraffiti: true, hasWaterTank: true,
+      shop: { type: 'chop_shop', label: 'CHOP SHOP', shortIcon: 'CAR', color: '#ea580c', npcName: 'MECHANIC', role: 'shopkeeper' },
     },
-    {
-      name: 'BROKEN GARAGE', kind: 'warehouse',
-      tx: 112, ty: 129, tw: 11, th: 7,
-      wallProp: 'steel_wall', floorGround: 'floor_concrete',
-      roofStyle: 'tin', roofColor: '#3f3f46', wallColor: '#64748b',
-      signText: 'CHOP', doorSide: 'n',
-      hasGraffiti: true, hasWaterTank: true,
-    },
-    {
-      name: 'RUST SHACK B', kind: 'slum_shack',
-      tx: 128, ty: 129, tw: 9, th: 6,
-      wallProp: 'wood_wall', floorGround: 'floor_concrete',
-      roofStyle: 'tin', roofColor: '#57534e', wallColor: '#78716c',
-      doorSide: 'n', hasClothesline: true, hasGraffiti: true,
-    },
+    { name: 'RUST SHACK B', kind: 'slum_shack', tx: 125, ty: 127, tw: 10, th: 6, wallProp: 'wood_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#57534e', wallColor: '#78716c', doorSide: 'n', hasClothesline: true, hasGraffiti: true },
 
-    // --- BAYSHORE BEACHFRONT ---
+    // --- BAYSHORE BEACHFRONT & PORT TRAVEL ---
     {
-      name: 'BEACH MOTEL', kind: 'house',
-      tx: 92, ty: 138, tw: 10, th: 5,
-      wallProp: 'wood_wall', floorGround: 'floor_wood',
-      roofStyle: 'tin', roofColor: '#0284c7', wallColor: '#fde68a',
+      name: 'BEACH MOTEL', kind: 'house', tx: 88, ty: 137, tw: 11, th: 5,
+      wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'tin', roofColor: '#0284c7', wallColor: '#fde68a',
       awningColor: '#ec4899', signText: 'MOTEL', doorSide: 'n',
+      shop: { type: 'motel', label: 'BEACH MOTEL', shortIcon: 'BED', color: '#ec4899', npcName: 'CLERK', role: 'shopkeeper' },
     },
     {
-      name: 'BOARDWALK SHACK', kind: 'diner',
-      tx: 114, ty: 138, tw: 10, th: 5,
-      wallProp: 'wood_wall', floorGround: 'floor_wood',
-      roofStyle: 'tin', roofColor: '#0369a1', wallColor: '#fef3c7',
+      name: 'BOARDWALK SHACK', kind: 'diner', tx: 110, ty: 137, tw: 11, th: 5,
+      wallProp: 'wood_wall', floorGround: 'floor_wood', roofStyle: 'tin', roofColor: '#0369a1', wallColor: '#fef3c7',
       awningColor: '#ef4444', signText: 'BEACH', doorSide: 'n',
+    },
+    {
+      name: 'HARBOR CUSTOMS', kind: 'shop', tx: 152, ty: 126, tw: 11, th: 6,
+      wallProp: 'steel_wall', floorGround: 'floor_concrete', roofStyle: 'tin', roofColor: '#0369a1', wallColor: '#cbd5e1',
+      awningColor: '#38bdf8', signText: 'PORT', doorSide: 's',
+      shop: { type: 'airport', label: 'SEA CHARTER', shortIcon: 'SHIP', color: '#0284c7', npcName: 'HARBOR CAPTAIN', role: 'travel_agent' },
     },
   ];
 
-  for (const s of specs) {
-    buildings.push(carveBuilding(nextBuildingId++, tiles, rng, s));
-  }
-
-  // 6. Stations (all 10 types including Motels & Buyable Safehouse!)
-  const addStation = (
-    type: Station['type'],
-    label: string,
-    shortIcon: string,
-    color: string,
-    tx: number,
-    ty: number
-  ) => {
-    stations.push({
-      id: nextStationId++,
-      type,
-      label,
-      shortIcon,
-      color,
-      x: tx * TILE_SIZE + TILE_SIZE / 2,
-      y: ty * TILE_SIZE + TILE_SIZE / 2,
-      width: 48,
-      height: 36,
-    });
-    clearProp(tiles, tx, ty);
+  const canPlace = (s: BuildingSpec): boolean => {
+    for (let y = s.ty; y < s.ty + s.th; y++) {
+      for (let x = s.tx; x < s.tx + s.tw; x++) {
+        if (x < 2 || y < 2 || x >= WORLD_W - 2 || y >= WORLD_H - 2) return false;
+        if (occupied[y][x] || isProtectedCorridor(x, y)) return false;
+      }
+    }
+    return true;
   };
 
-  addStation('gun_shop', 'ARMORY', 'GUN', '#dc2626', 53, 52);
-  addStation('diner', 'SUNSET DINER', 'FOOD', '#f59e0b', 69, 52);
-  addStation('clinic', 'MERCY CLINIC', 'MED', '#10b981', 53, 66);
-  addStation('gym', 'IRON GYM', 'GYM', '#0284c7', 69, 66);
-  addStation('motel', 'CITY MOTEL', 'BED', '#f59e0b', 83, 66);
-  addStation('motel', 'BEACH MOTEL', 'BED', '#ec4899', 97, 137);
-  addStation('safehouse', 'SAFEHOUSE', 'HOME', '#10b981', 151, 66);
-  addStation('work_board', 'JOB BOARD', 'JOBS', '#eab308', 100, 70);
-  addStation('black_market', 'BLACK MARKET', 'BMKT', '#7e22ce', 151, 92);
-  addStation('chop_shop', 'CHOP SHOP', 'CAR', '#ea580c', 117, 128);
-  addStation('scrap_yard', 'SCRAP YARD', 'CRFT', '#475569', 20, 137);
+  for (const s of specs) {
+    if (!canPlace(s)) continue;
+    const { building, shopAnchor } = carveBuilding(nextBuildingId++, tiles, rng, s, occupied);
+    buildings.push(building);
 
-  // 7. Industrial Smokestacks, Fuel Tanks, Port Shipping Containers & Cranes
+    // Populate metadata station ONLY for radar/GPS pinning (not drawn as floor boxes!) + real NPC shopkeeper inside!
+    if (s.shop && shopAnchor) {
+      stations.push({
+        id: nextStationId++,
+        type: s.shop.type,
+        label: s.shop.label,
+        shortIcon: s.shop.shortIcon,
+        color: s.shop.color,
+        x: shopAnchor.x,
+        y: shopAnchor.y,
+        width: 44,
+        height: 32,
+      });
+      const npcFaction: Faction = s.shop.role === 'medic' ? 'medic' : 'shopkeeper';
+      actors.push(
+        makeNpc(nextActorId++, rng, country, shopAnchor.x, shopAnchor.y, npcFaction, s.shop.role, {
+          name: s.shop.npcName,
+          buildingId: building.id,
+          shopType: s.shop.type,
+          shopLabel: s.shop.label,
+          isTravelAgent: s.shop.type === 'airport',
+        })
+      );
+    }
+  }
+
+  // Register Work Board metadata for GPS pin (using physical board prop in Plaza!)
+  stations.push({
+    id: nextStationId++,
+    type: 'work_board',
+    label: 'JOB BOARD',
+    shortIcon: 'JOBS',
+    color: '#eab308',
+    x: 99 * TILE_SIZE + 16,
+    y: 72 * TILE_SIZE + 16,
+    width: 40,
+    height: 32,
+  });
+
+  // 6. Port Shipping Containers & Cranes
   const portContainers: Array<[number, number, PropType]> = [
-    [154, 130, 'container_red'], [158, 130, 'container_blue'], [162, 130, 'container_yellow'],
-    [154, 135, 'container_green'], [158, 135, 'container_red'], [162, 135, 'container_blue'],
-    [154, 142, 'container_yellow'], [160, 142, 'container_green'],
+    [154, 134, 'container_red'], [158, 134, 'container_blue'], [162, 134, 'container_yellow'],
+    [154, 138, 'container_green'], [158, 138, 'container_red'], [162, 138, 'container_blue'],
+    [154, 143, 'container_yellow'], [160, 143, 'container_green'],
     [182, 130, 'container_blue'], [186, 130, 'container_yellow'], [190, 130, 'container_red'],
     [182, 136, 'container_red'], [186, 136, 'container_green'], [190, 136, 'container_blue'],
     [210, 130, 'container_yellow'], [210, 136, 'container_red'], [210, 142, 'container_blue'],
@@ -1055,29 +1106,36 @@ export function generateWorld(seed: number): GeneratedWorld {
   setProp(tiles, 52, 140, 'smokestack');
   setProp(tiles, 52, 145, 'fuel_tank');
   setProp(tiles, 56, 145, 'fuel_tank');
-  setProp(tiles, 182, 100, 'fuel_tank');
   setProp(tiles, 182, 106, 'fuel_tank');
+  setProp(tiles, 186, 106, 'fuel_tank');
 
-  // 8. Street furniture & urban props (respecting doorways & roads!)
+  // 7. Street furniture & Country Signature Props (tight urban density, clear doorways & roads!)
   const isNearBuildingDoor = (tx: number, ty: number) =>
     buildings.some((b) => Math.abs(b.doorTx - tx) <= 1 && Math.abs(b.doorTy - ty) <= 2);
 
   for (const r of H_ROADS) {
-    for (let tx = 6; tx < WORLD_W - 6; tx += 10) {
+    for (let tx = 6; tx < WORLD_W - 6; tx += 7) {
       for (const side of [r - 2, r + 2]) {
-        if (side < 2 || side >= 145 || isRoadTile(tx, side) || isNearBuildingDoor(tx, side)) continue;
+        if (side < 2 || side >= 145 || isProtectedCorridor(tx, side) || isNearBuildingDoor(tx, side)) continue;
         const t = tiles[side]?.[tx];
         if (!t || t.buildingId || t.prop !== 'none' || t.ground === 'water' || t.ground === 'runway_h') continue;
         const roll = rng.next();
-        if (roll < 0.24) setProp(tiles, tx, side, 'street_lamp');
-        else if (roll < 0.34) setProp(tiles, tx, side, 'utility_pole');
+        if (roll < 0.22) setProp(tiles, tx, side, 'street_lamp');
+        else if (roll < 0.34) setProp(tiles, tx, side, country === 'thailand' ? 'utility_pole' : 'vending');
         else if (roll < 0.44) setProp(tiles, tx, side, 'hydrant');
         else if (roll < 0.54) setProp(tiles, tx, side, 'trashcan');
         else if (roll < 0.63 && t.district !== 'rich_hills') setProp(tiles, tx, side, 'dumpster');
         else if (roll < 0.72) setProp(tiles, tx, side, 'bench');
-        else if (roll < 0.80) setProp(tiles, tx, side, 'mailbox');
-        else if (roll < 0.88 && t.district === 'downtown') setProp(tiles, tx, side, 'bus_stop');
-        else if (roll < 0.94) setProp(tiles, tx, side, 'traffic_cone');
+        else if (roll < 0.79) setProp(tiles, tx, side, 'planter_box');
+        else if (roll < 0.87 && t.district === 'downtown') setProp(tiles, tx, side, 'bus_stop');
+        else if (roll < 0.93) {
+          setProp(
+            tiles,
+            tx,
+            side,
+            country === 'china' ? 'red_lantern' : country === 'thailand' ? 'spirit_house' : country === 'korea' ? 'neon_sign' : country === 'india' ? 'market_stall' : 'vending'
+          );
+        }
       }
     }
   }
@@ -1093,38 +1151,47 @@ export function generateWorld(seed: number): GeneratedWorld {
     }
   }
 
+  // Country landmarks in Plaza, Markets & Parks
+  const countryLandmarks: Array<[number, number, PropType]> =
+    country === 'japan'
+      ? [[67, 29, 'torii_gate'], [102, 68, 'torii_gate'], [64, 52, 'vending'], [75, 52, 'vending'], [95, 68, 'sakura'], [117, 68, 'sakura']]
+      : country === 'thailand'
+        ? [[102, 68, 'spirit_house'], [110, 68, 'spirit_house'], [66, 82, 'market_stall'], [74, 82, 'market_stall'], [84, 134, 'market_stall'], [120, 134, 'market_stall']]
+        : country === 'china'
+          ? [[102, 68, 'red_lantern'], [110, 68, 'red_lantern'], [114, 54, 'red_lantern'], [124, 54, 'red_lantern'], [66, 82, 'red_lantern'], [95, 84, 'bamboo']]
+          : country === 'korea'
+            ? [[102, 68, 'neon_sign'], [110, 68, 'neon_sign'], [60, 82, 'neon_sign'], [72, 82, 'vending'], [95, 68, 'ginkgo'], [117, 68, 'ginkgo']]
+            : [[102, 68, 'market_stall'], [110, 68, 'market_stall'], [74, 134, 'market_stall'], [94, 134, 'market_stall'], [95, 68, 'banyan'], [117, 68, 'palm']];
+
   const extras: Array<[number, number, PropType]> = [
-    [60, 52, 'atm'], [76, 52, 'vending'], [102, 58, 'statue'], [110, 58, 'statue'],
-    [122, 54, 'atm'], [142, 68, 'vending'], [102, 70, 'bench'], [110, 70, 'bench'],
-    [54, 82, 'dumpster'], [70, 82, 'dumpster'], [80, 136, 'dumpster'], [96, 136, 'dumpster'],
+    ...countryLandmarks,
+    [88, 53, 'atm'], [103, 53, 'atm'], [74, 51, 'vending'], [129, 53, 'statue'], [109, 54, 'statue'],
+    [144, 66, 'vending'], [99, 70, 'bench'], [112, 70, 'bench'],
+    [54, 82, 'dumpster'], [70, 82, 'dumpster'], [80, 133, 'dumpster'], [96, 133, 'dumpster'],
     [26, 122, 'barrel_explosive'], [28, 122, 'barrel_explosive'], [28, 124, 'generator'],
     [16, 30, 'campfire'], [84, 148, 'campfire'], [104, 148, 'campfire'],
     [64, 28, 'bench'], [70, 28, 'bench'], [50, 16, 'bush_flower'], [84, 16, 'bush_flower'],
-    [155, 19, 'mailbox'], [173, 19, 'mailbox'], [191, 21, 'mailbox'],
+    [152, 17, 'mailbox'], [168, 17, 'mailbox'], [184, 17, 'mailbox'], [200, 17, 'mailbox'],
     [8, 14, 'log'], [24, 12, 'log'], [32, 24, 'dead_tree'],
   ];
   for (const [x, y, p] of extras) {
     const t = tiles[y]?.[x];
-    if (t && !t.buildingId && t.prop === 'none' && t.ground !== 'water' && !isNearBuildingDoor(x, y)) {
+    if (t && !t.buildingId && t.prop === 'none' && t.ground !== 'water' && !isProtectedCorridor(x, y) && !isNearBuildingDoor(x, y)) {
       setProp(tiles, x, y, p);
     }
   }
 
-  // 9. Rich biome vegetation scatter (zero trees on roads or doorways!)
+  // 8. Rich Country-Specific Biome Scatter & Market Fill (zero barren emptiness!)
   for (let ty = 3; ty < 152; ty++) {
     for (let tx = 3; tx < WORLD_W - 3; tx++) {
       const t = tiles[ty][tx];
       if (
         t.buildingId ||
         t.prop !== 'none' ||
-        isRoadTile(tx, ty) ||
+        isProtectedCorridor(tx, ty) ||
         isNearBuildingDoor(tx, ty) ||
         t.ground === 'water' ||
         t.ground === 'bridge' ||
-        t.ground === 'runway_h' ||
-        t.ground === 'runway_mark' ||
-        t.ground === 'rail_h' ||
-        t.ground === 'rail_v' ||
         t.ground === 'pool_water' ||
         t.ground === 'tennis' ||
         t.ground === 'wood_dock'
@@ -1132,45 +1199,50 @@ export function generateWorld(seed: number): GeneratedWorld {
         continue;
       }
       if (t.ground === 'sand') {
-        if (rng.next() < 0.048) setProp(tiles, tx, ty, 'palm');
+        if (rng.next() < 0.055) setProp(tiles, tx, ty, 'palm');
+        else if (rng.next() < 0.015) setProp(tiles, tx, ty, 'rock');
         continue;
       }
       if (t.district === 'forest') {
         const r = rng.next();
-        if (r < 0.17) {
+        if (r < 0.2) {
           const p = rng.next();
-          setProp(tiles, tx, ty, p < 0.34 ? 'pine' : p < 0.6 ? 'tree' : p < 0.78 ? 'birch' : p < 0.9 ? 'autumn_tree' : p < 0.96 ? 'willow' : 'dead_tree');
-        } else if (r < 0.195) setProp(tiles, tx, ty, 'rock');
-        else if (r < 0.21) setProp(tiles, tx, ty, 'bush_flower');
+          setProp(tiles, tx, ty, p < 0.35 ? cfg.treePrimary : p < 0.62 ? 'pine' : p < 0.82 ? 'tree' : 'birch');
+        } else if (r < 0.23) setProp(tiles, tx, ty, 'rock');
+        else if (r < 0.25) setProp(tiles, tx, ty, 'bush_flower');
       } else if (t.district === 'central_park') {
         const r = rng.next();
-        if (r < 0.095) {
-          const p = rng.next();
-          setProp(tiles, tx, ty, p < 0.3 ? 'tree' : p < 0.55 ? 'birch' : p < 0.78 ? 'autumn_tree' : 'willow');
-        } else if (r < 0.13) setProp(tiles, tx, ty, 'bush_flower');
+        if (r < 0.11) {
+          setProp(tiles, tx, ty, rng.next() < 0.6 ? cfg.treePark : cfg.treePrimary);
+        } else if (r < 0.16) setProp(tiles, tx, ty, 'bush_flower');
       } else if (t.district === 'rich_hills') {
         const r = rng.next();
-        if (r < 0.05) setProp(tiles, tx, ty, 'palm');
-        else if (r < 0.085) setProp(tiles, tx, ty, 'bush_flower');
-        else if (r < 0.115) setProp(tiles, tx, ty, 'hedge');
+        if (r < 0.06) setProp(tiles, tx, ty, cfg.treePrimary);
+        else if (r < 0.10) setProp(tiles, tx, ty, 'bush_flower');
+        else if (r < 0.13) setProp(tiles, tx, ty, 'hedge');
       } else if (t.district === 'suburbs') {
         const r = rng.next();
-        if (r < 0.055) setProp(tiles, tx, ty, rng.next() < 0.5 ? 'tree' : 'birch');
-        else if (r < 0.08) setProp(tiles, tx, ty, 'bush_flower');
+        if (r < 0.075) setProp(tiles, tx, ty, rng.next() < 0.55 ? cfg.treePrimary : 'birch');
+        else if (r < 0.11) setProp(tiles, tx, ty, 'bush_flower');
       } else if (t.district === 'industrial') {
         const r = rng.next();
-        if (r < 0.022) setProp(tiles, tx, ty, 'crate');
-        else if (r < 0.032) setProp(tiles, tx, ty, 'barrel_explosive');
-        else if (r < 0.042) setProp(tiles, tx, ty, 'jersey_barrier');
+        if (r < 0.03) setProp(tiles, tx, ty, 'crate');
+        else if (r < 0.045) setProp(tiles, tx, ty, 'barrel_explosive');
+        else if (r < 0.055) setProp(tiles, tx, ty, 'jersey_barrier');
       } else if (t.district === 'slums') {
         const r = rng.next();
-        if (r < 0.018) setProp(tiles, tx, ty, 'crate');
-        else if (r < 0.026) setProp(tiles, tx, ty, 'dumpster');
+        if (r < 0.024) setProp(tiles, tx, ty, 'market_stall');
+        else if (r < 0.042) setProp(tiles, tx, ty, 'crate');
+        else if (r < 0.052) setProp(tiles, tx, ty, 'dumpster');
+      } else if (t.district === 'downtown') {
+        const r = rng.next();
+        if (r < 0.014) setProp(tiles, tx, ty, 'planter_box');
+        else if (r < 0.022) setProp(tiles, tx, ty, 'trashcan');
       }
     }
   }
 
-  // Clear player spawn hub right in Downtown Fountain Plaza
+  // Clear player spawn hub cleanly in Plaza
   const spawnTx = 102;
   const spawnTy = 72;
   for (let dy = -2; dy <= 2; dy++) {
@@ -1180,8 +1252,9 @@ export function generateWorld(seed: number): GeneratedWorld {
     }
   }
   const playerSpawn = { x: spawnTx * TILE_SIZE + 16, y: spawnTy * TILE_SIZE + 16 };
+  setProp(tiles, 99, 72, 'work_board'); // Physical Contract Notice Board right beside Plaza spawn!
 
-  // 10. Diverse fleet covering all 8 pre-rendered pixel-art vehicles + classics!
+  // 9. Country-Flavored Vehicle Fleet (including Tuk-Tuk & City Buses!)
   const spawnVehicle = (
     type: VehicleType,
     tx: number,
@@ -1191,12 +1264,16 @@ export function generateWorld(seed: number): GeneratedWorld {
     aiDriver: boolean
   ) => {
     const spec = VEHICLE_SPECS[type];
+    let col = rng.pick(spec.colors);
+    if (type === 'taxi') col = cfg.taxiColor;
+    else if (type === 'bus') col = cfg.busColor;
     vehicles.push({
       id: nextVehicleId++,
       type,
       x: tx * TILE_SIZE + 16,
       y: ty * TILE_SIZE + 16,
       angle: axis === 'h' ? (dir === 1 ? 0 : Math.PI) : dir === 1 ? Math.PI / 2 : -Math.PI / 2,
+      steerAngle: 0,
       speed: aiDriver ? spec.maxSpeed * 0.3 : 0,
       maxSpeed: spec.maxSpeed,
       accel: spec.accel,
@@ -1205,7 +1282,7 @@ export function generateWorld(seed: number): GeneratedWorld {
       length: spec.length,
       hp: spec.hp,
       maxHp: spec.hp,
-      color: rng.pick(spec.colors),
+      color: col,
       ramPower: spec.ramPower,
       driverId: null,
       aiDriver,
@@ -1219,82 +1296,88 @@ export function generateWorld(seed: number): GeneratedWorld {
     });
   };
 
-  spawnVehicle('muscle', 100, 77, 'h', 1, false);
+  spawnVehicle(country === 'thailand' || country === 'india' ? 'tuktuk' : 'muscle', 100, 77, 'h', 1, false);
   spawnVehicle('taxi', 112, 77, 'h', -1, false);
   spawnVehicle('bike', 95, 77, 'h', 1, false);
+  spawnVehicle('bus', 142, 77, 'h', -1, false);
   spawnVehicle('cop', 128, 76, 'h', 1, false);
   spawnVehicle('firetruck', 86, 77, 'h', 1, false);
   spawnVehicle('ambulance', 58, 77, 'h', 1, false);
   spawnVehicle('swat_van', 120, 24, 'h', 1, false);
   spawnVehicle('armored_van', 128, 24, 'h', -1, false);
-  spawnVehicle('icecream', 92, 142, 'h', -1, false);
-  spawnVehicle('garbage', 28, 128, 'h', 1, false);
+  spawnVehicle('tuktuk', 92, 123, 'h', -1, false);
+  spawnVehicle('garbage', 28, 124, 'h', 1, false);
   spawnVehicle('truck', 158, 124, 'h', 1, false);
-  spawnVehicle('sedan', 148, 77, 'h', -1, false);
+  spawnVehicle('muscle', 148, 77, 'h', -1, false);
 
-  const trafficPool: VehicleType[] = [
-    'sedan', 'sedan', 'taxi', 'taxi', 'taxi', 'truck', 'muscle',
-    'ambulance', 'garbage', 'bike', 'cop', 'firetruck', 'icecream', 'armored_van',
-  ];
+  const trafficPool: VehicleType[] =
+    country === 'thailand' || country === 'india'
+      ? ['tuktuk', 'tuktuk', 'bike', 'bike', 'taxi', 'bus', 'sedan', 'truck', 'ambulance', 'cop']
+      : country === 'japan'
+        ? ['taxi', 'taxi', 'muscle', 'sedan', 'bus', 'bike', 'truck', 'cop', 'ambulance', 'garbage']
+        : ['sedan', 'taxi', 'taxi', 'muscle', 'bus', 'truck', 'bike', 'cop', 'ambulance', 'firetruck', 'icecream'];
+
   for (const r of H_ROADS) {
     for (let i = 0; i < 6; i++) {
-      const tx = 16 + i * 32 + rng.int(-5, 5);
+      const tx = 16 + i * 32 + rng.int(-4, 4);
       const dir: 1 | -1 = rng.next() < 0.5 ? 1 : -1;
       spawnVehicle(rng.pick(trafficPool), tx, r + (dir === 1 ? 1 : -1), 'h', dir, true);
     }
   }
   for (const r of V_ROADS) {
     for (let i = 0; i < 4; i++) {
-      const ty = 16 + i * 34 + rng.int(-5, 5);
+      const ty = 16 + i * 34 + rng.int(-4, 4);
       const dir: 1 | -1 = rng.next() < 0.5 ? 1 : -1;
       spawnVehicle(rng.pick(trafficPool), r + (dir === 1 ? -1 : 1), ty, 'v', dir, true);
     }
   }
 
-  // 11. Living NPCs across all 12 districts
-  const bossSpawn = { x: 106 * TILE_SIZE + 16, y: 48 * TILE_SIZE + 16 };
+  // 10. Boss + Guards + Fixer + Cops + Citizens
+  const bossBld = buildings.find((b) => b.kind === 'city_hall') || buildings[0];
+  const bossSpawn = {
+    x: (bossBld.tx + Math.floor(bossBld.tw / 2)) * TILE_SIZE + 16,
+    y: (bossBld.ty + 4) * TILE_SIZE + 16,
+  };
   actors.push(
-    makeNpc(nextActorId++, rng, bossSpawn.x, bossSpawn.y, 'guard', 'mayor', {
+    makeNpc(nextActorId++, rng, country, bossSpawn.x, bossSpawn.y, 'guard', 'mayor', {
       isBoss: true,
-      name: 'MAYOR VANCE',
+      name: cfg.bossName,
       personality: 'brave',
-      buildingId: buildings[0].id,
+      buildingId: bossBld.id,
     })
   );
-  actors.push(makeNpc(nextActorId++, rng, 102 * TILE_SIZE, 49 * TILE_SIZE, 'guard', 'guard', { buildingId: buildings[0].id }));
-  actors.push(makeNpc(nextActorId++, rng, 110 * TILE_SIZE, 49 * TILE_SIZE, 'guard', 'guard', { buildingId: buildings[0].id }));
+  actors.push(makeNpc(nextActorId++, rng, country, bossSpawn.x - 44, bossSpawn.y + 18, 'guard', 'guard', { buildingId: bossBld.id }));
+  actors.push(makeNpc(nextActorId++, rng, country, bossSpawn.x + 44, bossSpawn.y + 18, 'guard', 'guard', { buildingId: bossBld.id }));
 
-  // Military Red Zone guards (neutral until player trespasses!)
-  actors.push(makeNpc(nextActorId++, rng, 116 * TILE_SIZE, 20 * TILE_SIZE, 'guard', 'swat', { name: 'SGT. COLE' }));
-  actors.push(makeNpc(nextActorId++, rng, 132 * TILE_SIZE, 20 * TILE_SIZE, 'guard', 'swat', { name: 'CPL. REID' }));
+  // Military Red Zone guards
+  actors.push(makeNpc(nextActorId++, rng, country, 116 * TILE_SIZE, 20 * TILE_SIZE, 'guard', 'swat', { name: 'SGT. COLE' }));
+  actors.push(makeNpc(nextActorId++, rng, country, 132 * TILE_SIZE, 20 * TILE_SIZE, 'guard', 'swat', { name: 'CPL. REID' }));
 
-  // Key friendly NPCs near Downtown Plaza
-  actors.push(makeNpc(nextActorId++, rng, 101 * TILE_SIZE, 69 * TILE_SIZE, 'citizen', 'quest_giver', { hasQuest: true, name: 'FIXER MARCO' }));
-  actors.push(makeNpc(nextActorId++, rng, 53 * TILE_SIZE, 48 * TILE_SIZE, 'shopkeeper', 'shopkeeper', { buildingId: 2 }));
-  actors.push(makeNpc(nextActorId++, rng, 53 * TILE_SIZE, 62 * TILE_SIZE, 'medic', 'medic', { buildingId: 4 }));
+  // Plaza Fixer Quest Giver standing right next to Job Board
+  actors.push(makeNpc(nextActorId++, rng, country, 100 * TILE_SIZE + 36, 72 * TILE_SIZE + 16, 'citizen', 'quest_giver', { hasQuest: true, name: 'FIXER MARCO' }));
 
   // Patrol cops
   const copSpots: Array<[number, number]> = [
     [94, 70], [118, 70], [130, 74], [78, 82], [156, 76], [88, 122],
   ];
   for (const [cx, cy] of copSpots) {
-    actors.push(makeNpc(nextActorId++, rng, cx * TILE_SIZE, cy * TILE_SIZE, 'cop', 'cop'));
+    actors.push(makeNpc(nextActorId++, rng, country, cx * TILE_SIZE, cy * TILE_SIZE, 'cop', 'cop'));
   }
 
   // Gang members in Slums & Port
   const gangSpots: Array<[number, number]> = [
-    [78, 132], [94, 134], [116, 132], [132, 132], [160, 134], [186, 134], [208, 134],
+    [76, 130], [95, 130], [118, 130], [135, 130], [160, 134], [186, 134], [208, 134],
   ];
   for (const [gx, gy] of gangSpots) {
-    actors.push(makeNpc(nextActorId++, rng, gx * TILE_SIZE, gy * TILE_SIZE, 'gang', 'gang', { personality: 'brave' }));
+    actors.push(makeNpc(nextActorId++, rng, country, gx * TILE_SIZE, gy * TILE_SIZE, 'gang', 'gang', { personality: 'brave' }));
   }
 
   let count = actors.length;
-  while (count < 76) {
+  while (count < 82) {
     const tx = rng.int(10, WORLD_W - 11);
     const ty = rng.int(6, 144);
     const t = tiles[ty][tx];
-    if (t.solid || t.buildingId || isRoadTile(tx, ty) || t.ground === 'water' || t.district === 'military') continue;
+    if (t.solid || t.buildingId || isProtectedCorridor(tx, ty) || t.ground === 'water' || t.district === 'military') continue;
     let role: NpcRole = 'citizen';
     let faction: Faction = 'citizen';
     let isRich = false;
@@ -1308,15 +1391,15 @@ export function generateWorld(seed: number): GeneratedWorld {
       faction = 'medic';
     }
     actors.push(
-      makeNpc(nextActorId++, rng, tx * TILE_SIZE + 16, ty * TILE_SIZE + 16, faction, role, { isRich })
+      makeNpc(nextActorId++, rng, country, tx * TILE_SIZE + 16, ty * TILE_SIZE + 16, faction, role, { isRich })
     );
     count++;
   }
 
-  // 12. Living Wildlife (40 animals: dogs, cats, deer, pigeons across natural habitats!)
+  // 11. Animated Wildlife (dogs, cats, deer, pigeons, monkeys!)
   const spawnAnimal = (species: AnimalSpecies, tx: number, ty: number) => {
-    const maxHp = species === 'deer' ? 42 : species === 'dog' ? 32 : species === 'cat' ? 20 : 10;
-    const speed = species === 'deer' ? 148 : species === 'dog' ? 120 : species === 'cat' ? 112 : 98;
+    const maxHp = species === 'deer' ? 42 : species === 'dog' ? 32 : species === 'monkey' ? 28 : species === 'cat' ? 20 : 10;
+    const speed = species === 'deer' ? 148 : species === 'monkey' ? 132 : species === 'dog' ? 120 : species === 'cat' ? 112 : 98;
     animals.push({
       id: nextAnimalId++,
       species,
@@ -1336,35 +1419,37 @@ export function generateWorld(seed: number): GeneratedWorld {
     });
   };
 
-  // Starter friendly plaza pigeons + dog near spawn
   spawnAnimal('pigeon', 100, 74);
   spawnAnimal('pigeon', 104, 73);
   spawnAnimal('dog', 98, 72);
   spawnAnimal('cat', 112, 72);
+  if (country === 'thailand' || country === 'india' || country === 'japan') {
+    spawnAnimal('monkey', 116, 56);
+    spawnAnimal('monkey', 68, 28);
+  }
 
   let aCount = animals.length;
-  while (aCount < 42) {
+  while (aCount < 46) {
     const tx = rng.int(10, WORLD_W - 11);
     const ty = rng.int(6, 145);
     const t = tiles[ty][tx];
-    if (t.solid || t.buildingId || isRoadTile(tx, ty) || t.ground === 'water' || t.district === 'military') continue;
+    if (t.solid || t.buildingId || isProtectedCorridor(tx, ty) || t.ground === 'water' || t.district === 'military') continue;
     let species: AnimalSpecies = 'pigeon';
-    if (t.district === 'forest') species = rng.next() < 0.72 ? 'deer' : 'dog';
-    else if (t.district === 'central_park') species = rng.next() < 0.45 ? 'pigeon' : rng.next() < 0.75 ? 'dog' : 'deer';
+    if (t.district === 'forest') species = country === 'thailand' || country === 'india' ? (rng.next() < 0.5 ? 'monkey' : 'deer') : (rng.next() < 0.7 ? 'deer' : 'dog');
+    else if (t.district === 'central_park') species = rng.next() < 0.45 ? 'pigeon' : rng.next() < 0.75 ? 'dog' : country === 'thailand' || country === 'india' ? 'monkey' : 'deer';
     else if (t.district === 'suburbs' || t.district === 'rich_hills') species = rng.next() < 0.55 ? 'dog' : 'cat';
-    else if (t.district === 'slums') species = rng.next() < 0.65 ? 'cat' : 'dog';
-    else if (t.district === 'beach') species = 'pigeon';
-    else species = rng.next() < 0.6 ? 'pigeon' : rng.next() < 0.85 ? 'dog' : 'cat';
+    else if (t.district === 'slums') species = rng.next() < 0.6 ? 'cat' : 'dog';
+    else species = rng.next() < 0.55 ? 'pigeon' : rng.next() < 0.85 ? 'dog' : 'cat';
     spawnAnimal(species, tx, ty);
     aCount++;
   }
 
-  // 13. Starter scavengable pickups (player starts with ONLY fists + phone!)
+  // 12. Starter scavengable pickups
   const pickupDrops: Array<[number, number, Pickup['kind'], number, Pickup['weaponId']?]> = [
     [98, 75, 'cash', 40],
     [108, 74, 'scrap', 6],
     [95, 74, 'soda', 1],
-    [105, 68, 'weapon', 1, 'pipe'], // scavenge a starter pipe near the plaza alley!
+    [105, 68, 'weapon', 1, 'pipe'],
     [56, 48, 'ammo', 16],
     [156, 134, 'cash', 85],
     [24, 126, 'scrap', 12],

@@ -6,10 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="description" content="Rogue Streets v6.0 - Massive 224x168 Vice-Bayshore open world with pre-rendered 2.5D pixel sprites, charge wall-smash combat, wildlife, smartphone apps, minigames, and dedicated driving controls." />
-    <meta property="og:title" content="Rogue Streets v6.0" />
-    <meta property="og:description" content="Massive 224x168 Vice-Bayshore pixel-art open world with 12 districts, wildlife, charge melee physics, smartphone apps, and safehouses." />
-    <title>Rogue Streets v6.0</title>
+    <meta name="description" content="Rogue Streets v7.0 - 5-Country 224x168 World Tour with 2.5D pixel sprites, NPC shopkeepers, animated wildlife and vehicles, charge wall-smash combat, and smartphone apps." />
+    <meta property="og:title" content="Rogue Streets v7.0 - World Tour" />
+    <meta property="og:description" content="5-Country 224x168 pixel-art open world (Thailand, Japan, Korea, China, India) with airport travel, NPC shopkeepers, animated wildlife, and safehouses." />
+    <title>Rogue Streets v7.0 - World Tour</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -58,6 +58,7 @@
 
       <div class="hud-tr">
         <div class="top-meta">
+          <span id="country-badge" class="country-badge">🇹🇭 THAILAND</span>
           <span id="district-txt">DOWNTOWN</span>
           <span id="clock-txt">DAY 1 · 08:00</span>
           <span id="fps-txt" class="hidden">60 FPS</span>
@@ -173,9 +174,9 @@
         <div class="emblem-box">
           <span class="rivet tl"></span><span class="rivet tr"></span>
           <span class="rivet bl"></span><span class="rivet br"></span>
-          <div class="ver-tag">v6.0 VICE COUNTY</div>
+          <div class="ver-tag">v7.0 WORLD TOUR</div>
           <h1 class="title">ROGUE<br/>STREETS</h1>
-          <p class="subtitle">BAYSHORE 224×168 · 12 DISTRICTS · LIVE AI</p>
+          <p class="subtitle">5 COUNTRIES · 2.5D PIXEL ART · LIVE AI</p>
         </div>
 
         <nav class="title-menu">
@@ -223,6 +224,7 @@
         <div class="customizer-grid">
           <div class="preview-col">
             <canvas id="char-preview-canvas" width="180" height="200"></canvas>
+            <button id="btn-cust-turn" class="btn sm">TURN ↻</button>
             <input id="char-name-input" type="text" maxlength="16" placeholder="NAME" />
             <div id="char-vibe-txt" class="vibe-txt">Vibe: Streetwise</div>
           </div>
@@ -328,7 +330,7 @@
       <div class="phone-frame">
         <div class="phone-notch">
           <span id="phone-clock">08:00</span>
-          <span class="phone-sig">5G · BAYSHORE</span>
+          <span class="phone-sig">5G · SKYPASS</span>
         </div>
         <div id="phone-home" class="phone-body">
           <div class="phone-wallet">
@@ -342,6 +344,7 @@
             <button id="btn-stats" class="phone-app slate"><span>BIO</span><small>Skills</small></button>
             <button id="btn-craft" class="phone-app orange"><span>FIX</span><small>Craft Gear</small></button>
             <button id="phone-app-home" class="phone-app rose"><span>HOME</span><small>Motel/Safe</small></button>
+            <button id="phone-app-travel" class="phone-app teal"><span>FLY</span><small>5 Countries</small></button>
           </div>
           <div class="phone-footer-btns">
             <button id="phone-btn-save" class="btn sm">SAVE</button>
@@ -378,6 +381,20 @@
             <button id="btn-phone-sleep" class="btn">SLEEP FREE (OWNED)</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 5-Country World Travel Modal -->
+    <div id="travel-modal" class="overlay hidden">
+      <div class="panel wide">
+        <div class="panel-head">
+          <div>
+            <h2>WORLD TRAVEL — SKYPASS</h2>
+            <p id="travel-fee-note" class="muted">Fly across 5 countries with all cash, weapons & stats!</p>
+          </div>
+          <button id="btn-travel-close" class="btn sm ghost">CLOSE</button>
+        </div>
+        <div id="travel-list" class="item-list"></div>
       </div>
     </div>
 

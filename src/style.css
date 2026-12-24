@@ -171,6 +171,7 @@ canvas#game {
 
 .top-meta {
   display: flex;
+  align-items: center;
   gap: 7px;
   font-size: 10px;
   font-weight: 900;
@@ -180,6 +181,11 @@ canvas#game {
   padding: 3px 8px;
   border-radius: 4px;
   color: var(--cream);
+}
+.country-badge {
+  color: var(--gold);
+  border-right: 1px solid #4a4239;
+  padding-right: 7px;
 }
 
 .radar-wrap {
@@ -800,6 +806,7 @@ canvas#game {
 }
 .item-row.contract { border-left: 3px solid var(--amber); }
 .item-row.done { border-left: 3px solid var(--emerald); opacity: 0.8; }
+.item-row.current { border-color: var(--gold); border-left: 4px solid var(--gold); background: #30281f; }
 .item-row strong { font-size: 12px; color: var(--cream); }
 .item-row small { display: block; font-size: 10px; color: var(--muted); }
 .row-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -951,6 +958,7 @@ canvas#game {
 .phone-app.slate { border-color: #94a3b8; background: #1e293b; }
 .phone-app.orange { border-color: #f97316; background: #431407; }
 .phone-app.rose { border-color: #f43f5e; background: #4c0519; }
+.phone-app.teal { border-color: #2dd4bf; background: #042f2e; grid-column: span 3; padding: 9px 10px; flex-direction: row; justify-content: center; gap: 8px; }
 .phone-footer-btns {
   display: flex;
   justify-content: space-between;

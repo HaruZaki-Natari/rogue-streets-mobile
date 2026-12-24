@@ -2245,8 +2245,18 @@ export class GameEngine {
       drawAimPreview(ctx, this.player.x, this.player.y, ang, Math.min(260, w.range), w.spread);
     }
 
-    // 9. Projectiles & Particles
+    // 9. Projectiles (with crisp tracer streaks) & Particles
     for (const pr of this.projectiles) {
+      if (!pr.isFlame && !pr.isGrenade) {
+        const len = Math.min(20, Math.hypot(pr.vx, pr.vy) * 0.032);
+        const ang = Math.atan2(pr.vy, pr.vx);
+        ctx.strokeStyle = 'rgba(254, 249, 195, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pr.x, pr.y);
+        ctx.lineTo(pr.x - Math.cos(ang) * len, pr.y - Math.sin(ang) * len);
+        ctx.stroke();
+      }
       ctx.fillStyle = pr.color;
       ctx.beginPath();
       ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
@@ -2269,14 +2279,17 @@ export class GameEngine {
       drawBuildingExteriorAndRoof(ctx, b, this.time, nightAlpha);
     }
 
-    // 11. Night warm lamp glows
-    if (nightAlpha > 0.22) {
-      const lampGlow = getGlowSprite('rgba(254,240,138,0.28)', 72);
-      for (let ty = y0; ty <= y1; ty++) {
-        for (let tx = x0; tx <= x1; tx++) {
-          if (this.tiles[ty][tx].prop === 'street_lamp') {
-            ctx.drawImage(lampGlow, tx * TILE_SIZE - 56, ty * TILE_SIZE - 72);
-          }
+    // 11. Warm lamp, campfire & burning tile glow bloom
+    const lampGlow = getGlowSprite('rgba(254,240,138,0.32)', 82);
+    const fireGlow = getGlowSprite('rgba(251,146,60,0.38)', 64);
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const t = this.tiles[ty][tx];
+        if (nightAlpha > 0.18 && t.prop === 'street_lamp') {
+          ctx.drawImage(lampGlow, tx * TILE_SIZE - 66, ty * TILE_SIZE - 82);
+        }
+        if (t.prop === 'campfire' || (t.burning && t.burning > 0)) {
+          ctx.drawImage(fireGlow, tx * TILE_SIZE - 48, ty * TILE_SIZE - 48);
         }
       }
     }
@@ -2295,13 +2308,32 @@ export class GameEngine {
 
     ctx.restore();
 
-    // Screen-space atmospheric tint (dawn/day/sunset/night)
+    // Screen-space atmospheric tint (dawn / golden hour / sunset / night)
     if (nightAlpha > 0.02) {
-      ctx.fillStyle = `rgba(12, 18, 42, ${nightAlpha * 0.56})`;
+      ctx.fillStyle = `rgba(10, 16, 40, ${nightAlpha * 0.52})`;
       ctx.fillRect(0, 0, this.vw, this.vh);
-    } else if (this.dayTime > 0.72 && this.dayTime < 0.82) {
-      ctx.fillStyle = 'rgba(234, 88, 12, 0.14)';
+    } else if (this.dayTime > 0.70 && this.dayTime < 0.82) {
+      ctx.fillStyle = 'rgba(234, 88, 12, 0.16)';
       ctx.fillRect(0, 0, this.vw, this.vh);
+    } else if (this.dayTime >= 0.22 && this.dayTime < 0.36) {
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.06)';
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
+
+    // Subtle diagonal warm sunlight shafts during bright daytime
+    if (nightAlpha < 0.15 && this.weather === 'clear') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.045)';
+      for (let i = -1; i < 4; i++) {
+        const bx = ((i * 360 + this.time * 8) % (this.vw + 500)) - 120;
+        ctx.beginPath();
+        ctx.moveTo(bx, 0);
+        ctx.lineTo(bx + 120, 0);
+        ctx.lineTo(bx - 160, this.vh);
+        ctx.lineTo(bx - 280, this.vh);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     // Fog / Rain / Thunder overlay
@@ -2310,8 +2342,8 @@ export class GameEngine {
       ctx.fillRect(0, 0, this.vw, this.vh);
     }
     if (this.weather === 'rain' || this.weather === 'storm') {
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.46)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (const r of this.raindrops) {
         r.x -= r.speed * 0.008;
@@ -2329,6 +2361,16 @@ export class GameEngine {
       ctx.fillStyle = `rgba(255,255,255,${this.thunderFlash * 0.45})`;
       ctx.fillRect(0, 0, this.vw, this.vh);
     }
+
+    // Crisp cinematic vignette framing
+    const vig = ctx.createRadialGradient(
+      this.vw / 2, this.vh / 2, Math.min(this.vw, this.vh) * 0.36,
+      this.vw / 2, this.vh / 2, Math.max(this.vw, this.vh) * 0.78
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(6,10,20,0.34)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, this.vw, this.vh);
   }
 
   private computeNightAlpha(): number {

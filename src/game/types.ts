@@ -1,5 +1,3 @@
-export type CountryId = 'thailand' | 'japan' | 'korea' | 'china' | 'india';
-
 export type GroundType =
   | 'water'
   | 'sand'
@@ -21,10 +19,13 @@ export type GroundType =
   | 'tennis'
   | 'wood_dock'
   | 'cobble'
+  | 'brick_plaza'
   | 'sidewalk'
   | 'floor_wood'
   | 'floor_tile'
+  | 'floor_diner'
   | 'floor_concrete'
+  | 'floor_diamond'
   | 'floor_carpet'
   | 'floor_bath'
   | 'rubble';
@@ -44,16 +45,24 @@ export type PropType =
   | 'rock'
   | 'crate'
   | 'barrel_explosive'
+  | 'fire_barrel'
   | 'street_lamp'
   | 'vending'
   | 'atm'
   | 'table'
+  | 'dining_set'
   | 'desk'
   | 'bed'
   | 'sofa'
   | 'wardrobe'
+  | 'bookshelf'
   | 'rug'
   | 'shelf'
+  | 'freezer_case'
+  | 'fridge'
+  | 'stove'
+  | 'bathtub'
+  | 'toilet'
   | 'safe'
   | 'potted_plant'
   | 'punching_bag'
@@ -63,8 +72,10 @@ export type PropType =
   | 'generator'
   | 'hydrant'
   | 'trashcan'
+  | 'wheelie_bin'
   | 'dumpster'
   | 'bench'
+  | 'picnic_umbrella'
   | 'barricade'
   | 'campfire'
   | 'utility_pole'
@@ -81,31 +92,31 @@ export type PropType =
   | 'dead_tree'
   | 'log'
   | 'bush_flower'
+  | 'reeds'
+  | 'mushrooms'
+  | 'trail_sign'
   | 'container_red'
   | 'container_blue'
   | 'container_yellow'
   | 'container_green'
+  | 'pallet_stack'
+  | 'forklift'
+  | 'freight_car'
+  | 'cargo_ship'
   | 'crane_base'
   | 'smokestack'
   | 'fuel_tank'
   | 'watchtower'
   | 'fountain'
   | 'yacht'
-  // Cultural & Detailed v7.0 Props
-  | 'sakura'
   | 'bamboo'
-  | 'ginkgo'
-  | 'banyan'
-  | 'torii_gate'
-  | 'spirit_house'
-  | 'red_lantern'
   | 'market_stall'
   | 'neon_sign'
   | 'tv_stand'
-  | 'toilet'
   | 'ac_unit'
   | 'planter_box'
-  | 'work_board';
+  | 'work_board'
+  | 'metro_kiosk';
 
 export type MaterialType = 'flora' | 'wood' | 'glass' | 'brick' | 'steel' | 'explosive' | 'stone';
 export type WeatherType = 'clear' | 'rain' | 'storm' | 'fog';
@@ -140,7 +151,7 @@ export type DistrictType =
   | 'airport'
   | 'port';
 
-export type RoofStyle = 'tin' | 'shingle' | 'concrete' | 'brick_flat' | 'skylight' | 'temple' | 'pagoda' | 'dome';
+export type RoofStyle = 'tin' | 'shingle' | 'concrete' | 'brick_flat' | 'skylight' | 'dome';
 
 export interface BuildingDef {
   id: number;
@@ -495,7 +506,7 @@ export type StationType =
   | 'gym'
   | 'motel'
   | 'safehouse'
-  | 'airport';
+  | 'metro';
 
 export interface Station {
   id: number;
@@ -507,6 +518,16 @@ export interface Station {
   y: number;
   width: number;
   height: number;
+}
+
+export interface MetroStop {
+  id: string;
+  name: string;
+  district: DistrictType;
+  desc: string;
+  tx: number;
+  ty: number;
+  fare: number;
 }
 
 export interface Quest {
@@ -562,7 +583,6 @@ export interface SaveSlotMeta {
   day: number;
   cash: number;
   district: string;
-  countryName?: string;
   repLabel: string;
   weaponLevel: number;
   seed: number;
@@ -602,7 +622,7 @@ export interface InputState {
 }
 
 export interface ContextAction {
-  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'travel';
+  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro';
   label: string;
   subLabel: string;
 }
@@ -623,12 +643,9 @@ export interface HudSnapshot {
     | 'saves'
     | 'stats'
     | 'phone'
-    | 'travel'
+    | 'metro'
     | 'minigame_safe'
     | 'minigame_hack';
-  countryId: CountryId;
-  countryName: string;
-  countryFlag: string;
   hp: number;
   maxHp: number;
   armor: number;

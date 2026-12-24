@@ -7,6 +7,8 @@ interface StickTracker {
   dx: number;
   dy: number;
   mag: number;
+  lastDx: number;
+  lastDy: number;
   maxRadius: number;
   zone: HTMLElement;
   knob: HTMLElement;
@@ -18,6 +20,7 @@ export class InputManager {
   private mouseScreenX = 0;
   private mouseScreenY = 0;
   private mouseActive = false;
+  private lastTouchAt = 0;
 
   private meleeQueued = false;
   private dashQueued = false;
@@ -27,6 +30,8 @@ export class InputManager {
   private skillQueued = false;
   private craftQueued = false;
   private releaseFireQueued = false;
+  private releaseAimX = 0;
+  private releaseAimY = 0;
   private cycleQueued = 0;
   private selectWeaponIdx = -1;
 
@@ -56,6 +61,7 @@ export class InputManager {
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
+      if (performance.now() - this.lastTouchAt < 650) return;
       if (e.button === 0) {
         this.mouseDown = true;
         this.mouseActive = true;
@@ -63,12 +69,15 @@ export class InputManager {
         this.mouseScreenY = e.clientY;
       } else if (e.button === 2) {
         this.meleeQueued = true;
+        this.meleeChargeHeld = true;
       }
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseDown = false;
+      if (e.button === 2) this.meleeChargeHeld = false;
     });
     window.addEventListener('mousemove', (e) => {
+      if (performance.now() - this.lastTouchAt < 650) return;
       this.mouseScreenX = e.clientX;
       this.mouseScreenY = e.clientY;
       this.mouseActive = true;
@@ -103,6 +112,7 @@ export class InputManager {
         'touchstart',
         (e) => {
           e.preventDefault();
+          this.lastTouchAt = performance.now();
           el.classList.add('pressed');
           fn();
         },
@@ -111,6 +121,7 @@ export class InputManager {
       el.addEventListener('touchend', () => el.classList.remove('pressed'));
       el.addEventListener('touchcancel', () => el.classList.remove('pressed'));
       el.addEventListener('mousedown', (e) => {
+        if (performance.now() - this.lastTouchAt < 650) return;
         e.preventDefault();
         fn();
       });
@@ -119,20 +130,49 @@ export class InputManager {
     const bindHold = (id: string, onChange: (held: boolean) => void) => {
       const el = document.getElementById(id);
       if (!el) return;
-      const start = (e: Event) => {
+      let activeTouchId: number | null = null;
+      let mouseHeld = false;
+
+      el.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          this.lastTouchAt = performance.now();
+          const t = e.changedTouches[0];
+          activeTouchId = t ? t.identifier : -1;
+          el.classList.add('pressed');
+          onChange(true);
+        },
+        { passive: false }
+      );
+
+      const endTouch = (e: TouchEvent) => {
+        if (activeTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === activeTouchId || activeTouchId === -1) {
+            activeTouchId = null;
+            el.classList.remove('pressed');
+            onChange(false);
+            break;
+          }
+        }
+      };
+      el.addEventListener('touchend', endTouch);
+      el.addEventListener('touchcancel', endTouch);
+
+      el.addEventListener('mousedown', (e) => {
+        if (performance.now() - this.lastTouchAt < 650) return;
         e.preventDefault();
+        mouseHeld = true;
         el.classList.add('pressed');
         onChange(true);
-      };
-      const end = () => {
+      });
+      window.addEventListener('mouseup', () => {
+        if (!mouseHeld) return;
+        mouseHeld = false;
         el.classList.remove('pressed');
         onChange(false);
-      };
-      el.addEventListener('touchstart', start, { passive: false });
-      el.addEventListener('touchend', end);
-      el.addEventListener('touchcancel', end);
-      el.addEventListener('mousedown', start);
-      window.addEventListener('mouseup', end);
+      });
     };
 
     bindHold('tbtn-melee', (h) => {
@@ -162,6 +202,8 @@ export class InputManager {
       dx: 0,
       dy: 0,
       mag: 0,
+      lastDx: 1,
+      lastDy: 0,
       maxRadius: 46,
       zone,
       knob,
@@ -177,6 +219,10 @@ export class InputManager {
       tracker.dx = nx * (clamped / tracker.maxRadius);
       tracker.dy = ny * (clamped / tracker.maxRadius);
       tracker.mag = clamped / tracker.maxRadius;
+      if (tracker.mag > 0.14) {
+        tracker.lastDx = nx;
+        tracker.lastDy = ny;
+      }
       knob.style.transform = `translate(${nx * clamped}px, ${ny * clamped}px)`;
     };
 
@@ -184,6 +230,7 @@ export class InputManager {
       'touchstart',
       (e) => {
         e.preventDefault();
+        this.lastTouchAt = performance.now();
         if (tracker.id !== null) return;
         const t = e.changedTouches[0];
         const rect = zone.getBoundingClientRect();
@@ -201,6 +248,7 @@ export class InputManager {
       'touchmove',
       (e) => {
         e.preventDefault();
+        this.lastTouchAt = performance.now();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const t = e.changedTouches[i];
           if (t.identifier === tracker.id) {
@@ -215,9 +263,11 @@ export class InputManager {
     const endTouch = (e: TouchEvent) => {
       for (let i = 0; i < e.changedTouches.length; i++) {
         if (e.changedTouches[i].identifier === tracker.id) {
-          // Drag-to-Aim, Release-to-Fire: fire on release ONLY if dragged past deadzone (0.22)
-          if (isAimStick && tracker.mag > 0.22) {
+          // Preserve exact aim vector on release so walking NEVER overwrites shot direction!
+          if (isAimStick && tracker.mag > 0.18) {
             this.releaseFireQueued = true;
+            this.releaseAimX = tracker.lastDx;
+            this.releaseAimY = tracker.lastDy;
           }
           tracker.id = null;
           tracker.dx = 0;
@@ -313,22 +363,26 @@ export class InputManager {
     }
 
     const rActive = this.rightStick !== null && this.rightStick.id !== null;
-    const aimX = rActive ? this.rightStick!.dx : 0;
-    const aimY = rActive ? this.rightStick!.dy : 0;
     const aimMag = rActive ? this.rightStick!.mag : 0;
+    const aimActiveNow = rActive && aimMag > 0.18;
+    const aimX = aimActiveNow ? this.rightStick!.dx : this.releaseFireQueued ? this.releaseAimX : 0;
+    const aimY = aimActiveNow ? this.rightStick!.dy : this.releaseFireQueued ? this.releaseAimY : 0;
+
+    // Right stick supports BOTH holding past 48% to auto-fire while walking AND release-to-fire precision!
+    const stickAutoFire = rActive && aimMag >= 0.48;
 
     const state: InputState = {
       moveX: mx,
       moveY: my,
       aimX,
       aimY,
-      aimActive: rActive && aimMag > 0.22,
+      aimActive: aimActiveNow || this.releaseFireQueued,
       aimMagnitude: aimMag,
       releaseFirePressed: this.releaseFireQueued,
-      fireHeld: this.mouseDown, // touch right stick fires on release instead of continuous auto-fire
+      fireHeld: this.mouseDown || stickAutoFire,
       mouseWorldX: this.mouseScreenX + camX,
       mouseWorldY: this.mouseScreenY + camY,
-      mouseActive: this.mouseActive && !rActive,
+      mouseActive: this.mouseActive && !rActive && !this.releaseFireQueued,
       meleePressed: this.meleeQueued,
       dashPressed: this.dashQueued,
       bombPressed: this.bombQueued,

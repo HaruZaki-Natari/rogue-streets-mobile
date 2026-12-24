@@ -1,9 +1,11 @@
 import { audio } from './audio';
 import {
-  COUNTRIES,
   DEFAULT_APPEARANCE,
+  DISTRICT_NAMES,
+  GAME_VERSION,
   MAX_ACTIVE_NPCS,
   MAX_PARTICLES,
+  METRO_STOPS,
   NPC_FIRST_NAMES,
   NPC_SPEECH,
   PROP_META,
@@ -28,7 +30,6 @@ import {
   drawVehicle,
   getGlowSprite,
 } from './sprites';
-import { ATLAS, initSpriteAtlas } from './spriteAtlas';
 import {
   Actor,
   Animal,
@@ -37,7 +38,6 @@ import {
   CharacterStats,
   ContextAction,
   Corpse,
-  CountryId,
   Decal,
   EmotionIcon,
   FloatingText,
@@ -95,8 +95,6 @@ export class GameEngine {
   private nextPickupId = 1;
 
   public mode: HudSnapshot['mode'] = 'title';
-  public currentCountry: CountryId = 'thailand';
-  public travelFreeAtGate = false;
   public seed = Math.floor(Math.random() * 899999) + 100000;
   public activeSlot = 1;
   public appearance: CharacterAppearance = { ...DEFAULT_APPEARANCE };
@@ -120,6 +118,7 @@ export class GameEngine {
   private waypoint: { x: number; y: number } | null = null;
   private meleeCharge = 0;
   private wasChargeHeld = false;
+  private aimLockTimer = 0;
   private minigameTarget: { kind: 'safe' | 'hack'; tx: number; ty: number } | null = null;
 
   private ownedWeapons: WeaponId[] = ['fists'];
@@ -175,7 +174,6 @@ export class GameEngine {
   private currentBuildingName: string | null = null;
   private worldMapCanvas: HTMLCanvasElement | null = null;
   private terrainChunks = new Map<string, HTMLCanvasElement>();
-  private chunksAtlasBuilt = false;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -197,7 +195,6 @@ export class GameEngine {
     this.onMinigameOpen = callbacks.onMinigameOpen;
 
     this.initRain();
-    initSpriteAtlas();
     this.resize();
     window.addEventListener('resize', () => this.resize());
     this.loadWorld(this.seed);
@@ -227,17 +224,15 @@ export class GameEngine {
     this.ctx.imageSmoothingEnabled = false;
   }
 
-  public loadWorld(seed: number, country: CountryId = this.currentCountry, preservePlayer = false) {
+  public loadWorld(seed: number, preservePlayer = false) {
     this.seed = seed;
-    this.currentCountry = country;
     this.terrainChunks.clear();
-    this.chunksAtlasBuilt = false;
 
     const prevHp = preservePlayer && this.player ? this.player.hp : 120;
     const prevMaxHp = preservePlayer && this.player ? this.player.maxHp : 120;
     const prevArmor = preservePlayer && this.player ? this.player.armor : 15;
 
-    const w = generateWorld(seed, country);
+    const w = generateWorld(seed);
     this.tiles = w.tiles;
     this.buildings = w.buildings;
     this.actors = w.actors;
@@ -344,25 +339,25 @@ export class GameEngine {
     this.pushHud();
   }
 
-  public travelToCountry(target: CountryId) {
-    if (target === this.currentCountry) {
-      this.travelFreeAtGate = false;
-      this.mode = 'playing';
-      this.pushHud();
+  public fastTravelToStop(stopId: string) {
+    const stop = METRO_STOPS.find((m) => m.id === stopId);
+    if (!stop) return;
+    if (this.cash < stop.fare) {
+      this.banner(`NEED $${stop.fare} FOR METRO TO ${stop.name.toUpperCase()}`, 2.6);
       return;
     }
-    const c = COUNTRIES[target];
-    const cost = this.travelFreeAtGate ? 0 : c.ticketCost;
-    if (this.cash < cost) {
-      this.banner(`NEED $${cost} FOR FLIGHT TO ${c.city}`, 2.6);
-      return;
+    this.cash -= stop.fare;
+    if (this.player.vehicleId !== null) {
+      const v = this.vehicles.find((veh) => veh.id === this.player.vehicleId);
+      if (v) this.exitVehicle(this.player, v);
     }
-    this.cash -= cost;
-    this.travelFreeAtGate = false;
-    this.loadWorld(this.seed, target, true);
+    this.player.x = stop.tx * TILE_SIZE + 16;
+    this.player.y = stop.ty * TILE_SIZE + 16;
+    this.camX = this.player.x - this.vw / 2;
+    this.camY = this.player.y - this.vh / 2;
     this.mode = 'playing';
     audio.victory();
-    this.banner(`ARRIVED IN ${c.flag} ${c.city} (${c.name})!`, 4.4);
+    this.banner(`METRO ARRIVED: ${stop.name.toUpperCase()}`, 3.6);
     this.saveToSlot(this.activeSlot);
     this.pushHud();
   }
@@ -588,13 +583,12 @@ export class GameEngine {
     }
   }
 
-  public startNewGame(slot = this.activeSlot, country: CountryId = 'thailand') {
+  public startNewGame(slot = this.activeSlot) {
     this.activeSlot = slot;
     this.seed = Math.floor(Math.random() * 899999) + 100000;
-    this.loadWorld(this.seed, country, false);
+    this.loadWorld(this.seed, false);
     this.mode = 'playing';
-    const c = COUNTRIES[country];
-    this.banner(`WELCOME TO ${c.flag} ${c.city} — v7.0 WORLD TOUR`);
+    this.banner(`WELCOME TO ROGUE STREETS — ${GAME_VERSION} MEGA WORLD`);
     this.saveToSlot(slot);
     this.pushHud();
   }
@@ -628,7 +622,6 @@ export class GameEngine {
         day: 1,
         cash: 0,
         district: '-',
-        countryName: '-',
         repLabel: '-',
         weaponLevel: 1,
         seed: 0,
@@ -642,11 +635,9 @@ export class GameEngine {
     try {
       const tx = Math.max(0, Math.min(WORLD_W - 1, Math.floor(this.player.x / TILE_SIZE)));
       const ty = Math.max(0, Math.min(WORLD_H - 1, Math.floor(this.player.y / TILE_SIZE)));
-      const countryCfg = COUNTRIES[this.currentCountry];
-      const district = countryCfg.districts[this.tiles[ty][tx].district];
+      const district = DISTRICT_NAMES[this.tiles[ty][tx].district] ?? 'METRO CITY';
       const payload = {
         seed: this.seed,
-        countryId: this.currentCountry,
         px: this.player.x,
         py: this.player.y,
         hp: this.player.hp,
@@ -683,7 +674,6 @@ export class GameEngine {
         day: this.dayNumber,
         cash: Math.floor(this.cash),
         district,
-        countryName: `${countryCfg.flag} ${countryCfg.city}`,
         repLabel: this.repLabel(),
         weaponLevel: this.weaponLevel,
         seed: this.seed,
@@ -705,10 +695,16 @@ export class GameEngine {
       const d = JSON.parse(raw);
       this.activeSlot = slot;
       if (d.appearance) this.appearance = { ...DEFAULT_APPEARANCE, ...d.appearance };
-      const cid: CountryId = d.countryId && COUNTRIES[d.countryId as CountryId] ? d.countryId : 'thailand';
-      this.loadWorld(d.seed || this.seed, cid, false);
-      this.player.x = d.px ?? this.player.x;
-      this.player.y = d.py ?? this.player.y;
+      this.loadWorld(d.seed || this.seed, false);
+      if (typeof d.px === 'number' && typeof d.py === 'number') {
+        const cx = Math.max(64, Math.min(WORLD_W * TILE_SIZE - 64, d.px));
+        const cy = Math.max(64, Math.min(WORLD_H * TILE_SIZE - 64, d.py));
+        const t = this.tileAtWorld(cx, cy);
+        if (t && !t.solid) {
+          this.player.x = cx;
+          this.player.y = cy;
+        }
+      }
       this.player.maxHp = d.maxHp ?? 120;
       this.player.hp = Math.min(this.player.maxHp, d.hp ?? 120);
       this.player.armor = d.armor ?? 10;
@@ -737,6 +733,8 @@ export class GameEngine {
       this.dayNumber = d.dayNumber ?? 1;
       if (d.mainQuest) this.mainQuest = d.mainQuest;
       if (Array.isArray(d.sideQuests)) this.sideQuests = d.sideQuests;
+      this.camX = this.player.x - this.vw / 2;
+      this.camY = this.player.y - this.vh / 2;
       this.mode = 'playing';
       this.banner(`LOADED SLOT ${slot}`);
       this.pushHud();
@@ -1062,12 +1060,17 @@ export class GameEngine {
       p.walkPhase += dt * (p.dashTimer > 0 ? 22 : 12);
     }
 
-    // Aiming angle (drag-to-aim right stick takes priority)
-    if (inp.aimActive) {
+    // Aiming angle with combat aim-lock so walking never hijacks shot/melee direction
+    this.aimLockTimer = Math.max(0, this.aimLockTimer - dt);
+    if (inp.aimActive || inp.releaseFirePressed) {
       p.angle = Math.atan2(inp.aimY, inp.aimX);
-    } else if (inp.mouseActive) {
+      this.aimLockTimer = 0.36;
+    } else if (inp.fireHeld && inp.mouseActive) {
       p.angle = Math.atan2(inp.mouseWorldY - p.y, inp.mouseWorldX - p.x);
-    } else if (Math.hypot(inp.moveX, inp.moveY) > 0.2) {
+      this.aimLockTimer = 0.36;
+    } else if (inp.mouseActive && this.aimLockTimer <= 0) {
+      p.angle = Math.atan2(inp.mouseWorldY - p.y, inp.mouseWorldX - p.x);
+    } else if (Math.hypot(inp.moveX, inp.moveY) > 0.2 && this.aimLockTimer <= 0) {
       p.angle = Math.atan2(inp.moveY, inp.moveX);
     }
 
@@ -1078,35 +1081,39 @@ export class GameEngine {
       audio.door();
     }
 
-    // Firing: Charge Melee (hold attack -> release Power Smash!) OR ranged guns
+    // Firing: Instant melee tap OR hold >= 0.35s for Power Smash + ranged guns
     const wDef = WEAPONS[this.activeWeapon];
     const meleeId: WeaponId =
       this.activeWeapon === 'katana' || this.activeWeapon === 'bat' || this.activeWeapon === 'pipe'
         ? this.activeWeapon
         : 'fists';
     const chargeNow = Boolean(inp.chargeHeld);
+    if (inp.meleePressed) {
+      this.aimLockTimer = 0.30;
+      this.performMelee(p, meleeId, 0);
+    }
     if (chargeNow) {
       this.meleeCharge = Math.min(1, this.meleeCharge + dt * 1.45);
     } else if (this.wasChargeHeld) {
       if (this.meleeCharge >= 0.35) {
+        this.aimLockTimer = 0.34;
         this.performMelee(p, meleeId, this.meleeCharge);
       }
       this.meleeCharge = 0;
     } else {
       this.meleeCharge = Math.max(0, this.meleeCharge - dt * 3);
     }
-    if (inp.meleePressed && !chargeNow) {
-      this.performMelee(p, meleeId, 0);
-    }
     this.wasChargeHeld = chargeNow;
 
     if (inp.bombPressed && this.grenades > 0) {
       this.grenades--;
+      this.aimLockTimer = 0.34;
       this.spawnProjectile(p, p.angle, 'molotov', true);
       audio.dash();
     }
     const wantsFire = inp.fireHeld || inp.releaseFirePressed;
     if (wantsFire && p.fireCooldown <= 0) {
+      this.aimLockTimer = 0.36;
       if (wDef.speed === 0) {
         this.performMelee(p, this.activeWeapon, 0);
       } else {
@@ -1257,7 +1264,7 @@ export class GameEngine {
         this.gainXp(6);
       }
 
-      if (prop === 'barrel_explosive') {
+      if (prop === 'barrel_explosive' || prop === 'fire_barrel') {
         this.explode(wx, wy, 96, 130, byPlayer ? this.player : undefined);
       } else if (prop === 'safe') {
         this.cash += meta.dropCash || 180;
@@ -1721,16 +1728,16 @@ export class GameEngine {
       }
       this.moveVehicle(v, dt);
 
-      // Wrap traffic gracefully at world edges so streets always feel alive
+      // Wrap traffic gracefully inside main continental road grid
       if (v.x < 96) {
-        v.x = (WORLD_W - 4) * TILE_SIZE;
-      } else if (v.x > (WORLD_W - 3) * TILE_SIZE) {
-        v.x = 4 * TILE_SIZE;
+        v.x = (WORLD_W - 6) * TILE_SIZE;
+      } else if (v.x > (WORLD_W - 4) * TILE_SIZE) {
+        v.x = 6 * TILE_SIZE;
       }
       if (v.y < 96) {
-        v.y = 142 * TILE_SIZE;
-      } else if (v.y > 144 * TILE_SIZE) {
-        v.y = 4 * TILE_SIZE;
+        v.y = 176 * TILE_SIZE;
+      } else if (v.y > 177 * TILE_SIZE) {
+        v.y = 5 * TILE_SIZE;
       }
     }
   }
@@ -2266,8 +2273,8 @@ export class GameEngine {
     const picked = this.pickRandom(events);
     this.banner(`EVENT: ${picked} NEARBY!`, 4.8);
 
-    const ex = Math.max(180, Math.min(WORLD_W * TILE_SIZE - 180, this.player.x + (Math.random() - 0.5) * 420));
-    const ey = Math.max(180, Math.min(140 * TILE_SIZE, this.player.y + (Math.random() - 0.5) * 420));
+    const ex = Math.max(220, Math.min(WORLD_W * TILE_SIZE - 220, this.player.x + (Math.random() - 0.5) * 440));
+    const ey = Math.max(220, Math.min((WORLD_H - 42) * TILE_SIZE, this.player.y + (Math.random() - 0.5) * 440));
 
     if (picked === 'SUPPLY DROP') {
       this.pickups.push({ id: this.nextPickupId++, x: ex, y: ey, kind: 'cash', amount: 140, bobPhase: 0 });
@@ -2532,10 +2539,14 @@ export class GameEngine {
           this.currentContext = { kind: 'atm', label: 'HACK', subLabel: t.prop === 'atm' ? 'ATM Terminal' : 'Power Box' };
           return;
         }
+        if (t.prop === 'metro_kiosk') {
+          this.currentContext = { kind: 'metro', label: 'METRO', subLabel: 'Fast Travel' };
+          return;
+        }
       }
     }
 
-    // Priority 3: NPC Shopkeepers & Travel Agents standing behind interior counters
+    // Priority 3: NPC Shopkeepers & Metro Agents standing behind interior counters
     const shopNpc = this.actors.find(
       (a) =>
         !a.isPlayer &&
@@ -2547,7 +2558,7 @@ export class GameEngine {
     );
     if (shopNpc) {
       if (shopNpc.isTravelAgent) {
-        this.currentContext = { kind: 'travel', label: 'FLY', subLabel: shopNpc.shopLabel || 'World Flights' };
+        this.currentContext = { kind: 'metro', label: 'METRO', subLabel: shopNpc.shopLabel || 'Metro Fast Travel' };
       } else {
         this.currentContext = { kind: 'shop_npc', label: 'SHOP', subLabel: shopNpc.shopLabel || shopNpc.name || 'Vendor' };
       }
@@ -2647,6 +2658,12 @@ export class GameEngine {
           }
           return;
         }
+        if (t.prop === 'metro_kiosk') {
+          this.mode = 'metro';
+          audio.pickup();
+          this.pushHud();
+          return;
+        }
       }
     }
 
@@ -2661,8 +2678,7 @@ export class GameEngine {
     );
     if (shopNpc) {
       if (shopNpc.isTravelAgent) {
-        this.travelFreeAtGate = true;
-        this.mode = 'travel';
+        this.mode = 'metro';
         audio.pickup();
         this.pushHud();
         return;
@@ -2691,13 +2707,12 @@ export class GameEngine {
   private openStationByType(type: Station['type'], titleOverride?: string) {
     this.activeShopStation = type;
     if (titleOverride !== undefined) this.activeShopTitle = titleOverride;
-    const cityLabel = COUNTRIES[this.currentCountry].city;
+    const cityLabel = 'METRO CITY';
     const stMatch = this.stations.find((s) => s.type === type);
     const title = titleOverride || stMatch?.label || type.toUpperCase();
 
-    if (type === 'airport') {
-      this.travelFreeAtGate = true;
-      this.mode = 'travel';
+    if (type === 'metro') {
+      this.mode = 'metro';
       this.pushHud();
       return;
     }
@@ -3185,11 +3200,6 @@ export class GameEngine {
     const nightAlpha = this.computeNightAlpha();
     const isWet = this.weather === 'rain' || this.weather === 'storm';
 
-    if (ATLAS.ready && !this.chunksAtlasBuilt) {
-      this.terrainChunks.clear();
-      this.chunksAtlasBuilt = true;
-    }
-
     ctx.save();
     ctx.translate(-camX, -camY);
 
@@ -3433,52 +3443,64 @@ export class GameEngine {
     const ctx = c.getContext('2d');
     if (!ctx) return;
 
-    const colors: Record<string, string> = {
-      water: '#1d4f73',
-      pool_water: '#38bdf8',
-      sand: '#d9c08c',
-      grass: '#467a3a',
-      grass_flower: '#558c44',
-      dirt: '#8f6b47',
-      sidewalk: '#9ca3af',
-      cobble: '#b8b2a6',
-      concrete: '#7b8491',
-      floor_concrete: '#6e7785',
-      road_h: '#39414d',
-      road_v: '#39414d',
-      road_x: '#333b46',
-      highway_h: '#b59d63',
-      highway_v: '#b59d63',
-      highway_x: '#c9b072',
-      bridge: '#8b95a5',
-      runway_h: '#2c333d',
-      runway_mark: '#e2e8f0',
-      rail_h: '#57534e',
-      rail_v: '#57534e',
-      tennis: '#2f855a',
-      wood_dock: '#9c6f44',
-      floor_bath: '#bae6fd',
+    const colors: Record<string, [number, number, number]> = {
+      water: [29, 79, 115],
+      pool_water: [56, 189, 248],
+      sand: [217, 192, 140],
+      grass: [70, 122, 58],
+      grass_flower: [85, 140, 68],
+      dirt: [143, 107, 71],
+      rubble: [110, 102, 92],
+      sidewalk: [156, 163, 175],
+      cobble: [184, 178, 166],
+      brick_plaza: [176, 98, 72],
+      floor_wood: [156, 102, 57],
+      floor_tile: [203, 213, 225],
+      floor_diner: [226, 232, 240],
+      floor_carpet: [127, 29, 29],
+      floor_concrete: [110, 119, 133],
+      floor_diamond: [125, 134, 148],
+      floor_bath: [186, 230, 253],
+      road_h: [57, 65, 77],
+      road_v: [57, 65, 77],
+      road_x: [51, 59, 70],
+      highway_h: [181, 157, 99],
+      highway_v: [181, 157, 99],
+      highway_x: [201, 176, 114],
+      bridge: [139, 149, 165],
+      runway_h: [44, 51, 61],
+      runway_mark: [226, 232, 240],
+      rail_h: [87, 83, 78],
+      rail_v: [87, 83, 78],
+      tennis: [47, 133, 90],
+      wood_dock: [156, 111, 68],
     };
 
+    const img = ctx.createImageData(WORLD_W, WORLD_H);
+    const data = img.data;
     for (let ty = 0; ty < WORLD_H; ty++) {
       for (let tx = 0; tx < WORLD_W; tx++) {
         const t = this.tiles[ty]?.[tx];
         if (!t) continue;
-        let col = colors[t.ground] ?? '#467a3a';
-        if (t.prop === 'container_red') col = '#dc2626';
-        else if (t.prop === 'container_blue') col = '#2563eb';
-        else if (t.prop === 'container_yellow') col = '#eab308';
-        else if (t.prop === 'container_green') col = '#16a34a';
-        else if (t.prop === 'sakura') col = '#db2777';
-        else if (t.prop === 'ginkgo') col = '#eab308';
-        else if (t.prop === 'bamboo') col = '#16a34a';
-        else if (t.prop === 'banyan') col = '#15803d';
-        else if (t.prop === 'tree' || t.prop === 'pine' || t.prop === 'willow') col = '#2b5e28';
-        else if (t.prop === 'autumn_tree') col = '#c2410c';
-        ctx.fillStyle = col;
-        ctx.fillRect(tx, ty, 1, 1);
+        let rgb = colors[t.ground] ?? [70, 122, 58];
+        if (t.prop === 'container_red') rgb = [220, 38, 38];
+        else if (t.prop === 'container_blue') rgb = [37, 99, 235];
+        else if (t.prop === 'container_yellow') rgb = [234, 179, 8];
+        else if (t.prop === 'container_green') rgb = [22, 163, 74];
+        else if (t.prop === 'freight_car') rgb = [180, 83, 9];
+        else if (t.prop === 'cargo_ship') rgb = [15, 118, 110];
+        else if (t.prop === 'bamboo') rgb = [22, 163, 74];
+        else if (t.prop === 'tree' || t.prop === 'pine' || t.prop === 'willow' || t.prop === 'birch') rgb = [43, 94, 40];
+        else if (t.prop === 'autumn_tree') rgb = [194, 65, 12];
+
+        const idx = (ty * WORLD_W + tx) * 4;
+        data[idx] = rgb[0];
+        data[idx + 1] = rgb[1];
+        data[idx + 2] = rgb[2];
+        data[idx + 3] = 255;
       }
     }
+    ctx.putImageData(img, 0, 0);
 
     // Buildings rendered in their true roof colors with subtle dark outline
     for (const b of this.buildings) {
@@ -3637,12 +3659,8 @@ export class GameEngine {
     const pt = this.tileAtWorld(this.player.x, this.player.y);
     const witnesses = this.actors.filter((a) => !a.dead && a.aiState === 'witness_report').length;
 
-    const c = COUNTRIES[this.currentCountry];
     this.onHud({
       mode: this.mode,
-      countryId: this.currentCountry,
-      countryName: c.name,
-      countryFlag: c.flag,
       hp: Math.ceil(this.player.hp),
       maxHp: this.player.maxHp,
       armor: Math.ceil(this.player.armor),
@@ -3688,7 +3706,7 @@ export class GameEngine {
       contextAction: { ...this.currentContext },
       muted: audio.muted,
       fps: this.fpsValue,
-      district: pt ? c.districts[pt.district] : c.city,
+      district: pt ? DISTRICT_NAMES[pt.district] : 'METRO CITY',
       activeSlot: this.activeSlot,
       npcCount: this.actors.filter((a) => !a.dead).length,
       disguiseHeatWarning: this.disguiseHeatWarning,

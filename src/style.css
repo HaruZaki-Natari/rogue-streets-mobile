@@ -182,11 +182,6 @@ canvas#game {
   border-radius: 4px;
   color: var(--cream);
 }
-.country-badge {
-  color: var(--gold);
-  border-right: 1px solid #4a4239;
-  padding-right: 7px;
-}
 
 .radar-wrap {
   position: relative;

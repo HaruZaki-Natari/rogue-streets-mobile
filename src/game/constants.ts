@@ -1,7 +1,6 @@
 import {
   BeardStyle,
   CharacterAppearance,
-  CountryId,
   DistrictType,
   ExpressionStyle,
   GlassesStyle,
@@ -9,6 +8,7 @@ import {
   HatStyle,
   MaskStyle,
   MaterialType,
+  MetroStop,
   PropType,
   TopStyle,
   VehicleType,
@@ -17,184 +17,11 @@ import {
 } from './types';
 
 export const TILE_SIZE = 32;
-export const WORLD_W = 224;
-export const WORLD_H = 168;
-export const MAX_ACTIVE_NPCS = 92;
-export const MAX_PARTICLES = 170;
-export const GAME_VERSION = 'v7.0';
-
-export interface CountryConfig {
-  id: CountryId;
-  name: string;
-  city: string;
-  flag: string;
-  tagline: string;
-  bossName: string;
-  seedOffset: number;
-  ticketCost: number;
-  accentColor: string;
-  treePrimary: PropType;
-  treePark: PropType;
-  taxiColor: string;
-  busColor: string;
-  skinTones: string[];
-  districts: Record<DistrictType, string>;
-}
-
-export const COUNTRY_ORDER: CountryId[] = ['thailand', 'japan', 'korea', 'china', 'india'];
-
-export const COUNTRIES: Record<CountryId, CountryConfig> = {
-  thailand: {
-    id: 'thailand',
-    name: 'THAILAND',
-    city: 'BANGKOK',
-    flag: '🇹🇭',
-    tagline: 'Night Markets, Floating Canals & Tuk-Tuk Chaos',
-    bossName: 'CHAO PHO SOMCHAI',
-    seedOffset: 101,
-    ticketCost: 25,
-    accentColor: '#facc15',
-    treePrimary: 'palm',
-    treePark: 'banyan',
-    taxiColor: '#ec4899',
-    busColor: '#dc2626',
-    skinTones: ['#f1c27d', '#e0ac69', '#c68642'],
-    districts: {
-      city_hall: 'GRAND WAT PLAZA',
-      downtown: 'SIAM NEON CORE',
-      slums: 'KLONG TOEI SOI',
-      rich_hills: 'THONGLOR ESTATES',
-      industrial: 'SAMUT REFINERY',
-      forest: 'KHAO YAI JUNGLE',
-      beach: 'PATTAYA BAY',
-      central_park: 'LUMPHINI PARK',
-      military: 'FORT CHAOPHRAYA',
-      suburbs: 'LAT PHRAO LANE',
-      airport: 'SUVARNABHUMI AIR',
-      port: 'KLONG TOEI PORT',
-    },
-  },
-  japan: {
-    id: 'japan',
-    name: 'JAPAN',
-    city: 'NEO-TOKYO',
-    flag: '🇯🇵',
-    tagline: 'Sakura Boulevards, Shrines & Shibuya Crossing',
-    bossName: 'OYABUN KENJI',
-    seedOffset: 202,
-    ticketCost: 45,
-    accentColor: '#f472b6',
-    treePrimary: 'sakura',
-    treePark: 'sakura',
-    taxiColor: '#16a34a',
-    busColor: '#0284c7',
-    skinTones: ['#ffdbac', '#f1c27d'],
-    districts: {
-      city_hall: 'IMPERIAL KEEP',
-      downtown: 'SHINJUKU SCRAMBLE',
-      slums: 'KABUKI BACKALLEY',
-      rich_hills: 'ROPPONGI HILLS',
-      industrial: 'KAWASAKI DOCKS',
-      forest: 'KYOTO BAMBOO WOODS',
-      beach: 'ODAIBA COAST',
-      central_park: 'UENO SAKURA PARK',
-      military: 'YOKOTA BASE',
-      suburbs: 'SETAGAYA HOMES',
-      airport: 'HANEDA TERMINAL',
-      port: 'YOKOHAMA HARBOR',
-    },
-  },
-  korea: {
-    id: 'korea',
-    name: 'SOUTH KOREA',
-    city: 'SEOUL',
-    flag: '🇰🇷',
-    tagline: 'Neon Gangnam, Hanok Villages & Street Cafes',
-    bossName: 'CHAIRMAN MIN-HO',
-    seedOffset: 303,
-    ticketCost: 45,
-    accentColor: '#38bdf8',
-    treePrimary: 'ginkgo',
-    treePark: 'birch',
-    taxiColor: '#f97316',
-    busColor: '#2563eb',
-    skinTones: ['#ffdbac', '#f1c27d'],
-    districts: {
-      city_hall: 'GYEONGBOK PLAZA',
-      downtown: 'MYEONGDONG STRIP',
-      slums: 'EULJIRO ALLEY',
-      rich_hills: 'GANGNAM HEIGHTS',
-      industrial: 'ULSAN FOUNDRY',
-      forest: 'BUKHANSAN RIDGE',
-      beach: 'HAEUNDAE SHORE',
-      central_park: 'NAMSAN PARK',
-      military: 'DMZ GARRISON',
-      suburbs: 'HONGDAE VILLAS',
-      airport: 'INCHEON GATEWAY',
-      port: 'BUSAN CONTAINER PORT',
-    },
-  },
-  china: {
-    id: 'china',
-    name: 'CHINA',
-    city: 'SHANGHAI',
-    flag: '🇨🇳',
-    tagline: 'Red Lantern Quarters, Pagodas & Mega Harbor',
-    bossName: 'TRIAD LORD WEI',
-    seedOffset: 404,
-    ticketCost: 45,
-    accentColor: '#ef4444',
-    treePrimary: 'bamboo',
-    treePark: 'willow',
-    taxiColor: '#0ea5e9',
-    busColor: '#16a34a',
-    skinTones: ['#ffdbac', '#f1c27d', '#e0ac69'],
-    districts: {
-      city_hall: 'DRAGON CITADEL',
-      downtown: 'NANJING LANTERN ROAD',
-      slums: 'OLD KOWLOON MAZE',
-      rich_hills: 'PUDONG TOWERS',
-      industrial: 'SHENZHEN MILLS',
-      forest: 'GUILIN BAMBOO FOREST',
-      beach: 'HAINAN COVE',
-      central_park: 'JADE WILLOW GARDEN',
-      military: 'RED WALL GARRISON',
-      suburbs: 'SUZHOU COURTYARDS',
-      airport: 'PUDONG INTL AIR',
-      port: 'SHANGHAI MEGA PORT',
-    },
-  },
-  india: {
-    id: 'india',
-    name: 'INDIA',
-    city: 'MUMBAI',
-    flag: '🇮🇳',
-    tagline: 'Spice Bazaars, Grand Palaces & Colorful Express',
-    bossName: 'RAJA VIKRAM',
-    seedOffset: 505,
-    ticketCost: 35,
-    accentColor: '#fb923c',
-    treePrimary: 'banyan',
-    treePark: 'palm',
-    taxiColor: '#facc15',
-    busColor: '#f97316',
-    skinTones: ['#e0ac69', '#c68642', '#8d5524', '#5c3818'],
-    districts: {
-      city_hall: 'MARBLE MAHAL',
-      downtown: 'CHANDNI BAZAAR',
-      slums: 'DHARAVI LANES',
-      rich_hills: 'MALABAR ESTATES',
-      industrial: 'SURAT IRONWORKS',
-      forest: 'RISHIKESH GROVE',
-      beach: 'JUHU BOARDWALK',
-      central_park: 'LOTUS GARDEN',
-      military: 'DECCAN FORT',
-      suburbs: 'JAIPUR TERRACES',
-      airport: 'CHHATRAPATI AIR',
-      port: 'MUMBAI DOCKYARD',
-    },
-  },
-};
+export const WORLD_W = 320;
+export const WORLD_H = 220;
+export const MAX_ACTIVE_NPCS = 128;
+export const MAX_PARTICLES = 180;
+export const GAME_VERSION = 'v8.0';
 
 export const PROP_META: Record<
   PropType,
@@ -212,22 +39,30 @@ export const PROP_META: Record<
   tree: { hp: 80, material: 'flora', solid: true, dropScrap: 4 },
   pine: { hp: 85, material: 'flora', solid: true, dropScrap: 4 },
   rock: { hp: 170, material: 'stone', solid: true, dropScrap: 5 },
-  crate: { hp: 34, material: 'wood', solid: true, dropCash: 24, dropScrap: 3 },
+  crate: { hp: 34, material: 'wood', solid: true, dropCash: 26, dropScrap: 3 },
   barrel_explosive: { hp: 22, material: 'explosive', solid: true },
+  fire_barrel: { hp: 36, material: 'explosive', solid: true, dropScrap: 2 },
   street_lamp: { hp: 50, material: 'steel', solid: true, dropScrap: 2 },
   utility_pole: { hp: 75, material: 'wood', solid: true, dropScrap: 3 },
-  phone_booth: { hp: 58, material: 'steel', solid: true, dropCash: 18, dropScrap: 3 },
+  phone_booth: { hp: 58, material: 'steel', solid: true, dropCash: 20, dropScrap: 3 },
   traffic_cone: { hp: 14, material: 'wood', solid: false },
   vending: { hp: 68, material: 'steel', solid: true, dropCash: 45, dropScrap: 3 },
-  atm: { hp: 105, material: 'steel', solid: true, dropCash: 135, dropScrap: 4 },
+  atm: { hp: 105, material: 'steel', solid: true, dropCash: 145, dropScrap: 4 },
   table: { hp: 32, material: 'wood', solid: true, dropScrap: 2 },
-  desk: { hp: 36, material: 'wood', solid: true, dropCash: 22, dropScrap: 2 },
+  dining_set: { hp: 44, material: 'wood', solid: true, dropScrap: 3 },
+  desk: { hp: 36, material: 'wood', solid: true, dropCash: 24, dropScrap: 2 },
   bed: { hp: 38, material: 'wood', solid: true, dropScrap: 2 },
   sofa: { hp: 38, material: 'wood', solid: true, dropScrap: 2 },
-  wardrobe: { hp: 44, material: 'wood', solid: true, dropCash: 18, dropScrap: 3 },
+  wardrobe: { hp: 44, material: 'wood', solid: true, dropCash: 20, dropScrap: 3 },
+  bookshelf: { hp: 40, material: 'wood', solid: true, dropCash: 18, dropScrap: 3 },
   rug: { hp: 999, material: 'flora', solid: false },
-  shelf: { hp: 36, material: 'wood', solid: true, dropCash: 16, dropScrap: 2 },
-  safe: { hp: 120, material: 'steel', solid: true, dropCash: 180, dropScrap: 5 },
+  shelf: { hp: 36, material: 'wood', solid: true, dropCash: 18, dropScrap: 2 },
+  freezer_case: { hp: 56, material: 'glass', solid: true, dropCash: 32, dropScrap: 4 },
+  fridge: { hp: 64, material: 'steel', solid: true, dropCash: 24, dropScrap: 4 },
+  stove: { hp: 60, material: 'steel', solid: true, dropScrap: 4 },
+  bathtub: { hp: 85, material: 'stone', solid: true, dropScrap: 3 },
+  toilet: { hp: 38, material: 'stone', solid: true, dropScrap: 2 },
+  safe: { hp: 120, material: 'steel', solid: true, dropCash: 195, dropScrap: 5 },
   potted_plant: { hp: 18, material: 'flora', solid: true },
   punching_bag: { hp: 85, material: 'wood', solid: true },
   counter: { hp: 52, material: 'wood', solid: true, dropCash: 35, dropScrap: 2 },
@@ -236,14 +71,16 @@ export const PROP_META: Record<
   generator: { hp: 130, material: 'steel', solid: true, dropCash: 65, dropScrap: 7 },
   hydrant: { hp: 35, material: 'steel', solid: true, dropScrap: 2 },
   trashcan: { hp: 26, material: 'steel', solid: true, dropCash: 12, dropScrap: 2 },
-  dumpster: { hp: 90, material: 'steel', solid: true, dropCash: 20, dropScrap: 5 },
+  wheelie_bin: { hp: 28, material: 'wood', solid: true, dropCash: 14, dropScrap: 2 },
+  dumpster: { hp: 90, material: 'steel', solid: true, dropCash: 24, dropScrap: 5 },
   bench: { hp: 32, material: 'wood', solid: true, dropScrap: 2 },
+  picnic_umbrella: { hp: 42, material: 'wood', solid: true, dropScrap: 3 },
   barricade: { hp: 140, material: 'wood', solid: true, dropScrap: 3 },
   campfire: { hp: 40, material: 'wood', solid: false },
   traffic_light: { hp: 75, material: 'steel', solid: true, dropScrap: 4 },
   bus_stop: { hp: 90, material: 'glass', solid: true, dropScrap: 5 },
   jersey_barrier: { hp: 210, material: 'stone', solid: true, dropScrap: 4 },
-  mailbox: { hp: 42, material: 'steel', solid: true, dropCash: 16, dropScrap: 2 },
+  mailbox: { hp: 42, material: 'steel', solid: true, dropCash: 18, dropScrap: 2 },
   palm: { hp: 75, material: 'flora', solid: true, dropScrap: 3 },
   birch: { hp: 76, material: 'flora', solid: true, dropScrap: 4 },
   autumn_tree: { hp: 80, material: 'flora', solid: true, dropScrap: 4 },
@@ -251,30 +88,31 @@ export const PROP_META: Record<
   dead_tree: { hp: 55, material: 'wood', solid: true, dropScrap: 4 },
   log: { hp: 48, material: 'wood', solid: true, dropScrap: 3 },
   bush_flower: { hp: 24, material: 'flora', solid: false },
+  reeds: { hp: 16, material: 'flora', solid: false },
+  mushrooms: { hp: 12, material: 'flora', solid: false },
+  trail_sign: { hp: 28, material: 'wood', solid: true, dropScrap: 2 },
   container_red: { hp: 280, material: 'steel', solid: true, dropCash: 65, dropScrap: 9 },
   container_blue: { hp: 280, material: 'steel', solid: true, dropCash: 55, dropScrap: 9 },
   container_yellow: { hp: 280, material: 'steel', solid: true, dropCash: 75, dropScrap: 9 },
   container_green: { hp: 280, material: 'steel', solid: true, dropCash: 60, dropScrap: 9 },
+  pallet_stack: { hp: 32, material: 'wood', solid: true, dropScrap: 4 },
+  forklift: { hp: 195, material: 'steel', solid: true, dropCash: 45, dropScrap: 8 },
+  freight_car: { hp: 380, material: 'steel', solid: true, dropCash: 95, dropScrap: 14 },
+  cargo_ship: { hp: 999, material: 'steel', solid: true },
   crane_base: { hp: 420, material: 'steel', solid: true, dropScrap: 14 },
   smokestack: { hp: 460, material: 'brick', solid: true, dropScrap: 12 },
   fuel_tank: { hp: 120, material: 'explosive', solid: true },
   watchtower: { hp: 260, material: 'steel', solid: true, dropScrap: 10 },
   fountain: { hp: 320, material: 'stone', solid: true },
   yacht: { hp: 380, material: 'wood', solid: true },
-  sakura: { hp: 75, material: 'flora', solid: true, dropScrap: 4 },
   bamboo: { hp: 52, material: 'flora', solid: true, dropScrap: 3 },
-  ginkgo: { hp: 82, material: 'flora', solid: true, dropScrap: 4 },
-  banyan: { hp: 110, material: 'flora', solid: true, dropScrap: 6 },
-  torii_gate: { hp: 220, material: 'wood', solid: false, dropScrap: 8 },
-  spirit_house: { hp: 70, material: 'stone', solid: true, dropCash: 35, dropScrap: 3 },
-  red_lantern: { hp: 26, material: 'wood', solid: false, dropScrap: 1 },
   market_stall: { hp: 46, material: 'wood', solid: true, dropCash: 38, dropScrap: 4 },
   neon_sign: { hp: 40, material: 'glass', solid: false, dropScrap: 2 },
   tv_stand: { hp: 32, material: 'glass', solid: true, dropCash: 25, dropScrap: 3 },
-  toilet: { hp: 38, material: 'stone', solid: true, dropScrap: 2 },
   ac_unit: { hp: 48, material: 'steel', solid: true, dropScrap: 4 },
   planter_box: { hp: 44, material: 'stone', solid: true, dropScrap: 2 },
   work_board: { hp: 999, material: 'wood', solid: true },
+  metro_kiosk: { hp: 999, material: 'steel', solid: true },
 };
 
 export const MATERIAL_COLORS: Record<MaterialType, string[]> = {
@@ -305,22 +143,22 @@ export const WEAPON_ORDER: WeaponId[] = [
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   fists: {
     id: 'fists', name: 'FISTS', icon: '✊', rarity: 'common', damage: 20, wallMult: 1.0,
-    fireRate: 3.3, speed: 0, spread: 0, pellets: 1, range: 42, ammoCost: 0,
+    fireRate: 3.3, speed: 0, spread: 0, pellets: 1, range: 44, ammoCost: 0,
     color: '#f1c27d', recoil: 1.5, price: 0, source: 'Starter',
   },
   pipe: {
     id: 'pipe', name: 'PIPE', icon: '🔧', rarity: 'junk', damage: 29, wallMult: 1.45,
-    fireRate: 3.0, speed: 0, spread: 0, pellets: 1, range: 46, ammoCost: 0,
+    fireRate: 3.0, speed: 0, spread: 0, pellets: 1, range: 48, ammoCost: 0,
     color: '#94a3b8', recoil: 2.0, price: 40, source: 'Dumpsters / Workers',
   },
   bat: {
     id: 'bat', name: 'BAT', icon: '🏏', rarity: 'common', damage: 40, wallMult: 1.6,
-    fireRate: 2.8, speed: 0, spread: 0, pellets: 1, range: 50, ammoCost: 0,
+    fireRate: 2.8, speed: 0, spread: 0, pellets: 1, range: 52, ammoCost: 0,
     color: '#e6c28b', recoil: 2.6, price: 65, source: 'Armory NPC',
   },
   katana: {
     id: 'katana', name: 'KATANA', icon: '⚔️', rarity: 'rare', damage: 64, wallMult: 1.2,
-    fireRate: 3.6, speed: 0, spread: 0, pellets: 1, range: 58, ammoCost: 0,
+    fireRate: 3.6, speed: 0, spread: 0, pellets: 1, range: 60, ammoCost: 0,
     color: '#e2e8f0', recoil: 2.2, price: 240, source: 'Black Market / Bosses',
   },
   taser: {
@@ -438,19 +276,31 @@ export const VEHICLE_SPECS: Record<
 };
 
 export const DISTRICT_NAMES: Record<DistrictType, string> = {
-  city_hall: 'CITY HALL',
+  city_hall: 'CAPITOL CITADEL',
   downtown: 'DOWNTOWN CORE',
   slums: 'THE TRENCHES',
-  rich_hills: 'LUXURY HEIGHTS',
-  industrial: 'IRONWORKS',
-  forest: 'WILDERNESS',
-  beach: 'BAYSHORE COAST',
-  central_park: 'CENTRAL PARK',
+  rich_hills: 'CLIFFSIDE HEIGHTS',
+  industrial: 'IRONWORKS YARD',
+  forest: 'TIMBERWOOD WILDERNESS',
+  beach: 'SUNSET BAYSHORE',
+  central_park: 'BOTANICAL PARK',
   military: 'RED ZONE BASE',
-  suburbs: 'SUBURBIA',
-  airport: 'SKYWAY AIRPORT',
-  port: 'PORT OF CHAOS',
+  suburbs: 'MAPLEWOOD SUBURBS',
+  airport: 'SKYWAY AIRFIELD',
+  port: 'MEGA CARGO PORT',
 };
+
+export const METRO_STOPS: MetroStop[] = [
+  { id: 'downtown', name: 'Downtown Central Plaza', district: 'downtown', desc: 'Shops, Armory, Bank & Job Board', tx: 148, ty: 100, fare: 0 },
+  { id: 'park', name: 'Botanical Park North', district: 'central_park', desc: 'Lakes, Willow Trails & Tea House', tx: 112, ty: 38, fare: 10 },
+  { id: 'rich_hills', name: 'Cliffside Estates', district: 'rich_hills', desc: 'Luxury Mansions, Pools & Yacht Piers', tx: 48, ty: 94, fare: 15 },
+  { id: 'forest', name: 'Timberwood Trailhead', district: 'forest', desc: 'Deep Forest, Campgrounds & Cabins', tx: 44, ty: 38, fare: 15 },
+  { id: 'slums', name: 'The Trenches Alley', district: 'slums', desc: 'Black Market, Chop Shop & Gang Turf', tx: 146, ty: 154, fare: 10 },
+  { id: 'port', name: 'Mega Cargo Harbor', district: 'port', desc: 'Freight Trains, Cranes & Cargo Ships', tx: 224, ty: 162, fare: 15 },
+  { id: 'suburbs', name: 'Maplewood Suburbs', district: 'suburbs', desc: 'Multi-Room Family Homes & Corner Store', tx: 242, ty: 44, fare: 10 },
+  { id: 'airport', name: 'Skyway Airfield', district: 'airport', desc: 'Runway, Cargo Hangars & Control Tower', tx: 266, ty: 96, fare: 15 },
+  { id: 'beach', name: 'Sunset Boardwalk', district: 'beach', desc: 'Oceanfront Boardwalk, Palms & Beach Motel', tx: 120, ty: 184, fare: 10 },
+];
 
 export const SKIN_TONES = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5c3818'];
 export const WARDROBE_COLORS = [

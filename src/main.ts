@@ -1,13 +1,13 @@
 import {
   BEARD_STYLES,
-  COUNTRIES,
-  COUNTRY_ORDER,
   DEFAULT_APPEARANCE,
+  DISTRICT_NAMES,
   EXPRESSION_STYLES,
   GLASSES_STYLES,
   HAIR_STYLES,
   HAT_STYLES,
   MASK_STYLES,
+  METRO_STOPS,
   SKIN_TONES,
   TOP_STYLES,
   WARDROBE_COLORS,
@@ -88,7 +88,7 @@ const talkModal = el('talk-modal');
 const questsModal = el('quests-modal');
 const mapModal = el('map-modal');
 const phoneModal = el('phone-modal');
-const travelModal = el('travel-modal');
+const metroModal = el('metro-modal');
 const safeModal = el('safe-modal');
 const hackModal = el('hack-modal');
 const pauseModal = el('pause-modal');
@@ -106,7 +106,7 @@ function syncOverlays(mode: HudSnapshot['mode']) {
   questsModal.classList.toggle('hidden', mode !== 'quests');
   mapModal.classList.toggle('hidden', mode !== 'map');
   phoneModal.classList.toggle('hidden', mode !== 'phone');
-  travelModal.classList.toggle('hidden', mode !== 'travel');
+  metroModal.classList.toggle('hidden', mode !== 'metro');
   safeModal.classList.toggle('hidden', mode !== 'minigame_safe');
   hackModal.classList.toggle('hidden', mode !== 'minigame_hack');
   pauseModal.classList.toggle('hidden', mode !== 'paused');
@@ -127,7 +127,6 @@ function updateHud(s: HudSnapshot) {
   el('cash-txt').textContent = `$${s.cash}`;
   el('scrap-txt').textContent = `SCRAP ${s.scrap}`;
   el('lv-txt').textContent = `LV ${s.level}`;
-  el('country-badge').textContent = `${s.countryFlag} ${s.countryId.toUpperCase()}`;
   el('district-txt').textContent = s.district;
   el('clock-txt').textContent = `DAY ${s.dayNumber} · ${s.dayClock}`;
   el('title-slot-badge').textContent = `SLOT ${s.activeSlot}`;
@@ -231,7 +230,7 @@ function updateHud(s: HudSnapshot) {
   }
   if (s.mode === 'quests') renderQuests(s);
   if (s.mode === 'stats') renderStats(s);
-  if (s.mode === 'travel') renderTravel(s);
+  if (s.mode === 'metro') renderMetro(s);
 }
 
 function renderShop(title: string, sub: string, items: ShopItem[]) {
@@ -359,29 +358,24 @@ function renderStats(s: HudSnapshot) {
     .join('');
 }
 
-function renderTravel(s: HudSnapshot) {
-  const free = engine.travelFreeAtGate;
-  el('travel-fee-note').textContent = free
-    ? 'At Airport Gate — FREE boarding pass! Keep all cash, weapons & stats.'
-    : 'Remote SkyPass booking — carry all cash, weapons, bank & stats!';
-  const list = el('travel-list');
+function renderMetro(s: HudSnapshot) {
+  el('metro-fee-note').textContent = 'Fast travel across all 9 districts with your cash, weapons & stats.';
+  const list = el('metro-list');
   list.innerHTML = '';
-  for (const cid of COUNTRY_ORDER) {
-    const c = COUNTRIES[cid];
-    const isHere = s.countryId === cid;
-    const cost = free ? 0 : c.ticketCost;
+  for (const stop of METRO_STOPS) {
+    const isHere = s.district === DISTRICT_NAMES[stop.district];
     const row = document.createElement('div');
     row.className = `item-row${isHere ? ' current' : ''}`;
-    row.innerHTML = `<div><strong>${c.flag} ${c.name} — ${c.city}</strong><small>${c.tagline} · Boss: ${c.bossName}</small></div>`;
+    row.innerHTML = `<div><strong>🚇 ${stop.name}</strong><small>${DISTRICT_NAMES[stop.district]} · ${stop.desc}</small></div>`;
     const btn = document.createElement('button');
     btn.className = 'btn sm primary';
     if (isHere) {
       btn.textContent = 'HERE';
       btn.disabled = true;
     } else {
-      btn.textContent = cost === 0 ? 'FLY FREE' : `FLY $${cost}`;
-      btn.disabled = s.cash < cost;
-      btn.onclick = () => engine.travelToCountry(cid);
+      btn.textContent = stop.fare === 0 ? 'RIDE FREE' : `RIDE $${stop.fare}`;
+      btn.disabled = s.cash < stop.fare;
+      btn.onclick = () => engine.fastTravelToStop(stop.id);
     }
     row.appendChild(btn);
     list.appendChild(row);
@@ -402,8 +396,7 @@ function renderSaves() {
       btn.onclick = () => engine.startNewGame(slot.slot);
       row.appendChild(btn);
     } else {
-      const countryPart = slot.countryName ? `${slot.countryName} · ` : '';
-      row.innerHTML = `<div><strong>SLOT ${slot.slot} · ${slot.name}</strong><small>${countryPart}Day ${slot.day} · $${slot.cash} · ${slot.district} · Wpn Lv.${slot.weaponLevel}</small></div>`;
+      row.innerHTML = `<div><strong>SLOT ${slot.slot} · ${slot.name}</strong><small>Day ${slot.day} · $${slot.cash} · ${slot.district} · Wpn Lv.${slot.weaponLevel}</small></div>`;
       const grp = document.createElement('div');
       grp.className = 'row-right';
       const loadBtn = document.createElement('button');
@@ -674,12 +667,10 @@ el('phone-app-map').onclick = () => {
   engine.setMode('map');
   engine.renderMinimap(fullmap, false);
 };
-el('phone-app-travel').onclick = () => {
-  engine.travelFreeAtGate = false;
-  engine.setMode('travel');
+el('phone-app-metro').onclick = () => {
+  engine.setMode('metro');
 };
-el('btn-travel-close').onclick = () => {
-  engine.travelFreeAtGate = false;
+el('btn-metro-close').onclick = () => {
   engine.resumeGame();
 };
 el('phone-app-bank').onclick = () => showPhoneView('bank');
@@ -773,7 +764,7 @@ el('btn-hack-cancel').onclick = () => {
   engine.completeMinigame(false);
 };
 
-// Interactive 224x168 GPS Map click-to-pin waypoint
+// Interactive 320x220 GPS Map click-to-pin waypoint
 fullmap.onclick = (e) => {
   const rect = fullmap.getBoundingClientRect();
   const tx = Math.floor(((e.clientX - rect.left) / rect.width) * WORLD_W);

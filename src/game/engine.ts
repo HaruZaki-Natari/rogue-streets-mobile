@@ -23,12 +23,15 @@ import {
   drawAnimal,
   drawBuildingExteriorAndRoof,
   drawCorpse,
+  drawMeleeChargePreview,
   drawPickup,
   drawProp,
   drawTileGroundDynamic,
   drawTileGroundStatic,
   drawVehicle,
   getGlowSprite,
+  getPropSortY,
+  WallNeighborMask,
 } from './sprites';
 import {
   Actor,
@@ -1059,7 +1062,17 @@ export class GameEngine {
     const insideId = this.player.vehicleId === null ? pt?.buildingId ?? -1 : -1;
     let bName: string | null = null;
     for (const b of this.buildings) {
-      const target = b.id === insideId ? 0 : 1;
+      const roofLift = b.th >= 10 ? 54 : b.th >= 8 ? 48 : b.tw >= 7 ? 42 : 34;
+      const px = b.tx * TILE_SIZE;
+      const py = b.ty * TILE_SIZE;
+      const pw = b.tw * TILE_SIZE;
+      const behindOverhang =
+        this.player.vehicleId === null &&
+        this.player.x >= px - 10 &&
+        this.player.x <= px + pw + 10 &&
+        this.player.y >= py - roofLift - 12 &&
+        this.player.y <= py + 6;
+      const target = b.id === insideId ? 0 : behindOverhang ? 0.28 : 1;
       b.roofAlpha += (target - b.roofAlpha) * Math.min(1, dt * 8.5);
       if (Math.abs(target - b.roofAlpha) < 0.02) b.roofAlpha = target;
       if (b.id === insideId) bName = b.name;
@@ -1152,12 +1165,22 @@ export class GameEngine {
       p.walkPhase += dt * (p.dashTimer > 0 ? 22 : 12);
     }
 
+    // Active melee charge aim tracking (keep facing target while charging or aiming)
+    const wDef = WEAPONS[this.activeWeapon];
+    const isMeleeWeapon = wDef.speed === 0;
+    const meleeId: WeaponId =
+      this.activeWeapon === 'katana' || this.activeWeapon === 'bat' || this.activeWeapon === 'pipe'
+        ? this.activeWeapon
+        : 'fists';
+    const holdingPrimaryMelee = isMeleeWeapon && Boolean(inp.mouseDownHeld || inp.aimStickHeld);
+    const holdingMelee = Boolean(inp.chargeHeld || holdingPrimaryMelee);
+
     // Aiming angle with combat aim-lock so walking never hijacks shot/melee direction
     this.aimLockTimer = Math.max(0, this.aimLockTimer - dt);
     if (inp.aimActive || inp.releaseFirePressed) {
       p.angle = Math.atan2(inp.aimY, inp.aimX);
       this.aimLockTimer = 0.36;
-    } else if (inp.fireHeld && inp.mouseActive) {
+    } else if ((inp.fireHeld || holdingPrimaryMelee) && inp.mouseActive) {
       p.angle = Math.atan2(inp.mouseWorldY - p.y, inp.mouseWorldX - p.x);
       this.aimLockTimer = 0.36;
     } else if (inp.mouseActive && this.aimLockTimer <= 0) {
@@ -1173,30 +1196,77 @@ export class GameEngine {
       audio.door();
     }
 
-    // Firing: Rapid alternating combo tap OR hold >= 0.35s for Streets of Rogue 2 Power Smash
-    const wDef = WEAPONS[this.activeWeapon];
-    const meleeId: WeaponId =
-      this.activeWeapon === 'katana' || this.activeWeapon === 'bat' || this.activeWeapon === 'pipe'
-        ? this.activeWeapon
-        : 'fists';
-    const chargeNow = Boolean(inp.chargeHeld);
-    if (inp.meleePressed) {
-      this.aimLockTimer = 0.30;
-      this.performMelee(p, meleeId, 0);
-    }
-    if (chargeNow) {
-      this.meleeCharge = Math.min(1, this.meleeCharge + dt * 1.55);
-    } else if (this.wasChargeHeld) {
-      if (this.meleeCharge >= 0.35) {
-        this.aimLockTimer = 0.34;
-        this.performMelee(p, meleeId, this.meleeCharge);
+    // Physics Dash-Lunge movement + mid-lunge impact sweep (Streets of Rogue 2 style!)
+    if (p.lungeTimer && p.lungeTimer > 0) {
+      p.lungeTimer = Math.max(0, p.lungeTimer - dt);
+      const lvx = p.lungeVx ?? 0;
+      const lvy = p.lungeVy ?? 0;
+      const lx = p.x + lvx * dt;
+      const ly = p.y + lvy * dt;
+      const hitT = this.tileAtWorld(lx, ly);
+      if (hitT && hitT.solid) {
+        const htx = Math.floor(lx / TILE_SIZE);
+        const hty = Math.floor(ly / TILE_SIZE);
+        if (p.lungeWallBreak) {
+          this.damageTile(htx, hty, (p.lungeDmg ?? 50) * 1.9, true);
+          this.shake = Math.min(14, this.shake + 4);
+        }
+        if (!hitT.solid) {
+          p.x = lx;
+          p.y = ly;
+        } else {
+          p.lungeTimer = 0;
+        }
+      } else {
+        p.x = Math.max(24, Math.min(WORLD_W * TILE_SIZE - 24, lx));
+        p.y = Math.max(24, Math.min(WORLD_H * TILE_SIZE - 24, ly));
       }
+      const hitR = (p.lungeReach ?? 38) * 0.65;
+      const dmg = p.lungeDmg ?? 45;
+      const hitSet = (p.lungeHitSet ??= new Set<number>());
+      for (const target of this.actors) {
+        if (target.id === p.id || target.dead || target.vehicleId !== null || hitSet.has(target.id)) continue;
+        if (Math.hypot(target.x - p.x, target.y - p.y) <= hitR + target.radius) {
+          hitSet.add(target.id);
+          this.damageActor(target, dmg, p);
+          const kbAng = Math.atan2(target.y - p.y, target.x - p.x);
+          const kbPower = 410 + (p.chargeRatio ?? 0.5) * 220;
+          target.knockVx = Math.cos(kbAng) * kbPower;
+          target.knockVy = Math.sin(kbAng) * kbPower;
+          target.knockTimer = 0.42;
+          target.knockWallBreak = true;
+          this.trainStat('str', 0.2);
+          if (target.faction === 'citizen' || target.faction === 'cop') {
+            this.reportCrime(target.x, target.y, target.faction === 'cop' ? 2 : 1);
+          }
+        }
+      }
+      for (const an of this.animals) {
+        if (an.dead) continue;
+        if (Math.hypot(an.x - p.x, an.y - p.y) <= hitR + 12) {
+          this.damageAnimal(an, dmg, p);
+        }
+      }
+    }
+
+    // Streets of Rogue 1 & 2 Authentic Melee Hold -> Drag Aim -> Release Strike!
+    if (holdingMelee) {
+      this.aimLockTimer = 0.28;
+      this.meleeCharge = Math.min(1, this.meleeCharge + dt * 1.45);
+    } else if (this.wasChargeHeld) {
+      this.aimLockTimer = 0.36;
+      const releaseCharge = this.meleeCharge >= 0.22 ? this.meleeCharge : 0;
+      this.performMelee(p, meleeId, releaseCharge);
       this.meleeCharge = 0;
     } else {
-      this.meleeCharge = Math.max(0, this.meleeCharge - dt * 3);
+      if (inp.meleePressed) {
+        this.aimLockTimer = 0.3;
+        this.performMelee(p, meleeId, 0);
+      }
+      this.meleeCharge = Math.max(0, this.meleeCharge - dt * 4);
     }
     p.chargeRatio = this.meleeCharge;
-    this.wasChargeHeld = chargeNow;
+    this.wasChargeHeld = holdingMelee;
 
     if (inp.bombPressed && this.grenades > 0) {
       this.grenades--;
@@ -1205,22 +1275,18 @@ export class GameEngine {
       audio.dash();
     }
     const wantsFire = inp.fireHeld || inp.releaseFirePressed;
-    if (wantsFire && p.fireCooldown <= 0) {
+    if (!isMeleeWeapon && wantsFire && p.fireCooldown <= 0) {
       this.aimLockTimer = 0.36;
-      if (wDef.speed === 0) {
-        this.performMelee(p, this.activeWeapon, 0);
-      } else {
-        this.fireWeapon(p, this.activeWeapon);
-      }
+      this.fireWeapon(p, this.activeWeapon);
     }
   }
 
   private performMelee(a: Actor, weaponId: WeaponId, charge = 0) {
-    if (a.meleeCooldown > 0 && charge < 0.35) return;
+    if (a.meleeCooldown > 0 && charge < 0.22) return;
     const w = WEAPONS[weaponId];
-    const isPowerSmash = charge >= 0.35;
-    a.meleeCooldown = isPowerSmash ? 0.34 : 1 / w.fireRate;
-    a.swingTimer = isPowerSmash ? 0.24 : 0.14;
+    const isPowerSmash = charge >= 0.22;
+    a.meleeCooldown = isPowerSmash ? 0.3 : 1 / w.fireRate;
+    a.swingTimer = isPowerSmash ? 0.25 : 0.14;
     if (weaponId === 'fists') {
       if (a.isPlayer) {
         a.punchHand = this.punchHand;
@@ -1228,25 +1294,34 @@ export class GameEngine {
       } else {
         a.punchHand = a.punchHand === 0 ? 1 : 0;
       }
-      a.punchTimer = isPowerSmash ? 0.22 : 0.14;
+      a.punchTimer = isPowerSmash ? 0.24 : 0.14;
     }
     audio.melee();
 
     const strMult = a.isPlayer ? 1 + (this.stats.str - 5) * 0.06 : 1;
     const lvMult = a.isPlayer ? 1 + (this.weaponLevel - 1) * 0.16 : 1;
-    const chargeMult = isPowerSmash ? 1.55 + charge * 1.15 : 1;
+    const chargeMult = isPowerSmash ? 1.35 + charge * 1.4 : 1;
     const dmg = w.damage * strMult * lvMult * chargeMult;
     const reach = w.range + (isPowerSmash ? 24 : 0);
     const hx = a.x + Math.cos(a.angle) * (reach * 0.65);
     const hy = a.y + Math.sin(a.angle) * (reach * 0.65);
 
     if (isPowerSmash && a.isPlayer) {
-      this.shake = Math.min(14, this.shake + 7.5);
-      this.spawnParticles(hx, hy, '#facc15', 12, 165);
-      this.floatText(hx, hy - 18, charge >= 0.85 ? 'MAX SMASH!' : 'POWER SMASH!', '#facc15');
+      // Forward physics dash-lunge along aimed vector!
+      const lungeSpeed = 280 + charge * 320;
+      a.lungeVx = Math.cos(a.angle) * lungeSpeed;
+      a.lungeVy = Math.sin(a.angle) * lungeSpeed;
+      a.lungeTimer = 0.15;
+      a.lungeDmg = dmg;
+      a.lungeReach = reach;
+      a.lungeWallBreak = true;
+      a.lungeHitSet = new Set<number>();
+      this.shake = Math.min(14, this.shake + 6.5);
+      this.spawnParticles(a.x, a.y, '#facc15', 10, 150);
+      this.floatText(hx, hy - 18, charge >= 0.85 ? 'MAX LUNGE!' : 'POWER LUNGE!', '#facc15');
     }
 
-    // Hit props / walls / punching bags
+    // Hit props / walls / punching bags immediately at point blank
     const t = this.tileAtWorld(hx, hy);
     if (t && t.prop !== 'none') {
       if (t.prop === 'punching_bag' && a.isPlayer) {
@@ -1263,6 +1338,7 @@ export class GameEngine {
     for (const target of this.actors) {
       if (target.id === a.id || target.dead || target.vehicleId !== null) continue;
       if (Math.hypot(target.x - hx, target.y - hy) <= reach * 0.65 + target.radius) {
+        a.lungeHitSet?.add(target.id);
         this.damageActor(target, dmg, a);
         const kbAng = Math.atan2(target.y - a.y, target.x - a.x);
         const kbPower = isPowerSmash ? 340 + charge * 260 : 120;
@@ -3644,6 +3720,11 @@ export class GameEngine {
     const x1 = Math.min(WORLD_W - 1, x0 + CHUNK_TILES - 1);
     const y1 = Math.min(WORLD_H - 1, y0 + CHUNK_TILES - 1);
 
+    const isAsphalt = (g?: string) =>
+      g === 'road_h' || g === 'road_v' || g === 'road_x' || g === 'highway_h' || g === 'highway_v' || g === 'highway_x';
+    const isCurbedDeck = (g: string) =>
+      g === 'sidewalk' || g === 'cobble' || g === 'brick_plaza' || g === 'floor_concrete';
+
     cctx.save();
     cctx.translate(-x0 * TILE_SIZE, -y0 * TILE_SIZE);
     for (let ty = y0; ty <= y1; ty++) {
@@ -3651,19 +3732,37 @@ export class GameEngine {
         const t = this.tiles[ty][tx];
         drawTileGroundStatic(cctx, t, tx, ty);
 
-        if (t.ground === 'sidewalk' || t.ground === 'cobble' || t.ground === 'floor_concrete') {
-          const south = this.tiles[ty + 1]?.[tx];
-          if (south && (south.ground === 'road_h' || south.ground === 'road_v' || south.ground === 'road_x' || south.ground === 'highway_h' || south.ground === 'highway_v' || south.ground === 'highway_x')) {
-            const px = tx * TILE_SIZE;
-            const py = (ty + 1) * TILE_SIZE;
+        if (isCurbedDeck(t.ground)) {
+          const px = tx * TILE_SIZE;
+          const py = ty * TILE_SIZE;
+          // Raised 2.5D concrete sidewalk curbs on ALL 4 road-adjacent borders!
+          if (isAsphalt(this.tiles[ty + 1]?.[tx]?.ground)) {
             cctx.fillStyle = '#0f1419';
-            cctx.fillRect(px, py - 1, TILE_SIZE, 6);
+            cctx.fillRect(px, py + TILE_SIZE - 1, TILE_SIZE, 6);
             cctx.fillStyle = '#6b7280';
-            cctx.fillRect(px, py - 1, TILE_SIZE, 4);
+            cctx.fillRect(px, py + TILE_SIZE - 1, TILE_SIZE, 4);
             cctx.fillStyle = '#cbd5e1';
-            cctx.fillRect(px, py - 2, TILE_SIZE, 1.5);
+            cctx.fillRect(px, py + TILE_SIZE - 2, TILE_SIZE, 1.5);
             cctx.fillStyle = 'rgba(0,0,0,0.34)';
-            cctx.fillRect(px, py + 5, TILE_SIZE, 4);
+            cctx.fillRect(px, py + TILE_SIZE + 5, TILE_SIZE, 4);
+          }
+          if (isAsphalt(this.tiles[ty - 1]?.[tx]?.ground)) {
+            cctx.fillStyle = '#cbd5e1';
+            cctx.fillRect(px, py, TILE_SIZE, 2.5);
+            cctx.fillStyle = '#4b5563';
+            cctx.fillRect(px, py + 2.5, TILE_SIZE, 1);
+          }
+          if (isAsphalt(this.tiles[ty]?.[tx - 1]?.ground)) {
+            cctx.fillStyle = '#cbd5e1';
+            cctx.fillRect(px, py, 2.5, TILE_SIZE);
+            cctx.fillStyle = '#4b5563';
+            cctx.fillRect(px + 2.5, py, 1, TILE_SIZE);
+          }
+          if (isAsphalt(this.tiles[ty]?.[tx + 1]?.ground)) {
+            cctx.fillStyle = '#64748b';
+            cctx.fillRect(px + TILE_SIZE - 3, py, 3, TILE_SIZE);
+            cctx.fillStyle = 'rgba(0,0,0,0.24)';
+            cctx.fillRect(px + TILE_SIZE, py, 3, TILE_SIZE);
           }
         }
       }
@@ -3736,57 +3835,97 @@ export class GameEngine {
       drawCorpse(ctx, c);
     }
 
-    // 4. Props (furniture, walls, trees, dumpsters, etc.)
+    // 3. Flat interior floor rugs before unified Y-sort pass
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const t = this.tiles[ty][tx];
-        if (t.prop !== 'none') {
-          drawProp(ctx, t.prop, tx, ty, t.maxHp > 0 ? t.hp / t.maxHp : 1, this.time, t.isDoorOpen, t.lootCooldown);
+        if (t.prop === 'rug') {
+          drawProp(ctx, t.prop, tx, ty, 1, this.time);
         }
       }
     }
 
-    // 5. Pickups
+    // 4. Unified Y-Sorted 2.5D Painter's Queue (walls, furniture, trees, pickups, vehicles, animals, actors!)
+    const isWallLike = (p?: string) =>
+      p === 'brick_wall' ||
+      p === 'wood_wall' ||
+      p === 'interior_wall' ||
+      p === 'steel_wall' ||
+      p === 'glass_window' ||
+      p === 'door';
+
+    const drawQueue: { sortY: number; draw: () => void }[] = [];
+
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const t = this.tiles[ty][tx];
+        if (t.prop === 'none' || t.prop === 'rug') continue;
+        let mask: WallNeighborMask | undefined;
+        if (isWallLike(t.prop)) {
+          const nTile = this.tiles[ty - 1]?.[tx];
+          const sTile = this.tiles[ty + 1]?.[tx];
+          const eTile = this.tiles[ty]?.[tx + 1];
+          const wTile = this.tiles[ty]?.[tx - 1];
+          mask = {
+            n: isWallLike(nTile?.prop),
+            s: isWallLike(sTile?.prop),
+            e: isWallLike(eTile?.prop),
+            w: isWallLike(wTile?.prop),
+            isBath:
+              t.prop === 'interior_wall' &&
+              (nTile?.ground === 'floor_bath' ||
+                sTile?.ground === 'floor_bath' ||
+                eTile?.ground === 'floor_bath' ||
+                wTile?.ground === 'floor_bath'),
+          };
+        }
+        const hpRatio = t.maxHp > 0 ? t.hp / t.maxHp : 1;
+        drawQueue.push({
+          sortY: getPropSortY(t.prop, ty, t.isDoorOpen),
+          draw: () => drawProp(ctx, t.prop, tx, ty, hpRatio, this.time, t.isDoorOpen, t.lootCooldown, mask),
+        });
+      }
+    }
+
     for (const pk of this.pickups) {
       if (pk.x < camX - 30 || pk.x > camX + this.vw + 30 || pk.y < camY - 30 || pk.y > camY + this.vh + 30) continue;
-      drawPickup(ctx, pk, this.time);
+      drawQueue.push({ sortY: pk.y + 6, draw: () => drawPickup(ctx, pk, this.time) });
     }
 
-    // 6. Vehicles
     for (const v of this.vehicles) {
       if (v.x < camX - 90 || v.x > camX + this.vw + 90 || v.y < camY - 90 || v.y > camY + this.vh + 90) continue;
-      drawVehicle(ctx, v, this.time, nightAlpha);
+      drawQueue.push({ sortY: v.y + Math.max(8, v.width * 0.28), draw: () => drawVehicle(ctx, v, this.time, nightAlpha) });
     }
 
-    // 7. Living Wildlife & Actors sorted by Y for crisp 2.5D overlap
     for (const an of this.animals) {
       if (an.dead || an.x < camX - 40 || an.x > camX + this.vw + 40 || an.y < camY - 40 || an.y > camY + this.vh + 40) continue;
-      drawAnimal(ctx, an, this.time);
-    }
-    const visActors = this.actors
-      .filter((a) => !a.dead && a.x >= camX - 60 && a.x <= camX + this.vw + 60 && a.y >= camY - 60 && a.y <= camY + this.vh + 60)
-      .sort((a, b) => a.y - b.y);
-    for (const a of visActors) {
-      drawActor(ctx, a, this.time);
+      drawQueue.push({ sortY: an.y + 6, draw: () => drawAnimal(ctx, an, this.time) });
     }
 
-    // Glowing amber charge melee arc around player!
-    if (this.mode === 'playing' && this.player.vehicleId === null && this.meleeCharge > 0.08) {
-      ctx.save();
-      ctx.strokeStyle = this.meleeCharge >= 0.85 ? '#ef4444' : '#facc15';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(this.player.x, this.player.y, 20 + this.meleeCharge * 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * this.meleeCharge);
-      ctx.stroke();
-      ctx.restore();
+    for (const a of this.actors) {
+      if (a.dead || a.vehicleId !== null) continue;
+      if (a.x < camX - 60 || a.x > camX + this.vw + 60 || a.y < camY - 60 || a.y > camY + this.vh + 60) continue;
+      drawQueue.push({ sortY: a.y + 10, draw: () => drawActor(ctx, a, this.time) });
     }
 
-    // 8. Aim preview sightline while dragging right stick
+    drawQueue.sort((a, b) => a.sortY - b.sortY);
+    for (let i = 0; i < drawQueue.length; i++) {
+      drawQueue[i].draw();
+    }
+
+    // 5. Melee charge lunge preview & gun aim preview sightline
+    if (this.mode === 'playing' && this.player.vehicleId === null && this.meleeCharge > 0.05) {
+      const w = WEAPONS[this.activeWeapon];
+      drawMeleeChargePreview(ctx, this.player.x, this.player.y, this.player.angle, this.meleeCharge, w.range);
+    }
+
     const inp = this.input as unknown as { rightStick?: { id: number | null; dx: number; dy: number; mag: number } };
     if (this.mode === 'playing' && this.player.vehicleId === null && inp.rightStick && inp.rightStick.id !== null && inp.rightStick.mag > 0.22) {
       const w = WEAPONS[this.activeWeapon];
-      const ang = Math.atan2(inp.rightStick.dy, inp.rightStick.dx);
-      drawAimPreview(ctx, this.player.x, this.player.y, ang, Math.min(260, w.range), w.spread);
+      if (w.speed > 0 && this.meleeCharge <= 0.05) {
+        const ang = Math.atan2(inp.rightStick.dy, inp.rightStick.dx);
+        drawAimPreview(ctx, this.player.x, this.player.y, ang, Math.min(260, w.range), w.spread);
+      }
     }
 
     // 9. Projectiles (with crisp tracer streaks) & Particles

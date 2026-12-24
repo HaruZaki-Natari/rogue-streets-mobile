@@ -342,6 +342,13 @@ export interface Actor {
   punchTimer?: number;
   punchHand?: 0 | 1;
   chargeRatio?: number;
+  lungeVx?: number;
+  lungeVy?: number;
+  lungeTimer?: number;
+  lungeDmg?: number;
+  lungeReach?: number;
+  lungeWallBreak?: boolean;
+  lungeHitSet?: Set<number>;
   encounterRole?: 'mugger' | 'victim' | 'carjacker' | 'stranded' | 'hiker';
   encounterRewarded?: boolean;
 }
@@ -629,6 +636,8 @@ export interface InputState {
   driveSteerRight?: boolean;
   driveHornPressed?: boolean;
   chargeHeld?: boolean;
+  aimStickHeld?: boolean;
+  mouseDownHeld?: boolean;
   weaponCycle: number;
   selectWeaponIdx: number;
 }

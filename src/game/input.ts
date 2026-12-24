@@ -68,7 +68,6 @@ export class InputManager {
         this.mouseScreenX = e.clientX;
         this.mouseScreenY = e.clientY;
       } else if (e.button === 2) {
-        this.meleeQueued = true;
         this.meleeChargeHeld = true;
       }
     });
@@ -177,7 +176,6 @@ export class InputManager {
 
     bindHold('tbtn-melee', (h) => {
       this.meleeChargeHeld = h;
-      if (h) this.meleeQueued = true;
     });
     bindTap('tbtn-dash', () => (this.dashQueued = true));
     bindTap('tbtn-bomb', () => (this.bombQueued = true));
@@ -306,7 +304,6 @@ export class InputManager {
     } else if (k === 'g') {
       this.bombQueued = true;
     } else if (k === 'f' || k === 'q') {
-      if (!e.repeat) this.meleeQueued = true;
       this.meleeChargeHeld = true;
     } else if (k === 'tab') {
       e.preventDefault();
@@ -397,6 +394,8 @@ export class InputManager {
       driveSteerRight: this.driveSteerRight,
       driveHornPressed: this.driveHornQueued,
       chargeHeld: this.meleeChargeHeld || this.keys.has('f') || this.keys.has('q'),
+      aimStickHeld: rActive && aimMag > 0.2,
+      mouseDownHeld: this.mouseDown,
       weaponCycle: this.cycleQueued,
       selectWeaponIdx: this.selectWeaponIdx,
     };

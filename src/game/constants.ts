@@ -21,7 +21,7 @@ export const WORLD_W = 320;
 export const WORLD_H = 220;
 export const MAX_ACTIVE_NPCS = 128;
 export const MAX_PARTICLES = 180;
-export const GAME_VERSION = 'v8.0';
+export const GAME_VERSION = 'v7.2';
 
 export const PROP_META: Record<
   PropType,

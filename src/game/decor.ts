@@ -1,6 +1,6 @@
 /** ชั้นตกแต่งโลก: ใช้ hash ของตำแหน่ง จึงไม่กระทบลำดับสุ่มเดิมและเซฟเดิมยังใช้ได้ */
 import { PROP_META, TILE_SIZE } from './constants';
-import { DISTRICT_DECOR, GROUND_PATCH_SIZE, INTERIOR_FILL, WALL_ART_EVERY, WIRE_MAX_SPAN, PLAZA_CELL, RUG_HALF, SIDE_AC_RATE, GroundDecal } from './decorConfig';
+import { DISTRICT_DECOR, GROUND_PATCH_SIZE, INTERIOR_FILL, WALL_ART_EVERY, WIRE_MAX_SPAN, PLAZA_BEDS, RUG_HALF, GroundDecal } from './decorConfig';
 import { BuildingDef, GroundType, PropType, Tile } from './types';
 
 export function hash(x: number, y: number, s = 0): number {
@@ -27,6 +27,10 @@ export function keepsPath(tiles: Tile[][], x: number, y: number): boolean {
   return groups <= 1;
 }
 
+const isSoil = (g: GroundType) => g === 'grass' || g === 'grass_flower' || g === 'dirt' || g === 'sand';
+const NEEDS_SOIL: PropType[] = ['tree', 'pine', 'palm', 'birch', 'autumn_tree', 'willow', 'dead_tree', 'bamboo', 'bush_flower', 'hedge', 'mushrooms', 'log'];
+const PLANT_DECALS: GroundDecal[] = ['tuft', 'flowers', 'shrub'];
+
 const isRoad = (g?: GroundType) => !!g && (g.startsWith('road') || g.startsWith('highway') || g.startsWith('runway') || g.startsWith('rail') || g === 'bridge');
 
 function place(t: Tile, prop: PropType, r: number) {
@@ -52,6 +56,7 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
   };
   const tryPlace = (x: number, y: number, prop: PropType) => {
     if (!free(x, y)) return;
+    if (NEEDS_SOIL.includes(prop) && !isSoil(tiles[y][x].ground)) return;
     if (PROP_META[prop].solid && !keepsPath(tiles, x, y)) return;
     place(tiles[y][x], prop, hash(x, y, seed + 9));
   };
@@ -78,7 +83,8 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
     for (let x = 3; x < W - 3; x++) {
       const t = tiles[y][x];
       const cfg = DISTRICT_DECOR[t.district];
-      if (t.buildingId || t.ground === 'water' || t.ground === 'pool_water' || isRoad(t.ground)) continue;
+      // ลานอิฐจัดวางแยกด้านล่าง ไม่สุ่มของลง
+      if (t.buildingId || t.ground === 'water' || t.ground === 'pool_water' || t.ground === 'brick_plaza' || isRoad(t.ground)) continue;
 
       const alongH = isRoad(tiles[y - 1][x].ground) || isRoad(tiles[y + 1][x].ground);
       const alongV = isRoad(tiles[y][x - 1].ground) || isRoad(tiles[y][x + 1].ground);
@@ -87,7 +93,10 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
         tryPlace(x, y, pick(cfg.street, hash(Math.floor(step / cfg.streetSpacing), alongH ? y : x, seed + 1)));
       }
 
-      if (hash(x, y, seed + 2) < cfg.decalRate) t.decal = pick(cfg.decals, hash(x, y, seed + 3));
+      if (hash(x, y, seed + 2) < cfg.decalRate) {
+        const d = pick(cfg.decals, hash(x, y, seed + 3));
+        if (isSoil(t.ground) || !PLANT_DECALS.includes(d)) t.decal = d;
+      }
       else if (alongH || alongV) {
         const r = hash(x, y, seed + 4);
         if (r < 0.05) t.decal = 'drain';
@@ -102,24 +111,21 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
           const cx = x + Math.round((hash(x, i, seed + 8) - 0.5) * 5);
           const cy = y + Math.round((hash(y, i, seed + 10) - 0.5) * 4);
           const other = tiles[cy]?.[cx];
-          if (other && other.district === t.district) tryPlace(cx, cy, i % 3 === 2 ? pick(cfg.plants, hash(cx, cy, seed)) : kind);
+          if (other && other.district === t.district && other.ground !== 'brick_plaza') tryPlace(cx, cy, i % 3 === 2 ? pick(cfg.plants, hash(cx, cy, seed)) : kind);
         }
       }
     }
   }
 
-  // ลานอิฐ: แปลงดอกไม้ 4 มุม ม้านั่ง เสาไฟ ต้นไม้ จัดเป็นจังหวะ
-  for (let y = 3; y < H - 3; y++) {
-    for (let x = 3; x < W - 3; x++) {
-      const t = tiles[y][x];
-      if (t.ground !== 'brick_plaza' || t.buildingId) continue;
-      const mx = x % PLAZA_CELL, my = y % PLAZA_CELL;
-      const corner = (mx === 1 || mx === 5) && (my === 1 || my === 5);
-      if (corner) tryPlace(x, y, (Math.floor(x / PLAZA_CELL) + Math.floor(y / PLAZA_CELL)) % 2 ? 'planter_box' : 'tree');
-      else if (mx === 3 && my === 1) tryPlace(x, y, 'bench');
-      else if (mx === 0 && my === 0) tryPlace(x, y, 'street_lamp');
-      if (t.prop === 'none' && mx >= 2 && mx <= 4 && my >= 2 && my <= 4) t.decal = mx === 3 && my === 3 ? 'manhole' : 'flowers';
-    }
+  // ลานอิฐกลางเมือง: แปลงปลูกขอบหินจัดสมมาตร ต้นไม้อยู่ในแปลงดินเท่านั้น
+  for (const [bx, by] of PLAZA_BEDS) {
+    const cells = [0, 1, 2].flatMap((dy) => [0, 1, 2].map((dx) => [bx + dx, by + dy]));
+    if (!cells.every(([x, y]) => tiles[y]?.[x]?.ground === 'brick_plaza' && free(x, y))) continue;
+    for (const [x, y] of cells) { tiles[y][x].ground = 'grass'; tiles[y][x].decal = 'flowers'; }
+    tryPlace(bx + 1, by + 1, 'tree');
+    for (const x of [bx, bx + 2]) tryPlace(x, by + 4, 'bench');
+    tryPlace(bx - 2, by + 1, 'street_lamp');
+    tryPlace(bx + 4, by + 1, 'street_lamp');
   }
 
   // 3) รอบบ้าน/ร้านทุกหลัง: แนวกระถาง พุ่มไม้ ของใช้
@@ -131,11 +137,6 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
     for (let x = b.tx - 1; x <= b.tx + b.tw; x++) {
       for (const y of [b.ty + b.th, b.ty - 1]) {
         if (hash(x, y, seed + 11) < 0.45 && Math.abs(x - b.doorTx) > 1) tryPlace(x, y, pick(yard, hash(x, y, seed + 12)));
-      }
-    }
-    for (let y = b.ty + 1; y < b.ty + b.th; y++) {
-      for (const x of [b.tx - 1, b.tx + b.tw]) {
-        if (hash(x, y, seed + 13) < SIDE_AC_RATE) tryPlace(x, y, b.kind === 'warehouse' ? 'crate' : 'ac_unit');
       }
     }
     decorateInterior(tiles, b, reserved, seed);
@@ -205,6 +206,14 @@ export function drawGroundDecal(ctx: CanvasRenderingContext2D, tiles: Tile[][], 
   const r = (n: number) => hash(tx, ty, 100 + n);
   const box = (c: string, x: number, y: number, w: number, h: number) => { ctx.fillStyle = c; ctx.fillRect(Math.round(px + x), Math.round(py + y), w, h); };
   const oval = (c: string, x: number, y: number, rx: number, ry: number) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(px + x, py + y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); };
+  // ขอบหินรอบแปลงปลูกในลานอิฐ
+  const paved = (x: number, y: number) => tiles[y]?.[x]?.ground === 'brick_plaza';
+  if (t.ground === 'grass') {
+    if (paved(tx, ty - 1)) box('#cbd5e1', 0, 0, 32, 4);
+    if (paved(tx, ty + 1)) { box('#cbd5e1', 0, 26, 32, 3); box('#64748b', 0, 29, 32, 3); }
+    if (paved(tx - 1, ty)) box('#cbd5e1', 0, 0, 4, 32);
+    if (paved(tx + 1, ty)) box('#94a3b8', 28, 0, 4, 32);
+  }
   const ox = 4 + r(1) * 18;
   const oy = 4 + r(2) * 18;
 

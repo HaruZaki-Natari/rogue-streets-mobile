@@ -38,13 +38,10 @@ export const DISTRICT_DECOR: Record<DistrictType, DistrictDecor> = {
 
 /** ขนาดหย่อมพื้น (tile) — ใช้แทนลายหมากรุกแบบเดิม */
 export const GROUND_PATCH_SIZE = 7;
-/** ลานกลางเมือง: ลายจัดวางซ้ำทุก PLAZA_CELL tile */
-export const PLAZA_CELL = 7;
+/** มุมซ้ายบนของแปลงปลูก 3x3 บนลานกลางเมือง (สมมาตรรอบจุดกลาง 235,149) */
+export const PLAZA_BEDS: [number, number][] = [[221, 140], [229, 140], [239, 140], [247, 140], [221, 154], [229, 154], [239, 154], [247, 154]];
 /** ครึ่งความกว้าง/สูงสูงสุดของพรมกลางห้อง (tile) */
 export const RUG_HALF: [number, number] = [2, 1];
-/** โอกาสมีแอร์ข้างตึกต่อช่อง */
-export const SIDE_AC_RATE = 0.1;
-
 /** สายไฟระหว่างเสา: ระยะสูงสุดที่จะต่อถึงกัน (tile) */
 export const WIRE_MAX_SPAN = 9;
 /** ของแต่งในอาคาร: สัดส่วนช่องติดผนังที่จะมีของ (0..1) */

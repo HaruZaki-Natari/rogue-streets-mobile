@@ -6,220 +6,235 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#11151d" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta
-      name="description"
-      content="Rogue Streets — Open-world destructible pixel-art sandbox RPG inspired by Streets of Rogue 2."
-    />
-    <title>Rogue Streets — Open-World Sandbox</title>
-    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="description" content="Rogue Streets v4.0 - Open-world 2.5D pixel-art destructible city sandbox." />
+    <meta property="og:title" content="Rogue Streets v4.0" />
+    <meta property="og:description" content="Open-world 2.5D pixel-art destructible city sandbox with cutaway buildings, living NPCs, smart traffic, and modular character customization." />
+    <title>Rogue Streets v4.0</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="app">
-      <canvas id="game-canvas"></canvas>
+    <canvas id="game"></canvas>
 
-      <!-- Active Gameplay HUD -->
-      <div id="hud" class="hud hidden">
-        <!-- Top Left: Player Stats & Active Quests -->
-        <div class="hud-top-left">
-          <div class="stat-panel">
-            <div class="hp-row">
-              <span class="badge-label">HP</span>
-              <div class="hp-bar">
-                <div id="hp-fill" class="hp-fill"></div>
-                <span id="hp-text" class="hp-text">110/110</span>
-              </div>
-            </div>
-            <div id="armor-row" class="hp-row hidden">
-              <span class="badge-label badge-armor">AR</span>
-              <div class="hp-bar hp-bar-sm">
-                <div id="armor-fill" class="armor-fill"></div>
-              </div>
-            </div>
-            <div class="meta-row">
-              <span id="cash-text" class="chip chip-cash">$25</span>
-              <span id="scrap-text" class="chip chip-scrap">SCRAP 0</span>
-              <span id="ally-text" class="chip chip-ally hidden">ALLY 0</span>
-              <span id="wanted-text" class="chip chip-wanted hidden"></span>
-              <span id="fps-text" class="chip hidden">60 FPS</span>
-            </div>
-            <div id="quest-box" class="quest-box">
-              <div id="main-quest-line" class="quest-line quest-main">MAIN: Street Hustle (0/100)</div>
-              <div id="side-quest-line" class="quest-line quest-side hidden"></div>
-            </div>
-          </div>
-          <div id="vehicle-hud" class="vehicle-pill hidden">
-            <span id="veh-name">SEDAN</span>
-            <div class="veh-hp-bar"><div id="veh-hp-fill"></div></div>
-          </div>
+    <!-- HUD (shown during active play) -->
+    <div id="hud" class="hidden">
+      <div class="hud-tl">
+        <div class="bar-row"><span class="lbl hp">HP</span><div class="bar"><div id="hp-fill" class="fill hp"></div></div><span id="hp-txt" class="val">120</span></div>
+        <div class="bar-row"><span class="lbl ar">AR</span><div class="bar"><div id="ar-fill" class="fill ar"></div></div><span id="ar-txt" class="val">15</span></div>
+        <div class="bar-row"><span class="lbl en">EN</span><div class="bar"><div id="en-fill" class="fill en"></div></div><span id="en-txt" class="val">100</span></div>
+        <div class="stat-chips">
+          <span id="cash-txt" class="chip cash">$160</span>
+          <span id="scrap-txt" class="chip">SCRAP 14</span>
+          <span id="lv-txt" class="chip lv">LV 1</span>
         </div>
-
-        <!-- Top Center: Event Banner / Boss Bar -->
-        <div class="hud-top-center">
-          <div id="event-banner" class="event-banner hidden"></div>
-          <div id="boss-hud" class="boss-hud hidden">
-            <div class="boss-name">CORRUPT MAYOR</div>
-            <div class="boss-bar"><div id="boss-fill"></div></div>
-          </div>
+        <div id="wanted-box" class="wanted hidden">
+          <span id="wanted-stars"></span>
+          <span id="wanted-state"></span>
         </div>
+        <div id="building-badge" class="bldg-badge hidden"></div>
+      </div>
 
-        <!-- Top Right: Clickable Minimap + Quick Actions -->
-        <div class="hud-top-right">
-          <div id="minimap-wrap" class="minimap-wrap" role="button" aria-label="Open Full Map">
-            <canvas id="minimap-canvas" width="120" height="120"></canvas>
-            <div id="district-badge" class="district-badge">DOWNTOWN</div>
-            <div id="clock-text" class="clock-badge">DAY 1 • 08:00</div>
-          </div>
-          <div class="top-actions">
-            <button id="btn-quests" class="icon-btn" aria-label="Contracts" title="Contracts">📋</button>
-            <button id="btn-mute" class="icon-btn" aria-label="Toggle Sound" title="Sound">🔊</button>
-            <button id="btn-pause" class="icon-btn" aria-label="Menu" title="Menu">☰</button>
-          </div>
+      <div class="hud-tr">
+        <div class="top-meta">
+          <span id="district-txt">DOWNTOWN</span>
+          <span id="clock-txt">DAY 1 · 08:00</span>
+          <span id="fps-txt" class="hidden">60 FPS</span>
         </div>
-
-        <!-- Context Prompt & Toast -->
-        <div id="context-prompt" class="context-prompt hidden"></div>
-        <div id="toast" class="toast hidden"></div>
-
-        <!-- Bottom Center: Weapon Hotbar -->
-        <div id="weapon-bar" class="weapon-bar"></div>
-
-        <!-- Mobile Multi-Touch Controls (Thumb-Arc Ergonomics) -->
-        <div id="touch-controls" class="touch-controls">
-          <div id="joy-left" class="joystick-zone joystick-left">
-            <div class="joy-base">
-              <div id="joy-left-knob" class="joy-knob"></div>
-            </div>
-            <span class="joy-label">MOVE</span>
-          </div>
-
-          <div class="right-arc">
-            <button id="tbtn-use" class="tbtn tbtn-use arc-use" type="button">
-              <span>USE</span>
-              <small id="tbtn-use-sub">ACT</small>
-            </button>
-            <button id="tbtn-dash" class="tbtn tbtn-dash arc-dash" type="button">
-              <span>DASH</span>
-            </button>
-            <button id="tbtn-bomb" class="tbtn tbtn-bomb arc-bomb" type="button">
-              <span>💣</span>
-              <small id="tbtn-bomb-count">1</small>
-            </button>
-            <button id="tbtn-melee" class="tbtn tbtn-melee arc-melee" type="button">
-              <span>HIT</span>
-            </button>
-            <button id="tbtn-weapon" class="tbtn tbtn-weapon arc-weapon" type="button">
-              <span>⇄</span>
-              <small id="tbtn-weapon-name">FISTS</small>
-            </button>
-            <div id="joy-right" class="joystick-zone joystick-right">
-              <div class="joy-base joy-base-fire">
-                <div id="joy-right-knob" class="joy-knob joy-knob-fire"></div>
-              </div>
-              <span class="joy-label">AIM / FIRE</span>
-            </div>
-          </div>
+        <canvas id="minimap" width="128" height="128"></canvas>
+        <div class="mini-btns">
+          <button id="btn-stats" class="mini-btn" title="Stats">STATS</button>
+          <button id="btn-quests" class="mini-btn" title="Quests">JOBS</button>
+          <button id="btn-craft" class="mini-btn" title="Craft">CRFT</button>
+          <button id="btn-map" class="mini-btn" title="Map">MAP</button>
+          <button id="btn-pause" class="mini-btn" title="Pause">II</button>
         </div>
       </div>
 
-      <!-- Title Overlay (Live Animated City Behind) -->
-      <div id="title-screen" class="overlay">
-        <div class="title-card">
-          <div class="title-badge">OPEN-WORLD SANDBOX • v2.0</div>
-          <h1 class="game-title">ROGUE <span>STREETS</span></h1>
-          <p class="title-sub">Start bare-handed. Work, loot, hijack cars, smash walls &amp; topple the Mayor.</p>
+      <div id="event-banner" class="event-banner hidden"></div>
 
-          <div class="class-picker" id="class-picker"></div>
+      <!-- Hotbar -->
+      <div id="hotbar" class="hotbar"></div>
 
-          <div class="title-actions">
-            <button id="btn-play" class="primary-btn" type="button">▶ PLAY</button>
-            <button id="btn-new-seed" class="secondary-btn" type="button">🎲 NEW CITY</button>
-          </div>
-          <div class="controls-hint">
-            <span>Touch: Left stick move/drive • Right stick aim &amp; fire • Tap minimap for full map</span>
-            <span>PC: WASD move • Mouse fire • E interact • G bomb • Space dash • 1–6 weapons</span>
-          </div>
-        </div>
-      </div>
+      <!-- Touch Controls -->
+      <div class="touch-layer">
+        <div id="joy-left" class="joystick left"><div id="joy-left-knob" class="joy-knob"></div></div>
 
-      <!-- Shop / Work Board Modal -->
-      <div id="shop-overlay" class="overlay hidden">
-        <div class="title-card modal-card">
-          <div class="modal-header">
-            <h2 id="shop-title" class="menu-title">GUN SHOP</h2>
-            <span id="shop-cash" class="chip chip-cash">$0</span>
-          </div>
-          <div id="shop-list" class="shop-list"></div>
-          <div class="title-actions">
-            <button id="btn-shop-close" class="secondary-btn" type="button">CLOSE</button>
-          </div>
-        </div>
-      </div>
+        <div class="right-controls">
+          <!-- Context-sensitive single action button (hidden when nothing nearby) -->
+          <button id="tbtn-use" class="ctx-btn hidden">
+            <span id="tbtn-use-lbl">USE</span>
+            <small id="tbtn-use-sub"></small>
+          </button>
 
-      <!-- Quests / Contracts Modal -->
-      <div id="quest-overlay" class="overlay hidden">
-        <div class="title-card modal-card">
-          <div class="modal-header">
-            <h2 class="menu-title">CONTRACTS</h2>
+          <!-- Foot combat controls -->
+          <div id="foot-controls">
+            <button id="tbtn-heal" class="act-btn sm">MED</button>
+            <button id="tbtn-skill" class="act-btn sm">BOOST</button>
+            <button id="tbtn-bomb" class="act-btn sm">BOMB</button>
+            <button id="tbtn-swap" class="act-btn sm">SWAP</button>
+            <button id="tbtn-melee" class="act-btn">HIT</button>
+            <button id="tbtn-dash" class="act-btn">DASH</button>
+            <div id="joy-right" class="joystick right"><div id="joy-right-knob" class="joy-knob aim"></div></div>
           </div>
-          <div id="quest-modal-body" class="quest-modal-body"></div>
-          <div class="title-actions">
-            <button id="btn-new-contract" class="primary-btn" type="button">📋 RANDOM JOB</button>
-            <button id="btn-quest-close" class="secondary-btn" type="button">CLOSE</button>
-          </div>
-        </div>
-      </div>
 
-      <!-- Full Map Modal -->
-      <div id="map-overlay" class="overlay hidden">
-        <div class="title-card map-card">
-          <div class="modal-header">
-            <h2 class="menu-title">CITY MAP</h2>
-            <span id="map-seed-text" class="chip">#0</span>
-          </div>
-          <canvas id="fullmap-canvas" width="280" height="280"></canvas>
-          <div class="map-legend">
-            <span><i style="background:#f5a623"></i>Guns</span>
-            <span><i style="background:#3abff8"></i>Jobs</span>
-            <span><i style="background:#4ef29c"></i>Clinic</span>
-            <span><i style="background:#e6a82e"></i>Scrap</span>
-            <span><i style="background:#ff8a4c"></i>Chop Shop</span>
-            <span><i style="background:#e8483c"></i>Mayor / Black Mkt</span>
-          </div>
-          <div class="title-actions">
-            <button id="btn-map-close" class="secondary-btn" type="button">CLOSE</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Pause / Game Over / Victory Overlay -->
-      <div id="menu-overlay" class="overlay hidden">
-        <div class="title-card compact-card">
-          <h2 id="menu-title" class="menu-title">PAUSED</h2>
-          <p id="menu-stats" class="menu-stats"></p>
-          <div class="toggle-list">
-            <label class="toggle-row">
-              <span>Show Touch Controls</span>
-              <input id="opt-touch" type="checkbox" checked />
-            </label>
-            <label class="toggle-row">
-              <span>Mobile Auto-Aim Assist</span>
-              <input id="opt-autoaim" type="checkbox" checked />
-            </label>
-            <label class="toggle-row">
-              <span>Show FPS Counter</span>
-              <input id="opt-fps" type="checkbox" />
-            </label>
-          </div>
-          <div class="title-actions">
-            <button id="btn-resume" class="primary-btn" type="button">▶ RESUME</button>
-            <button id="btn-restart" class="secondary-btn" type="button">🔄 NEW CITY</button>
+          <!-- Vehicle controls (swapped in when driving) -->
+          <div id="vehicle-controls" class="hidden">
+            <div class="veh-speed" id="veh-speed-txt">0 MPH</div>
+            <div class="veh-btns">
+              <button id="tbtn-brake" class="act-btn veh">BRAKE</button>
+              <button id="tbtn-boost" class="act-btn veh boost">BOOST</button>
+              <button id="tbtn-exit" class="act-btn veh exit">EXIT</button>
+            </div>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- Title Screen -->
+    <div id="title-screen" class="overlay">
+      <div class="title-card">
+        <div class="ver-tag">v4.0 OPEN WORLD</div>
+        <h1 class="title">ROGUE STREETS</h1>
+        <p class="subtitle">2.5D Destructible City · Cutaway Buildings · Living NPCs · Smart Traffic</p>
+        <div class="title-actions">
+          <button id="btn-play" class="btn primary">PLAY</button>
+          <button id="btn-customizer" class="btn">CHARACTER</button>
+          <button id="btn-saves" class="btn">SAVES</button>
+          <button id="btn-new-city" class="btn ghost">NEW CITY</button>
+        </div>
+        <div class="title-opts">
+          <label><input type="checkbox" id="opt-fps" /> Show FPS</label>
+          <button id="btn-mute" class="btn sm ghost">AUDIO: ON</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Character Customizer Modal -->
+    <div id="customizer-modal" class="overlay hidden">
+      <div class="panel wide">
+        <div class="panel-head">
+          <h2>CHARACTER CUSTOMIZER</h2>
+          <button id="btn-rand-char" class="btn sm">RANDOM</button>
+        </div>
+        <div class="customizer-grid">
+          <div class="preview-col">
+            <canvas id="char-preview-canvas" width="180" height="200"></canvas>
+            <input id="char-name-input" type="text" maxlength="16" placeholder="NAME" />
+            <div id="char-vibe-txt" class="vibe-txt">Vibe: Streetwise</div>
+          </div>
+          <div id="customizer-controls" class="cust-controls"></div>
+        </div>
+        <div class="panel-foot">
+          <button id="btn-cust-done" class="btn primary">SAVE & DONE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3-Slot Save Manager Modal -->
+    <div id="saves-modal" class="overlay hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>SAVE SLOTS</h2>
+          <button id="btn-saves-close" class="btn sm ghost">CLOSE</button>
+        </div>
+        <div id="saves-list" class="saves-list"></div>
+      </div>
+    </div>
+
+    <!-- Stats Modal -->
+    <div id="stats-modal" class="overlay hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>CHARACTER STATS</h2>
+          <button id="btn-stats-close" class="btn sm ghost">CLOSE</button>
+        </div>
+        <div id="stats-body" class="stats-body"></div>
+      </div>
+    </div>
+
+    <!-- Shop / Station Modal -->
+    <div id="shop-modal" class="overlay hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="shop-title">SHOP</h2>
+            <p id="shop-sub" class="muted"></p>
+          </div>
+          <button id="btn-shop-close" class="btn sm ghost">CLOSE</button>
+        </div>
+        <div id="shop-items" class="item-list"></div>
+      </div>
+    </div>
+
+    <!-- Craft Modal -->
+    <div id="craft-modal" class="overlay hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>CRAFT & UPGRADE</h2>
+          <button id="btn-craft-close" class="btn sm ghost">CLOSE</button>
+        </div>
+        <div id="craft-items" class="item-list"></div>
+      </div>
+    </div>
+
+    <!-- Talk Modal -->
+    <div id="talk-modal" class="overlay hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 id="talk-name">CITIZEN</h2>
+          <button id="btn-talk-close" class="btn sm ghost">LEAVE</button>
+        </div>
+        <div id="talk-options" class="item-list"></div>
+      </div>
+    </div>
+
+    <!-- Quests Modal -->
+    <div id="quests-modal" class="overlay hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>JOBS & OBJECTIVES</h2>
+          <button id="btn-quests-close" class="btn sm ghost">CLOSE</button>
+        </div>
+        <div id="quests-list" class="item-list"></div>
+      </div>
+    </div>
+
+    <!-- Full Map Modal -->
+    <div id="map-modal" class="overlay hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>CITY MAP (128x128)</h2>
+          <button id="btn-map-close" class="btn sm ghost">CLOSE</button>
+        </div>
+        <canvas id="fullmap-canvas" width="320" height="320"></canvas>
+      </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div id="pause-modal" class="overlay hidden">
+      <div class="panel narrow">
+        <h2>PAUSED</h2>
+        <div class="stack-btns">
+          <button id="btn-resume" class="btn primary">RESUME</button>
+          <button id="btn-pause-save" class="btn">SAVE GAME</button>
+          <button id="btn-pause-char" class="btn">CHARACTER</button>
+          <button id="btn-pause-title" class="btn ghost">TITLE SCREEN</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameover-modal" class="overlay hidden">
+      <div class="panel narrow">
+        <h2 class="danger">WASTED</h2>
+        <p id="gameover-summary" class="muted"></p>
+        <div class="stack-btns">
+          <button id="btn-retry" class="btn primary">NEW RUN</button>
+          <button id="btn-go-saves" class="btn">LOAD SAVE</button>
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

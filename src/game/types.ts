@@ -11,6 +11,7 @@ export type GroundType =
   | 'floor_wood'
   | 'floor_tile'
   | 'floor_concrete'
+  | 'floor_carpet'
   | 'rubble';
 
 export type PropType =
@@ -20,6 +21,7 @@ export type PropType =
   | 'brick_wall'
   | 'steel_wall'
   | 'glass_window'
+  | 'door'
   | 'hedge'
   | 'tree'
   | 'pine'
@@ -30,14 +32,32 @@ export type PropType =
   | 'vending'
   | 'atm'
   | 'table'
+  | 'desk'
+  | 'bed'
+  | 'sofa'
+  | 'wardrobe'
+  | 'rug'
+  | 'shelf'
+  | 'safe'
+  | 'potted_plant'
+  | 'punching_bag'
+  | 'counter'
   | 'sandbag'
   | 'statue'
   | 'generator'
   | 'hydrant'
   | 'trashcan'
-  | 'bench';
+  | 'dumpster'
+  | 'bench'
+  | 'barricade'
+  | 'campfire'
+  | 'utility_pole'
+  | 'phone_booth'
+  | 'traffic_cone';
 
 export type MaterialType = 'flora' | 'wood' | 'glass' | 'brick' | 'steel' | 'explosive' | 'stone';
+export type WeatherType = 'clear' | 'rain' | 'storm' | 'fog';
+export type WeaponRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'junk';
 
 export interface Tile {
   ground: GroundType;
@@ -48,37 +68,121 @@ export interface Tile {
   scorch: number;
   solid: boolean;
   district: DistrictType;
+  buildingId?: number;
+  burning?: number;
+  lootCooldown?: number;
+  isDoorOpen?: boolean;
 }
 
-export type DistrictType = 'city_hall' | 'downtown' | 'slums' | 'forest' | 'beach';
+export type DistrictType =
+  | 'city_hall'
+  | 'downtown'
+  | 'slums'
+  | 'rich_hills'
+  | 'industrial'
+  | 'forest'
+  | 'beach';
 
-export type Faction = 'player' | 'citizen' | 'cop' | 'gang' | 'guard' | 'shopkeeper';
+export type RoofStyle = 'tin' | 'shingle' | 'concrete' | 'brick_flat' | 'skylight';
 
-export type ClassId = 'drifter' | 'brawler' | 'hustler' | 'tinker';
-
-export interface CharacterClassDef {
-  id: ClassId;
+export interface BuildingDef {
+  id: number;
   name: string;
-  icon: string;
-  perk: string;
-  hp: number;
-  armor: number;
-  speed: number;
-  meleeDmg: number;
-  bodyColor: string;
-  shirtColor: string;
-  hatColor: string;
-  hairColor: string;
-  startCash: number;
-  startGrenades: number;
+  kind: 'house' | 'shop' | 'bank' | 'diner' | 'slum_shack' | 'warehouse' | 'gym' | 'city_hall' | 'police' | 'clinic';
+  tx: number;
+  ty: number;
+  tw: number;
+  th: number;
+  roofStyle: RoofStyle;
+  roofColor: string;
+  awningColor?: string;
+  wallColor: string;
+  roofAlpha: number; // 1 = fully closed, 0 = cut away
+  hasClothesline?: boolean;
+  hasWaterTank?: boolean;
+  hasAcUnit?: boolean;
+  hasFireEscape?: boolean;
+  hasGraffiti?: boolean;
+  signText?: string;
+  doorTx: number;
+  doorTy: number;
 }
 
-export type WeaponId = 'fists' | 'bat' | 'pistol' | 'shotgun' | 'smg' | 'rocket';
+export type Faction = 'player' | 'citizen' | 'cop' | 'gang' | 'guard' | 'shopkeeper' | 'medic';
+
+export type NpcRole =
+  | 'citizen'
+  | 'worker'
+  | 'rich'
+  | 'cop'
+  | 'swat'
+  | 'gang'
+  | 'guard'
+  | 'medic'
+  | 'shopkeeper'
+  | 'quest_giver'
+  | 'mayor'
+  | 'maniac';
+
+export type EmotionIcon = '' | '!' | '?' | 'eye' | 'phone' | 'angry' | 'chat' | 'heart' | 'cash' | 'honk';
+
+export type HairStyle = 'bald' | 'short' | 'mullet' | 'wolf' | 'braids' | 'rock';
+export type HatStyle = 'none' | 'cap' | 'beanie' | 'helmet' | 'cop_hat' | 'crown';
+export type MaskStyle = 'none' | 'surgical' | 'bandana' | 'gas' | 'clown';
+export type GlassesStyle = 'none' | 'shades' | 'nerd' | 'visor';
+export type TopStyle = 'tee' | 'tank' | 'hoodie' | 'jacket' | 'shirt' | 'suit';
+export type ArmorStyle = 'none' | 'vest' | 'heavy';
+export type ExpressionStyle = 'calm' | 'angry' | 'smirk' | 'hurt';
+export type BeardStyle = 'none' | 'stubble' | 'beard';
+
+export interface CharacterAppearance {
+  name: string;
+  skinColor: string;
+  hairStyle: HairStyle;
+  hairColor: string;
+  beard: BeardStyle;
+  expression: ExpressionStyle;
+  hat: HatStyle;
+  hatColor: string;
+  mask: MaskStyle;
+  glasses: GlassesStyle;
+  top: TopStyle;
+  topColor: string;
+  armor: ArmorStyle;
+  pantsColor: string;
+  shoesColor: string;
+  hasBackpack: boolean;
+  scar: boolean;
+}
+
+export interface CharacterStats {
+  str: number;
+  agi: number;
+  end: number;
+  int: number;
+  cha: number;
+  lck: number;
+}
+
+export type WeaponId =
+  | 'fists'
+  | 'pipe'
+  | 'bat'
+  | 'katana'
+  | 'taser'
+  | 'pistol'
+  | 'shotgun'
+  | 'smg'
+  | 'rifle'
+  | 'flame'
+  | 'molotov'
+  | 'rocket';
 
 export interface WeaponDef {
   id: WeaponId;
   name: string;
   icon: string;
+  rarity: WeaponRarity;
   damage: number;
   wallMult: number;
   fireRate: number;
@@ -87,10 +191,14 @@ export interface WeaponDef {
   pellets: number;
   range: number;
   explosive?: number;
+  stun?: number;
+  burn?: boolean;
+  throwable?: boolean;
   ammoCost: number;
   color: string;
   recoil: number;
   price: number;
+  source: string;
 }
 
 export interface Actor {
@@ -106,6 +214,7 @@ export interface Actor {
   armor: number;
   speed: number;
   faction: Faction;
+  role: NpcRole;
   isPlayer: boolean;
   isBoss?: boolean;
   isRich?: boolean;
@@ -113,11 +222,13 @@ export interface Actor {
   isFollower?: boolean;
   hasQuest?: boolean;
   name?: string;
+  personality?: 'brave' | 'coward' | 'greedy' | 'friendly' | 'grumpy';
   bodyColor: string;
   shirtColor: string;
   hatColor: string;
   hairColor: string;
   sunglasses?: boolean;
+  appearance?: CharacterAppearance;
   walkPhase: number;
   swingTimer: number;
   hurtTimer: number;
@@ -125,15 +236,33 @@ export interface Actor {
   meleeCooldown: number;
   dashTimer: number;
   dashCooldown: number;
-  aiState: 'idle' | 'wander' | 'chase' | 'flee' | 'attack' | 'follow';
+  stunTimer?: number;
+  burnTimer?: number;
+  buffTimer?: number;
+  aiState: 'idle' | 'wander' | 'chase' | 'flee' | 'attack' | 'follow' | 'routine' | 'chat' | 'witness_report' | 'investigate' | 'sweep';
   aiTimer: number;
+  homeX?: number;
+  homeY?: number;
+  workX?: number;
+  workY?: number;
+  targetX?: number;
+  targetY?: number;
+  witnessTimer?: number;
+  witnessCrimeX?: number;
+  witnessCrimeY?: number;
+  emotion?: EmotionIcon;
+  emotionTimer?: number;
+  speech?: string;
+  speechTimer?: number;
+  speechCooldown?: number;
   hostileToPlayer: boolean;
   weapon: WeaponId;
   vehicleId: number | null;
   dead: boolean;
+  buildingId?: number;
 }
 
-export type VehicleType = 'sedan' | 'cop' | 'truck' | 'muscle';
+export type VehicleType = 'sedan' | 'cop' | 'truck' | 'muscle' | 'ambulance' | 'garbage' | 'bike';
 
 export interface Vehicle {
   id: number;
@@ -152,9 +281,13 @@ export interface Vehicle {
   color: string;
   ramPower: number;
   driverId: number | null;
+  driverMood?: 'flee' | 'speed' | 'fight';
+  stolen?: boolean;
   aiDriver?: boolean;
-  aiDirX?: number;
-  aiDirY?: number;
+  aiLaneAxis?: 'h' | 'v';
+  aiDir?: 1 | -1;
+  aiWaitTimer?: number;
+  honkCooldown?: number;
   sirenPhase: number;
   smokeTimer: number;
   destroyed: boolean;
@@ -175,6 +308,10 @@ export interface Projectile {
   color: string;
   explosive: number;
   isGrenade?: boolean;
+  isMolotov?: boolean;
+  isFlame?: boolean;
+  isTaser?: boolean;
+  stun?: number;
 }
 
 export interface Particle {
@@ -190,6 +327,8 @@ export interface Particle {
   maxLife: number;
   gravity: number;
   isSmoke?: boolean;
+  isShell?: boolean;
+  isEmber?: boolean;
 }
 
 export interface Decal {
@@ -216,12 +355,28 @@ export interface Pickup {
   id: number;
   x: number;
   y: number;
-  kind: 'cash' | 'scrap' | 'medkit' | 'ammo' | 'grenade' | 'package' | 'armor';
+  kind: 'cash' | 'scrap' | 'medkit' | 'ammo' | 'grenade' | 'armor' | 'soda' | 'weapon';
   amount: number;
+  weaponId?: WeaponId;
   bobPhase: number;
 }
 
-export type StationType = 'gun_shop' | 'clinic' | 'work_board' | 'scrap_yard' | 'chop_shop' | 'black_market';
+export interface RainDrop {
+  x: number;
+  y: number;
+  speed: number;
+  len: number;
+}
+
+export type StationType =
+  | 'gun_shop'
+  | 'clinic'
+  | 'work_board'
+  | 'scrap_yard'
+  | 'chop_shop'
+  | 'black_market'
+  | 'diner'
+  | 'gym';
 
 export interface Station {
   id: number;
@@ -240,10 +395,22 @@ export interface Quest {
   kind: 'main' | 'side';
   title: string;
   desc: string;
-  type: 'earn' | 'buy_weapon' | 'kill_gang' | 'destroy_statue' | 'destroy_gen' | 'kill_boss' | 'delivery' | 'bounty' | 'smash_props' | 'atm_heist';
+  type:
+    | 'earn'
+    | 'buy_weapon'
+    | 'kill_gang'
+    | 'destroy_gen'
+    | 'kill_boss'
+    | 'delivery'
+    | 'bounty'
+    | 'smash_props'
+    | 'atm_heist'
+    | 'salvage'
+    | 'loot_safe';
   progress: number;
   target: number;
   rewardCash: number;
+  rewardRep?: number;
   targetX?: number;
   targetY?: number;
   targetActorId?: number;
@@ -256,8 +423,33 @@ export interface ShopItem {
   icon: string;
   desc: string;
   price: number;
+  scrapCost?: number;
   owned?: boolean;
+  rarity?: WeaponRarity;
 }
+
+export interface TalkOption {
+  id: string;
+  label: string;
+  icon: string;
+  desc: string;
+  cost?: number;
+}
+
+export interface SaveSlotMeta {
+  slot: number;
+  empty: boolean;
+  name: string;
+  day: number;
+  cash: number;
+  district: string;
+  repLabel: string;
+  weaponLevel: number;
+  seed: number;
+  updatedAt: number;
+}
+
+export type WantedPhase = 'none' | 'witnessed' | 'active' | 'searching';
 
 export interface InputState {
   moveX: number;
@@ -265,6 +457,8 @@ export interface InputState {
   aimX: number;
   aimY: number;
   aimActive: boolean;
+  aimMagnitude: number;
+  releaseFirePressed: boolean;
   fireHeld: boolean;
   mouseWorldX: number;
   mouseWorldY: number;
@@ -273,39 +467,82 @@ export interface InputState {
   dashPressed: boolean;
   bombPressed: boolean;
   usePressed: boolean;
+  healPressed: boolean;
+  skillPressed: boolean;
+  craftPressed: boolean;
+  driveBoostHeld: boolean;
+  driveBrakeHeld: boolean;
   weaponCycle: number;
   selectWeaponIdx: number;
 }
 
+export interface ContextAction {
+  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag';
+  label: string;
+  subLabel: string;
+}
+
 export interface HudSnapshot {
-  mode: 'title' | 'playing' | 'paused' | 'gameover' | 'victory' | 'shop' | 'quests' | 'map';
+  mode:
+    | 'title'
+    | 'playing'
+    | 'paused'
+    | 'gameover'
+    | 'victory'
+    | 'shop'
+    | 'quests'
+    | 'map'
+    | 'craft'
+    | 'talk'
+    | 'customizer'
+    | 'saves'
+    | 'stats';
   hp: number;
   maxHp: number;
   armor: number;
+  energy: number;
   cash: number;
   scrap: number;
+  medkits: number;
   wanted: number;
+  wantedPhase: WantedPhase;
+  searchTimer: number;
+  witnessCount: number;
+  reputation: number;
+  repLabel: string;
+  weaponLevel: number;
   grenades: number;
   ownedWeapons: WeaponId[];
   ammo: Record<WeaponId, number>;
   activeWeapon: WeaponId;
+  stats: CharacterStats;
+  level: number;
+  xp: number;
+  xpNext: number;
+  skillReadyRatio: number;
+  skillCdSec: number;
   vehicleName: string | null;
   vehicleHp: number;
   vehicleMaxHp: number;
+  vehicleSpeed: number;
+  inBuildingName: string | null;
   bossAlive: boolean;
   bossHp: number;
   bossMaxHp: number;
   dayClock: string;
   dayNumber: number;
+  weather: WeatherType;
   kills: number;
   destroyedProps: number;
   followers: number;
   mainQuest: Quest | null;
-  sideQuest: Quest | null;
+  sideQuests: Quest[];
   eventBanner: string | null;
-  contextPrompt: string | null;
-  useSubLabel: string;
+  contextAction: ContextAction;
   muted: boolean;
   fps: number;
   district: string;
+  activeSlot: number;
+  npcCount: number;
+  disguiseHeatWarning: boolean;
 }

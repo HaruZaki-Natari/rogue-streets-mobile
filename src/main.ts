@@ -1,400 +1,469 @@
-import './style.css';
-import { audio } from './game/audio';
-import { CLASSES, WEAPON_ORDER, WEAPONS } from './game/constants';
+import {
+  BEARD_STYLES,
+  DEFAULT_APPEARANCE,
+  EXPRESSION_STYLES,
+  GLASSES_STYLES,
+  HAIR_STYLES,
+  HAT_STYLES,
+  MASK_STYLES,
+  SKIN_TONES,
+  TOP_STYLES,
+  WARDROBE_COLORS,
+  WEAPONS,
+} from './game/constants';
 import { GameEngine } from './game/engine';
-import { InputController } from './game/input';
-import { HudSnapshot, ShopItem, Station } from './game/types';
+import { InputManager } from './game/input';
+import { drawLayeredCharacter } from './game/sprites';
+import { CharacterAppearance, HudSnapshot, ShopItem, TalkOption } from './game/types';
 
-const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-const miniCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
-const fullMapCanvas = document.getElementById('fullmap-canvas') as HTMLCanvasElement;
-const hudEl = document.getElementById('hud')!;
-const titleEl = document.getElementById('title-screen')!;
-const menuEl = document.getElementById('menu-overlay')!;
-const shopEl = document.getElementById('shop-overlay')!;
-const questEl = document.getElementById('quest-overlay')!;
-const mapEl = document.getElementById('map-overlay')!;
-const menuTitleEl = document.getElementById('menu-title')!;
-const menuStatsEl = document.getElementById('menu-stats')!;
-const touchControlsEl = document.getElementById('touch-controls')!;
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const hpFill = document.getElementById('hp-fill')!;
-const hpText = document.getElementById('hp-text')!;
-const armorRow = document.getElementById('armor-row')!;
-const armorFill = document.getElementById('armor-fill')!;
-const cashText = document.getElementById('cash-text')!;
-const scrapText = document.getElementById('scrap-text')!;
-const allyText = document.getElementById('ally-text')!;
-const wantedText = document.getElementById('wanted-text')!;
-const fpsText = document.getElementById('fps-text')!;
-const mainQuestLine = document.getElementById('main-quest-line')!;
-const sideQuestLine = document.getElementById('side-quest-line')!;
-const eventBanner = document.getElementById('event-banner')!;
-const vehHud = document.getElementById('vehicle-hud')!;
-const vehName = document.getElementById('veh-name')!;
-const vehHpFill = document.getElementById('veh-hp-fill')!;
-const bossHud = document.getElementById('boss-hud')!;
-const bossFill = document.getElementById('boss-fill')!;
-const clockText = document.getElementById('clock-text')!;
-const districtBadge = document.getElementById('district-badge')!;
-const contextPrompt = document.getElementById('context-prompt')!;
-const toastEl = document.getElementById('toast')!;
-const weaponBar = document.getElementById('weapon-bar')!;
-const tbtnBombCount = document.getElementById('tbtn-bomb-count')!;
-const tbtnWeaponName = document.getElementById('tbtn-weapon-name')!;
-const tbtnUseSub = document.getElementById('tbtn-use-sub')!;
-const btnMute = document.getElementById('btn-mute')!;
-const btnResume = document.getElementById('btn-resume')!;
+const canvas = el<HTMLCanvasElement>('game');
+const minimap = el<HTMLCanvasElement>('minimap');
+const fullmap = el<HTMLCanvasElement>('fullmap-canvas');
+const charPreview = el<HTMLCanvasElement>('char-preview-canvas');
 
-const shopTitle = document.getElementById('shop-title')!;
-const shopCash = document.getElementById('shop-cash')!;
-const shopList = document.getElementById('shop-list')!;
-const questModalBody = document.getElementById('quest-modal-body')!;
-const mapSeedText = document.getElementById('map-seed-text')!;
+const input = new InputManager(canvas);
+input.bindTouchControls();
 
-let viewW = window.innerWidth;
-let viewH = window.innerHeight;
-let lastHud: HudSnapshot | null = null;
 let showFps = false;
+let draftAppearance: CharacterAppearance = { ...DEFAULT_APPEARANCE };
+let latestHud: HudSnapshot | null = null;
 
-function resize() {
-  // Cap DPR to 1.5 for ultra-smooth 60fps on high-DPI Android WebView while keeping crisp pixels!
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  viewW = window.innerWidth;
-  viewH = window.innerHeight;
-  canvas.width = Math.floor(viewW * dpr);
-  canvas.height = Math.floor(viewH * dpr);
-  const ctx = canvas.getContext('2d')!;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-window.addEventListener('resize', resize);
-resize();
+// Modals
+const hud = el('hud');
+const titleScreen = el('title-screen');
+const customizerModal = el('customizer-modal');
+const savesModal = el('saves-modal');
+const statsModal = el('stats-modal');
+const shopModal = el('shop-modal');
+const craftModal = el('craft-modal');
+const talkModal = el('talk-modal');
+const questsModal = el('quests-modal');
+const mapModal = el('map-modal');
+const pauseModal = el('pause-modal');
+const gameoverModal = el('gameover-modal');
 
-// Build Weapon Hotbar
-const weaponSlots = WEAPON_ORDER.map((id, idx) => {
-  const w = WEAPONS[id];
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'w-slot';
-  btn.innerHTML = `<span class="w-ico">${w.icon}</span><span class="w-ammo">∞</span>`;
-  btn.addEventListener('click', () => {
-    audio.unlock();
-    input.state.selectWeaponIdx = idx;
-  });
-  weaponBar.appendChild(btn);
-  return { id, btn, ammoEl: btn.querySelector('.w-ammo')! };
-});
-
-function renderShop(st: Station, items: ShopItem[]) {
-  shopEl.classList.remove('hidden');
-  shopTitle.textContent = st.label;
-  shopCash.textContent = lastHud ? `$${lastHud.cash}` : '$0';
-  shopList.innerHTML = '';
-  for (const it of items) {
-    const row = document.createElement('div');
-    row.className = 'shop-row';
-    const btnLabel = it.owned ? 'EQUIP' : it.price === 0 ? 'USE' : `$${it.price}`;
-    row.innerHTML = `
-      <div class="shop-info">
-        <span class="shop-ico">${it.icon}</span>
-        <div>
-          <div class="shop-name">${it.name}</div>
-          <div class="shop-desc">${it.desc}</div>
-        </div>
-      </div>
-      <button type="button" class="shop-buy ${it.owned ? 'owned' : ''}">${btnLabel}</button>
-    `;
-    row.querySelector('button')!.addEventListener('click', () => {
-      audio.unlock();
-      engine.buyShopItem(it.id);
-    });
-    shopList.appendChild(row);
-  }
+function syncOverlays(mode: HudSnapshot['mode']) {
+  hud.classList.toggle('hidden', mode !== 'playing');
+  titleScreen.classList.toggle('hidden', mode !== 'title');
+  customizerModal.classList.toggle('hidden', mode !== 'customizer');
+  savesModal.classList.toggle('hidden', mode !== 'saves');
+  statsModal.classList.toggle('hidden', mode !== 'stats');
+  shopModal.classList.toggle('hidden', mode !== 'shop');
+  craftModal.classList.toggle('hidden', mode !== 'craft');
+  talkModal.classList.toggle('hidden', mode !== 'talk');
+  questsModal.classList.toggle('hidden', mode !== 'quests');
+  mapModal.classList.toggle('hidden', mode !== 'map');
+  pauseModal.classList.toggle('hidden', mode !== 'paused');
+  gameoverModal.classList.toggle('hidden', mode !== 'gameover');
 }
 
 function updateHud(s: HudSnapshot) {
-  lastHud = s;
-  hpFill.style.width = `${Math.max(0, Math.min(100, (s.hp / s.maxHp) * 100))}%`;
-  hpText.textContent = `${s.hp}/${s.maxHp}`;
+  latestHud = s;
+  syncOverlays(s.mode);
 
-  if (s.armor > 0) {
-    armorRow.classList.remove('hidden');
-    armorFill.style.width = `${Math.min(100, s.armor)}%`;
+  el('hp-fill').style.width = `${Math.max(0, Math.min(100, (s.hp / s.maxHp) * 100))}%`;
+  el('hp-txt').textContent = String(s.hp);
+  el('ar-fill').style.width = `${Math.max(0, Math.min(100, s.armor))}%`;
+  el('ar-txt').textContent = String(s.armor);
+  el('en-fill').style.width = `${Math.max(0, Math.min(100, s.energy))}%`;
+  el('en-txt').textContent = String(s.energy);
+
+  el('cash-txt').textContent = `$${s.cash}`;
+  el('scrap-txt').textContent = `SCRAP ${s.scrap}`;
+  el('lv-txt').textContent = `LV ${s.level}`;
+  el('district-txt').textContent = s.district;
+  el('clock-txt').textContent = `DAY ${s.dayNumber} · ${s.dayClock}`;
+
+  const fpsEl = el('fps-txt');
+  fpsEl.classList.toggle('hidden', !showFps);
+  fpsEl.textContent = `${s.fps} FPS`;
+
+  const wBox = el('wanted-box');
+  if (s.wanted > 0 || s.wantedPhase === 'witnessed') {
+    wBox.classList.remove('hidden');
+    el('wanted-stars').textContent = s.wanted > 0 ? '★'.repeat(s.wanted) : 'EYE';
+    el('wanted-state').textContent =
+      s.wantedPhase === 'witnessed'
+        ? 'WITNESS!'
+        : s.wantedPhase === 'searching'
+          ? `SEARCH ${s.searchTimer}s`
+          : 'ACTIVE';
   } else {
-    armorRow.classList.add('hidden');
+    wBox.classList.add('hidden');
   }
 
-  cashText.textContent = `$${s.cash}`;
-  scrapText.textContent = `SCRAP ${s.scrap}`;
-  shopCash.textContent = `$${s.cash}`;
-
-  if (s.followers > 0) {
-    allyText.classList.remove('hidden');
-    allyText.textContent = `ALLY ${s.followers}`;
+  const bBadge = el('building-badge');
+  if (s.inBuildingName) {
+    bBadge.classList.remove('hidden');
+    bBadge.textContent = `IN: ${s.inBuildingName}`;
   } else {
-    allyText.classList.add('hidden');
+    bBadge.classList.add('hidden');
   }
 
-  if (s.wanted > 0) {
-    wantedText.classList.remove('hidden');
-    wantedText.textContent = '★'.repeat(s.wanted);
-  } else {
-    wantedText.classList.add('hidden');
-  }
-
-  if (showFps) {
-    fpsText.classList.remove('hidden');
-    fpsText.textContent = `${s.fps} FPS`;
-  } else {
-    fpsText.classList.add('hidden');
-  }
-
-  if (s.mainQuest) {
-    mainQuestLine.textContent = `MAIN: ${s.mainQuest.title} (${s.mainQuest.progress}/${s.mainQuest.target})`;
-  } else {
-    mainQuestLine.textContent = 'MAIN: City Liberated! (Sandbox)';
-  }
-
-  if (s.sideQuest) {
-    sideQuestLine.classList.remove('hidden');
-    sideQuestLine.textContent = `SIDE: ${s.sideQuest.title} (${s.sideQuest.progress}/${s.sideQuest.target})`;
-  } else {
-    sideQuestLine.classList.add('hidden');
-  }
-
+  const bannerEl = el('event-banner');
   if (s.eventBanner) {
-    eventBanner.classList.remove('hidden');
-    eventBanner.textContent = s.eventBanner;
+    bannerEl.classList.remove('hidden');
+    bannerEl.textContent = s.eventBanner;
   } else {
-    eventBanner.classList.add('hidden');
+    bannerEl.classList.add('hidden');
   }
 
-  districtBadge.textContent = s.district;
-  clockText.textContent = s.dayClock;
-  btnMute.textContent = s.muted ? '🔇' : '🔊';
-  tbtnBombCount.textContent = String(s.grenades);
-  tbtnWeaponName.textContent = WEAPONS[s.activeWeapon].name;
-  tbtnUseSub.textContent = s.useSubLabel;
-
-  if (s.vehicleName) {
-    vehHud.classList.remove('hidden');
-    vehName.textContent = s.vehicleName;
-    vehHpFill.style.width = `${Math.max(0, (s.vehicleHp / s.vehicleMaxHp) * 100)}%`;
+  // Context-sensitive action button (hidden when idle!)
+  const ctxBtn = el('tbtn-use');
+  if (s.contextAction.kind !== 'none' && s.vehicleName === null) {
+    ctxBtn.classList.remove('hidden');
+    el('tbtn-use-lbl').textContent = s.contextAction.label;
+    el('tbtn-use-sub').textContent = s.contextAction.subLabel;
   } else {
-    vehHud.classList.add('hidden');
+    ctxBtn.classList.add('hidden');
   }
 
-  if (s.bossAlive && s.bossHp < s.bossMaxHp) {
-    bossHud.classList.remove('hidden');
-    bossFill.style.width = `${Math.max(0, (s.bossHp / s.bossMaxHp) * 100)}%`;
-  } else {
-    bossHud.classList.add('hidden');
+  // Swap foot vs vehicle HUD controls
+  const driving = s.vehicleName !== null;
+  el('foot-controls').classList.toggle('hidden', driving);
+  el('vehicle-controls').classList.toggle('hidden', !driving);
+  if (driving) {
+    el('veh-speed-txt').textContent = `${s.vehicleName} · ${s.vehicleSpeed} MPH`;
   }
 
-  if (s.contextPrompt) {
-    contextPrompt.classList.remove('hidden');
-    contextPrompt.textContent = s.contextPrompt;
-  } else {
-    contextPrompt.classList.add('hidden');
-  }
-
-  for (const slot of weaponSlots) {
-    const owned = s.ownedWeapons.includes(slot.id);
-    slot.btn.classList.toggle('locked', !owned);
-    slot.btn.classList.toggle('active', slot.id === s.activeWeapon);
-    slot.ammoEl.textContent = !owned
-      ? `$${WEAPONS[slot.id].price}`
-      : WEAPONS[slot.id].ammoCost === 0
-        ? '∞'
-        : String(s.ammo[slot.id]);
-  }
-
-  if (s.mode === 'gameover' || s.mode === 'victory') {
-    menuEl.classList.remove('hidden');
-    menuTitleEl.textContent = s.mode === 'victory' ? '🏆 VICTORY!' : '💀 KNOCKED OUT';
-    menuStatsEl.innerHTML = `Cash: <b>$${s.cash}</b> • Eliminations: <b>${s.kills}</b><br/>Destroyed Props: <b>${s.destroyedProps}</b> • Day ${s.dayNumber}`;
-    btnResume.textContent = s.mode === 'victory' ? '▶ KEEP PLAYING' : '▶ RESPAWN';
-  }
-}
-
-function showToast(msg: string) {
-  if (!msg) {
-    toastEl.classList.add('hidden');
-    return;
-  }
-  toastEl.textContent = msg;
-  toastEl.classList.remove('hidden');
-}
-
-const engine = new GameEngine(
-  canvas,
-  miniCanvas,
-  updateHud,
-  showToast,
-  renderShop
-);
-const input = new InputController(canvas, (sx, sy) => engine.screenToWorld(sx, sy, viewW, viewH));
-
-// Class Picker
-const classPicker = document.getElementById('class-picker')!;
-function renderClassPicker() {
-  classPicker.innerHTML = '';
-  for (const c of CLASSES) {
+  // Hotbar
+  const hb = el('hotbar');
+  hb.innerHTML = '';
+  s.ownedWeapons.forEach((wid) => {
+    const w = WEAPONS[wid];
     const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `class-card ${engine.selectedClass === c.id ? 'selected' : ''}`;
-    btn.innerHTML = `<span class="c-ico">${c.icon}</span><span class="c-name">${c.name}</span><span class="c-desc">${c.perk}</span>`;
-    btn.addEventListener('click', () => {
-      audio.unlock();
-      engine.selectedClass = c.id;
-      renderClassPicker();
+    btn.className = `slot${wid === s.activeWeapon ? ' active' : ''}`;
+    const ammoTxt = w.ammoCost > 0 ? String(s.ammo[wid] ?? 0) : 'INF';
+    btn.innerHTML = `<span>${w.icon} ${w.name}</span><small>${ammoTxt}</small>`;
+    btn.onclick = () => engine.selectWeapon(wid);
+    hb.appendChild(btn);
+  });
+
+  if (s.mode === 'gameover') {
+    el('gameover-summary').textContent = `Day ${s.dayNumber} · Kills ${s.kills} · Cash $${s.cash}`;
+  }
+  if (s.mode === 'quests') renderQuests(s);
+  if (s.mode === 'stats') renderStats(s);
+}
+
+function renderShop(title: string, sub: string, items: ShopItem[]) {
+  el('shop-title').textContent = title;
+  el('shop-sub').textContent = sub;
+  const list = el('shop-items');
+  list.innerHTML = '';
+  for (const it of items) {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    const disabled = Boolean(it.owned || (latestHud && latestHud.cash < it.price));
+    row.innerHTML = `<div><strong>${it.icon} ${it.name}</strong><small>${it.desc}</small></div>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn sm primary';
+    btn.textContent = it.owned ? 'OWNED' : `$${it.price}`;
+    btn.disabled = disabled;
+    btn.onclick = () => engine.buyShopItem(it.id);
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+
+function renderCraft(items: ShopItem[]) {
+  const list = el('craft-items');
+  list.innerHTML = '';
+  for (const it of items) {
+    const cost = it.scrapCost || 0;
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    row.innerHTML = `<div><strong>${it.icon} ${it.name}</strong><small>${it.desc}</small></div>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn sm primary';
+    btn.textContent = `${cost} SCRAP`;
+    btn.disabled = Boolean(latestHud && latestHud.scrap < cost);
+    btn.onclick = () => engine.craftItem(it.id);
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+
+function renderTalk(name: string, options: TalkOption[]) {
+  el('talk-name').textContent = name;
+  const list = el('talk-options');
+  list.innerHTML = '';
+  for (const o of options) {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    row.innerHTML = `<div><strong>${o.icon} ${o.label}</strong><small>${o.desc}</small></div>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn sm primary';
+    btn.textContent = o.cost ? `$${o.cost}` : 'DO IT';
+    btn.disabled = Boolean(o.cost && latestHud && latestHud.cash < o.cost);
+    btn.onclick = () => engine.handleTalkOption(o.id);
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+
+function renderQuests(s: HudSnapshot) {
+  const list = el('quests-list');
+  list.innerHTML = '';
+  const all = [s.mainQuest, ...s.sideQuests].filter(Boolean);
+  for (const q of all) {
+    if (!q) continue;
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    row.innerHTML = `<div><strong>${q.title} ${q.completed ? '✓' : ''}</strong><small>${q.desc} (${q.progress}/${q.target})</small></div><span class="chip cash">$${q.rewardCash}</span>`;
+    list.appendChild(row);
+  }
+}
+
+function renderStats(s: HudSnapshot) {
+  const body = el('stats-body');
+  const entries = [
+    ['LEVEL', `${s.level} (${s.xp}/${s.xpNext})`],
+    ['REPUTATION', `${s.repLabel} (${s.reputation})`],
+    ['STR', Math.floor(s.stats.str)],
+    ['AGI', Math.floor(s.stats.agi)],
+    ['END', Math.floor(s.stats.end)],
+    ['INT', Math.floor(s.stats.int)],
+    ['CHA', Math.floor(s.stats.cha)],
+    ['LCK', Math.floor(s.stats.lck)],
+    ['WEAPON LV', s.weaponLevel],
+    ['NPC ALIVE', s.npcCount],
+  ];
+  body.innerHTML = entries
+    .map(([k, v]) => `<div class="stat-box"><b>${v}</b><span>${k}</span></div>`)
+    .join('');
+}
+
+function renderSaves() {
+  const list = el('saves-list');
+  list.innerHTML = '';
+  for (const slot of engine.getSaveSlotsMeta()) {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    if (slot.empty) {
+      row.innerHTML = `<div><strong>SLOT ${slot.slot} — EMPTY</strong><small>Ready for a new run</small></div>`;
+      const btn = document.createElement('button');
+      btn.className = 'btn sm primary';
+      btn.textContent = 'START NEW';
+      btn.onclick = () => engine.startNewGame(slot.slot);
+      row.appendChild(btn);
+    } else {
+      row.innerHTML = `<div><strong>SLOT ${slot.slot} · ${slot.name}</strong><small>Day ${slot.day} · $${slot.cash} · ${slot.district} · Wpn Lv.${slot.weaponLevel}</small></div>`;
+      const grp = document.createElement('div');
+      grp.style.display = 'flex';
+      grp.style.gap = '6px';
+      const loadBtn = document.createElement('button');
+      loadBtn.className = 'btn sm primary';
+      loadBtn.textContent = 'LOAD';
+      loadBtn.onclick = () => engine.loadFromSlot(slot.slot);
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn sm ghost';
+      delBtn.textContent = 'DEL';
+      delBtn.onclick = () => {
+        engine.deleteSlot(slot.slot);
+        renderSaves();
+      };
+      grp.append(loadBtn, delBtn);
+      row.appendChild(grp);
+    }
+    list.appendChild(row);
+  }
+}
+
+function drawPreview() {
+  const ctx = charPreview.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, charPreview.width, charPreview.height);
+  drawLayeredCharacter(ctx, draftAppearance, 90, 128, { scale: 4.5, weapon: 'pistol' });
+  const vibe =
+    draftAppearance.mask !== 'none'
+      ? 'Masked Outlaw (Cops watch closer)'
+      : draftAppearance.top === 'suit'
+        ? 'Sharp Dressed (+Charm vibe)'
+        : draftAppearance.hat === 'cop_hat'
+          ? 'Authority Look'
+          : 'Streetwise Survivor';
+  el('char-vibe-txt').textContent = `Vibe: ${vibe}`;
+}
+
+function buildCustomizer() {
+  const container = el('customizer-controls');
+  container.innerHTML = '';
+  const nameInp = el<HTMLInputElement>('char-name-input');
+  nameInp.value = draftAppearance.name;
+  nameInp.oninput = () => {
+    draftAppearance.name = nameInp.value.toUpperCase().slice(0, 16) || 'DRIFTER';
+  };
+
+  const addCycle = <K extends keyof CharacterAppearance>(
+    label: string,
+    key: K,
+    options: readonly CharacterAppearance[K][]
+  ) => {
+    const row = document.createElement('div');
+    row.className = 'cust-row';
+    const valSpan = document.createElement('span');
+    valSpan.textContent = String(draftAppearance[key]).toUpperCase();
+    const btn = document.createElement('button');
+    btn.className = 'btn sm';
+    btn.textContent = 'NEXT';
+    btn.onclick = () => {
+      const idx = options.indexOf(draftAppearance[key]);
+      draftAppearance[key] = options[(idx + 1) % options.length];
+      valSpan.textContent = String(draftAppearance[key]).toUpperCase();
+      drawPreview();
+    };
+    const left = document.createElement('div');
+    left.innerHTML = `<strong>${label}: </strong>`;
+    left.appendChild(valSpan);
+    row.append(left, btn);
+    container.appendChild(row);
+  };
+
+  const addSwatches = <K extends keyof CharacterAppearance>(
+    label: string,
+    key: K,
+    colors: readonly string[]
+  ) => {
+    const row = document.createElement('div');
+    row.className = 'cust-row';
+    const lbl = document.createElement('strong');
+    lbl.textContent = label;
+    const sw = document.createElement('div');
+    sw.className = 'swatch-row';
+    colors.forEach((c) => {
+      const dot = document.createElement('div');
+      dot.className = `swatch${draftAppearance[key] === c ? ' selected' : ''}`;
+      dot.style.background = c;
+      dot.onclick = () => {
+        draftAppearance[key] = c as CharacterAppearance[K];
+        buildCustomizer();
+        drawPreview();
+      };
+      sw.appendChild(dot);
     });
-    classPicker.appendChild(btn);
-  }
-}
-renderClassPicker();
+    row.append(lbl, sw);
+    container.appendChild(row);
+  };
 
-// Title Buttons
-document.getElementById('btn-play')!.addEventListener('click', () => {
-  audio.unlock();
-  titleEl.classList.add('hidden');
-  hudEl.classList.remove('hidden');
-  engine.startNewGame();
-});
-
-document.getElementById('btn-new-seed')!.addEventListener('click', () => {
-  audio.unlock();
-  engine.loadWorld(Math.floor(Math.random() * 9999999));
-});
-
-// Close Shop
-document.getElementById('btn-shop-close')!.addEventListener('click', () => {
-  shopEl.classList.add('hidden');
-  engine.closeOverlay();
-});
-
-// Quests Modal
-document.getElementById('btn-quests')!.addEventListener('click', () => {
-  if (engine.mode !== 'playing') return;
-  engine.mode = 'quests';
-  questEl.classList.remove('hidden');
-  renderQuestModal();
-});
-
-function renderQuestModal() {
-  const s = lastHud;
-  if (!s) return;
-  questModalBody.innerHTML = `
-    <div class="shop-row">
-      <div class="shop-info">
-        <span class="shop-ico">👑</span>
-        <div>
-          <div class="shop-name">${s.mainQuest ? s.mainQuest.title : 'City Liberated!'}</div>
-          <div class="shop-desc">${s.mainQuest ? `${s.mainQuest.desc} (${s.mainQuest.progress}/${s.mainQuest.target}) • +$${s.mainQuest.rewardCash}` : 'All main objectives completed. Free roam!'}</div>
-        </div>
-      </div>
-    </div>
-    <div class="shop-row">
-      <div class="shop-info">
-        <span class="shop-ico">📋</span>
-        <div>
-          <div class="shop-name">${s.sideQuest ? s.sideQuest.title : 'No Active Side Contract'}</div>
-          <div class="shop-desc">${s.sideQuest ? `${s.sideQuest.desc} (${s.sideQuest.progress}/${s.sideQuest.target}) • +$${s.sideQuest.rewardCash}` : 'Grab a random job or visit the Work Board.'}</div>
-        </div>
-      </div>
-    </div>
-  `;
+  addSwatches('Skin', 'skinColor', SKIN_TONES);
+  addCycle('Hair', 'hairStyle', HAIR_STYLES);
+  addSwatches('Hair Color', 'hairColor', WARDROBE_COLORS);
+  addCycle('Beard', 'beard', BEARD_STYLES);
+  addCycle('Face', 'expression', EXPRESSION_STYLES);
+  addCycle('Hat', 'hat', HAT_STYLES);
+  addSwatches('Hat Color', 'hatColor', WARDROBE_COLORS);
+  addCycle('Mask', 'mask', MASK_STYLES);
+  addCycle('Glasses', 'glasses', GLASSES_STYLES);
+  addCycle('Top', 'top', TOP_STYLES);
+  addSwatches('Top Color', 'topColor', WARDROBE_COLORS);
+  addCycle('Armor', 'armor', ['none', 'vest', 'heavy'] as const);
+  addSwatches('Pants', 'pantsColor', WARDROBE_COLORS);
+  addCycle('Backpack', 'hasBackpack', [true, false] as const);
+  addCycle('Scar', 'scar', [false, true] as const);
+  drawPreview();
 }
 
-document.getElementById('btn-new-contract')!.addEventListener('click', () => {
-  audio.unlock();
-  engine.acceptRandomSideQuest();
-  questEl.classList.add('hidden');
-  engine.mode = 'playing';
+const engine = new GameEngine(canvas, input, {
+  onHud: updateHud,
+  onTalkOpen: (npc, opts) => renderTalk(npc.name || 'CITIZEN', opts),
+  onShopOpen: (t, s, items) => renderShop(t, s, items),
+  onCraftOpen: (items) => renderCraft(items),
 });
 
-document.getElementById('btn-quest-close')!.addEventListener('click', () => {
-  questEl.classList.add('hidden');
-  engine.mode = 'playing';
-});
-
-// Full Map Modal
-document.getElementById('minimap-wrap')!.addEventListener('click', () => {
-  if (engine.mode !== 'playing') return;
-  engine.mode = 'map';
-  mapEl.classList.remove('hidden');
-  mapSeedText.textContent = `#${engine.seed}`;
-  engine.renderMapToCanvas(fullMapCanvas);
-});
-
-document.getElementById('btn-map-close')!.addEventListener('click', () => {
-  mapEl.classList.add('hidden');
-  engine.mode = 'playing';
-});
-
-// Sound & Pause
-btnMute.addEventListener('click', () => {
-  audio.muted = !audio.muted;
-  if (!audio.muted) audio.unlock();
-  engine.pushHud();
-});
-
-document.getElementById('btn-pause')!.addEventListener('click', () => {
-  if (engine.mode === 'playing') {
-    engine.mode = 'paused';
-    menuEl.classList.remove('hidden');
-    menuTitleEl.textContent = 'PAUSED';
-    menuStatsEl.textContent = `City Seed: #${engine.seed} • Day ${lastHud?.dayNumber ?? 1}`;
-    btnResume.textContent = '▶ RESUME';
-  }
-});
-
-btnResume.addEventListener('click', () => {
-  audio.unlock();
-  menuEl.classList.add('hidden');
-  if (engine.mode === 'gameover') {
-    engine.startNewGame(engine.seed);
-  } else {
-    engine.mode = 'playing';
-  }
-});
-
-document.getElementById('btn-restart')!.addEventListener('click', () => {
-  audio.unlock();
-  menuEl.classList.add('hidden');
-  shopEl.classList.add('hidden');
-  questEl.classList.add('hidden');
-  mapEl.classList.add('hidden');
-  hudEl.classList.remove('hidden');
-  titleEl.classList.add('hidden');
-  engine.startNewGame(Math.floor(Math.random() * 9999999));
-});
-
-// Settings
-const optTouch = document.getElementById('opt-touch') as HTMLInputElement;
-optTouch.addEventListener('change', () => {
-  touchControlsEl.classList.toggle('hidden', !optTouch.checked);
-});
-
-const optAutoAim = document.getElementById('opt-autoaim') as HTMLInputElement;
-optAutoAim.addEventListener('change', () => {
-  engine.autoAim = optAutoAim.checked;
-});
-
-const optFps = document.getElementById('opt-fps') as HTMLInputElement;
-optFps.addEventListener('change', () => {
-  showFps = optFps.checked;
+// Wire buttons
+el('btn-play').onclick = () => {
+  if (!engine.loadFromSlot(engine.activeSlot)) engine.startNewGame(1);
+};
+el('btn-new-city').onclick = () => engine.startNewGame(engine.activeSlot);
+el('btn-customizer').onclick = () => {
+  draftAppearance = { ...engine.appearance };
+  buildCustomizer();
+  engine.setMode('customizer');
+};
+el('btn-rand-char').onclick = () => {
+  const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
+  draftAppearance = {
+    name: draftAppearance.name,
+    skinColor: pick(SKIN_TONES),
+    hairStyle: pick(HAIR_STYLES),
+    hairColor: pick(WARDROBE_COLORS),
+    beard: pick(BEARD_STYLES),
+    expression: pick(EXPRESSION_STYLES),
+    hat: pick(HAT_STYLES),
+    hatColor: pick(WARDROBE_COLORS),
+    mask: pick(MASK_STYLES),
+    glasses: pick(GLASSES_STYLES),
+    top: pick(TOP_STYLES),
+    topColor: pick(WARDROBE_COLORS),
+    armor: pick(['none', 'vest', 'heavy'] as const),
+    pantsColor: pick(WARDROBE_COLORS),
+    shoesColor: '#0f172a',
+    hasBackpack: Math.random() < 0.6,
+    scar: Math.random() < 0.25,
+  };
+  buildCustomizer();
+};
+el('btn-cust-done').onclick = () => {
+  engine.setAppearance(draftAppearance);
+  engine.setMode('title');
+};
+el('btn-saves').onclick = () => {
+  renderSaves();
+  engine.setMode('saves');
+};
+el('btn-saves-close').onclick = () => engine.setMode('title');
+el('opt-fps').onchange = (e) => {
+  showFps = (e.target as HTMLInputElement).checked;
   engine.showFps = showFps;
-  engine.pushHud();
-});
+};
+el('btn-mute').onclick = () => {
+  const m = engine.toggleMute();
+  el('btn-mute').textContent = m ? 'AUDIO: OFF' : 'AUDIO: ON';
+};
 
-// Main 60fps loop
+el('btn-stats').onclick = () => engine.setMode('stats');
+el('btn-stats-close').onclick = () => engine.resumeGame();
+el('btn-quests').onclick = () => engine.setMode('quests');
+el('btn-quests-close').onclick = () => engine.resumeGame();
+el('btn-craft').onclick = () => engine.openCraft();
+el('btn-craft-close').onclick = () => engine.resumeGame();
+el('btn-shop-close').onclick = () => engine.resumeGame();
+el('btn-talk-close').onclick = () => engine.resumeGame();
+el('btn-map').onclick = () => {
+  engine.setMode('map');
+  engine.renderMinimap(fullmap);
+};
+el('btn-map-close').onclick = () => engine.resumeGame();
+el('btn-pause').onclick = () => engine.setMode('paused');
+el('btn-resume').onclick = () => engine.resumeGame();
+el('btn-pause-save').onclick = () => {
+  engine.saveToSlot(engine.activeSlot);
+  engine.resumeGame();
+};
+el('btn-pause-char').onclick = () => {
+  draftAppearance = { ...engine.appearance };
+  buildCustomizer();
+  engine.setMode('customizer');
+};
+el('btn-pause-title').onclick = () => engine.setMode('title');
+el('btn-retry').onclick = () => engine.startNewGame(engine.activeSlot);
+el('btn-go-saves').onclick = () => {
+  renderSaves();
+  engine.setMode('saves');
+};
+
+// Main loop
 let last = performance.now();
 function loop(now: number) {
-  const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+  const dt = (now - last) / 1000;
   last = now;
-  const state = input.syncKeyboard();
-  engine.update(dt, state, viewW, viewH);
+  engine.step(dt);
+  engine.render();
+  if (engine.mode === 'playing') engine.renderMinimap(minimap);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

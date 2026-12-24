@@ -1,8 +1,11 @@
 import { audio } from './audio';
 import {
-  CLASSES,
+  DEFAULT_APPEARANCE,
   DISTRICT_NAMES,
-  MATERIAL_COLORS,
+  MAX_ACTIVE_NPCS,
+  MAX_PARTICLES,
+  NPC_FIRST_NAMES,
+  NPC_SPEECH,
   PROP_META,
   TILE_SIZE,
   VEHICLE_SPECS,
@@ -11,155 +14,231 @@ import {
   WORLD_H,
   WORLD_W,
 } from './constants';
-import { drawActor, drawGroundTile, drawProp, drawStationZone, drawVehicle, getLampGlow } from './sprites';
+import { InputManager } from './input';
+import {
+  drawActor,
+  drawAimPreview,
+  drawBuildingExteriorAndRoof,
+  drawPickup,
+  drawProp,
+  drawStation,
+  drawTileGround,
+  drawVehicle,
+  getGlowSprite,
+} from './sprites';
 import {
   Actor,
-  ClassId,
+  BuildingDef,
+  CharacterAppearance,
+  CharacterStats,
+  ContextAction,
   Decal,
+  EmotionIcon,
   FloatingText,
   HudSnapshot,
-  InputState,
   Particle,
   Pickup,
   Projectile,
   Quest,
+  RainDrop,
+  SaveSlotMeta,
   ShopItem,
   Station,
+  TalkOption,
   Tile,
   Vehicle,
+  WantedPhase,
   WeaponId,
+  WeatherType,
 } from './types';
-import { generateWorld } from './worldGen';
+import { generateWorld, H_ROADS, V_ROADS } from './worldGen';
 
-const MAX_DECALS = 90;
-const MAX_PARTICLES = 110;
+const SAVE_PREFIX = 'rogue_streets_slot_';
+const META_PREFIX = 'rogue_streets_meta_';
 
 export class GameEngine {
-  private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private miniCanvas: HTMLCanvasElement;
-  private miniCtx: CanvasRenderingContext2D;
+  private input: InputManager;
+  private onHud: (s: HudSnapshot) => void;
+  private onTalkOpen: (npc: Actor, options: TalkOption[]) => void;
+  private onShopOpen: (title: string, sub: string, items: ShopItem[], stationType: Station['type']) => void;
+  private onCraftOpen: (items: ShopItem[]) => void;
 
   private tiles: Tile[][] = [];
+  private buildings: BuildingDef[] = [];
   private actors: Actor[] = [];
   private vehicles: Vehicle[] = [];
-  public stations: Station[] = [];
+  private pickups: Pickup[] = [];
+  private stations: Station[] = [];
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
   private decals: Decal[] = [];
-  private texts: FloatingText[] = [];
-  private pickups: Pickup[] = [];
-  private lampCoords: Array<{ tx: number; ty: number }> = [];
+  private floatTexts: FloatingText[] = [];
+  private raindrops: RainDrop[] = [];
 
   private player!: Actor;
   private bossId = -1;
-  private nextId = 1000;
+  private nextActorId = 1;
+  private nextVehicleId = 1;
+  private nextPickupId = 1;
 
   public mode: HudSnapshot['mode'] = 'title';
-  public selectedClass: ClassId = 'drifter';
-  public autoAim = true;
-  public showFps = false;
-  public seed = 20261224;
+  public seed = Math.floor(Math.random() * 899999) + 100000;
+  public activeSlot = 1;
+  public appearance: CharacterAppearance = { ...DEFAULT_APPEARANCE };
+  public stats: CharacterStats = { str: 5, agi: 5, end: 5, int: 5, cha: 5, lck: 5 };
+  public level = 1;
+  public xp = 0;
+  public xpNext = 100;
+
+  private cash = 160;
+  private scrap = 14;
+  private medkits = 2;
+  private grenades = 3;
+  private energy = 100;
+  private reputation = 0;
+  private weaponLevel = 1;
+  private kills = 0;
+  private destroyedProps = 0;
+
+  private ownedWeapons: WeaponId[] = ['fists', 'pipe', 'pistol'];
+  private activeWeapon: WeaponId = 'pistol';
+  private ammo: Record<WeaponId, number> = {
+    fists: 999, pipe: 999, bat: 999, katana: 999, taser: 999,
+    pistol: 999, shotgun: 18, smg: 60, rifle: 40, flame: 65, molotov: 3, rocket: 4,
+  };
+
+  // Wanted & witness state
+  private wanted = 0;
+  private wantedPhase: WantedPhase = 'none';
+  private lastKnownX = 0;
+  private lastKnownY = 0;
+  private searchTimer = 0;
+  private crimeHeat = 0;
+  private copReinforceCd = 0;
+  private disguiseHeatWarning = false;
+
+  private skillCd = 0;
+  private skillMaxCd = 14;
+  private time = 0;
+  private dayTime = 0.34; // 0..1 cycle (starts bright morning)
+  private dayNumber = 1;
+  private weather: WeatherType = 'clear';
+  private weatherTimer = 90;
+  private thunderFlash = 0;
 
   private camX = 0;
   private camY = 0;
   private shake = 0;
-  private time = 0;
-  private dayTime = 0.34;
-  private dayNumber = 1;
+  private vw = 1280;
+  private vh = 720;
 
-  private cash = 0;
-  private earnedTotal = 0;
-  private scrap = 0;
-  private wanted = 0;
-  private wantedTimer = 0;
-  private grenades = 1;
-  private ownedWeapons: WeaponId[] = ['fists'];
-  private ammo: Record<WeaponId, number> = {
-    fists: 999,
-    bat: 999,
-    pistol: 999,
-    shotgun: 0,
-    smg: 0,
-    rocket: 0,
-  };
-  private kills = 0;
-  private destroyedProps = 0;
-  private toastTimer = 0;
+  private mainQuest: Quest | null = null;
+  private sideQuests: Quest[] = [];
+  private activeShopStation: Station['type'] | null = null;
+  private activeTalkNpcId: number | null = null;
+
+  private eventTimer = 42;
   private eventBanner: string | null = null;
   private eventBannerTimer = 0;
-  private eventTimer = 38;
-  private copSpawnTimer = 9;
-
-  private mainQuestStage = 0;
-  private mainQuest: Quest | null = null;
-  private sideQuest: Quest | null = null;
-  public activeStation: Station | null = null;
-
+  private autoSaveTimer = 30;
+  private hudTimer = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
-  private currentFps = 60;
+  private fpsValue = 60;
+  public showFps = false;
 
-  private onHud: (snap: HudSnapshot) => void;
-  private onToast: (text: string) => void;
-  private onOpenStation: (st: Station, items: ShopItem[]) => void;
-  private hudTimer = 0;
-  private minimapTimer = 0;
+  private currentContext: ContextAction = { kind: 'none', label: '', subLabel: '' };
+  private currentBuildingName: string | null = null;
 
   constructor(
-    canvas: HTMLCanvasElement,
-    miniCanvas: HTMLCanvasElement,
-    onHud: (snap: HudSnapshot) => void,
-    onToast: (text: string) => void,
-    onOpenStation: (st: Station, items: ShopItem[]) => void
+    private canvas: HTMLCanvasElement,
+    input: InputManager,
+    callbacks: {
+      onHud: (s: HudSnapshot) => void;
+      onTalkOpen: (npc: Actor, options: TalkOption[]) => void;
+      onShopOpen: (title: string, sub: string, items: ShopItem[], stationType: Station['type']) => void;
+      onCraftOpen: (items: ShopItem[]) => void;
+    }
   ) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.miniCanvas = miniCanvas;
-    this.miniCtx = miniCanvas.getContext('2d', { alpha: false })!;
-    this.onHud = onHud;
-    this.onToast = onToast;
-    this.onOpenStation = onOpenStation;
+    this.ctx = canvas.getContext('2d')!;
+    this.input = input;
+    this.onHud = callbacks.onHud;
+    this.onTalkOpen = callbacks.onTalkOpen;
+    this.onShopOpen = callbacks.onShopOpen;
+    this.onCraftOpen = callbacks.onCraftOpen;
 
+    this.initRain();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
     this.loadWorld(this.seed);
+  }
+
+  private initRain() {
+    this.raindrops = [];
+    for (let i = 0; i < 85; i++) {
+      this.raindrops.push({
+        x: Math.random() * 1600,
+        y: Math.random() * 900,
+        speed: 580 + Math.random() * 240,
+        len: 12 + Math.random() * 10,
+      });
+    }
+  }
+
+  public resize() {
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    this.vw = window.innerWidth;
+    this.vh = window.innerHeight;
+    this.canvas.width = Math.floor(this.vw * dpr);
+    this.canvas.height = Math.floor(this.vh * dpr);
+    this.canvas.style.width = `${this.vw}px`;
+    this.canvas.style.height = `${this.vh}px`;
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.ctx.imageSmoothingEnabled = false;
   }
 
   public loadWorld(seed: number) {
     this.seed = seed;
-    const world = generateWorld(seed);
-    this.tiles = world.tiles;
-    this.actors = world.actors;
-    this.vehicles = world.vehicles;
-    this.stations = world.stations;
-    this.lampCoords = world.lampCoords;
-    this.bossId = world.bossId;
-    this.nextId = world.nextId + 100;
+    const w = generateWorld(seed);
+    this.tiles = w.tiles;
+    this.buildings = w.buildings;
+    this.actors = w.actors;
+    this.vehicles = w.vehicles;
+    this.pickups = w.pickups;
+    this.stations = w.stations;
     this.projectiles = [];
     this.particles = [];
     this.decals = [];
-    this.texts = [];
-    this.pickups = [];
+    this.floatTexts = [];
+    this.nextActorId = w.nextActorId;
+    this.nextVehicleId = w.nextVehicleId;
+    this.nextPickupId = w.nextPickupId;
 
-    const cls = CLASSES.find((c) => c.id === this.selectedClass) ?? CLASSES[0];
+    const boss = this.actors.find((a) => a.isBoss);
+    this.bossId = boss ? boss.id : -1;
+
     this.player = {
-      id: this.nextId++,
-      x: world.spawnX,
-      y: world.spawnY,
+      id: this.nextActorId++,
+      x: w.playerSpawn.x,
+      y: w.playerSpawn.y,
       vx: 0,
       vy: 0,
       radius: 11,
-      angle: -Math.PI * 0.5,
-      hp: cls.hp,
-      maxHp: cls.hp,
-      armor: cls.armor,
-      speed: cls.speed,
+      angle: 0,
+      hp: 120,
+      maxHp: 120,
+      armor: 15,
+      speed: 175,
       faction: 'player',
+      role: 'citizen',
       isPlayer: true,
-      bodyColor: cls.bodyColor,
-      shirtColor: cls.shirtColor,
-      hatColor: cls.hatColor,
-      hairColor: cls.hairColor,
-      sunglasses: cls.id === 'hustler',
+      name: this.appearance.name,
+      bodyColor: this.appearance.skinColor,
+      shirtColor: this.appearance.topColor,
+      hatColor: this.appearance.hatColor,
+      hairColor: this.appearance.hairColor,
+      appearance: { ...this.appearance },
       walkPhase: 0,
       swingTimer: 0,
       hurtTimer: 0,
@@ -170,477 +249,1433 @@ export class GameEngine {
       aiState: 'idle',
       aiTimer: 0,
       hostileToPlayer: false,
-      weapon: 'fists', // Start bare-handed!
+      weapon: this.activeWeapon,
       vehicleId: null,
       dead: false,
     };
     this.actors.push(this.player);
 
-    this.ownedWeapons = ['fists'];
-    this.cash = cls.startCash;
-    this.earnedTotal = 0;
-    this.scrap = 0;
-    this.wanted = 0;
-    this.wantedTimer = 0;
-    this.grenades = cls.startGrenades;
-    this.ammo = {
-      fists: 999,
-      bat: 999,
-      pistol: 999,
-      shotgun: 0,
-      smg: 0,
-      rocket: 0,
-    };
+    this.cash = 160;
+    this.scrap = 14;
+    this.medkits = 2;
+    this.grenades = 3;
+    this.energy = 100;
+    this.reputation = 0;
+    this.weaponLevel = 1;
     this.kills = 0;
     this.destroyedProps = 0;
+    this.wanted = 0;
+    this.wantedPhase = 'none';
+    this.crimeHeat = 0;
+    this.searchTimer = 0;
     this.dayTime = 0.34;
     this.dayNumber = 1;
-    this.shake = 0;
-    this.eventBanner = null;
-    this.eventTimer = 36;
-    this.mainQuestStage = 0;
-    this.setupMainQuest();
-    this.sideQuest = null;
-    this.camX = this.player.x;
-    this.camY = this.player.y;
+    this.weather = 'clear';
+    this.stats = { str: 5, agi: 5, end: 5, int: 5, cha: 5, lck: 5 };
+    this.level = 1;
+    this.xp = 0;
+    this.xpNext = 100;
+    this.ownedWeapons = ['fists', 'pipe', 'pistol'];
+    this.activeWeapon = 'pistol';
+    this.player.weapon = 'pistol';
+    this.ammo = {
+      fists: 999, pipe: 999, bat: 999, katana: 999, taser: 999,
+      pistol: 999, shotgun: 18, smg: 60, rifle: 40, flame: 65, molotov: 3, rocket: 4,
+    };
+
+    this.camX = this.player.x - this.vw / 2;
+    this.camY = this.player.y - this.vh / 2;
+    this.initQuests();
     this.pushHud();
-    this.renderMinimap();
   }
 
-  private setupMainQuest() {
-    if (this.mainQuestStage === 0) {
-      this.mainQuest = {
-        id: 'main_1',
-        kind: 'main',
-        title: 'Street Hustle',
-        desc: 'Earn $100 (smash crates/ATMs, rob, or do jobs)',
-        type: 'earn',
-        progress: Math.min(100, this.earnedTotal),
-        target: 100,
-        rewardCash: 80,
-        completed: false,
-      };
-    } else if (this.mainQuestStage === 1) {
-      this.mainQuest = {
-        id: 'main_2',
-        kind: 'main',
-        title: 'Arm Up',
-        desc: 'Buy any weapon at GUN SHOP',
-        type: 'buy_weapon',
-        progress: this.ownedWeapons.length > 1 ? 1 : 0,
-        target: 1,
-        rewardCash: 90,
-        targetX: 45.5 * TILE_SIZE,
-        targetY: 44.5 * TILE_SIZE,
-        completed: false,
-      };
-    } else if (this.mainQuestStage === 2) {
-      this.mainQuest = {
-        id: 'main_3',
-        kind: 'main',
-        title: 'Cut Power',
-        desc: 'Destroy 2 City Hall Generators',
-        type: 'destroy_gen',
-        progress: 0,
-        target: 2,
-        rewardCash: 160,
-        targetX: 30 * TILE_SIZE,
-        targetY: 31 * TILE_SIZE,
-        completed: false,
-      };
-    } else if (this.mainQuestStage === 3) {
-      const boss = this.actors.find((a) => a.id === this.bossId && !a.dead);
-      this.mainQuest = {
-        id: 'main_4',
-        kind: 'main',
-        title: 'Topple the Mayor',
-        desc: 'Storm City Hall & eliminate Corrupt Mayor',
-        type: 'kill_boss',
-        progress: boss ? 0 : 1,
-        target: 1,
-        rewardCash: 500,
-        targetX: boss ? boss.x : 30.5 * TILE_SIZE,
-        targetY: boss ? boss.y : 29 * TILE_SIZE,
-        completed: false,
-      };
-    } else {
-      this.mainQuest = null;
-    }
-  }
-
-  public acceptRandomSideQuest() {
-    const roll = Math.floor(Math.random() * 4);
-    if (roll === 0) {
-      this.sideQuest = {
-        id: `side_${Date.now()}`,
+  private initQuests() {
+    this.mainQuest = {
+      id: 'main_1',
+      kind: 'main',
+      title: 'Street Hustle',
+      desc: 'Earn $300 in cash or crack a safe.',
+      type: 'earn',
+      progress: 0,
+      target: 300,
+      rewardCash: 180,
+      rewardRep: 15,
+      completed: false,
+    };
+    this.sideQuests = [
+      {
+        id: 'side_smash',
         kind: 'side',
-        title: 'Demolition Crew',
-        desc: 'Destroy 8 objects/walls/crates anywhere',
+        title: 'Property Damage',
+        desc: 'Break 8 street props or crates.',
         type: 'smash_props',
         progress: 0,
         target: 8,
-        rewardCash: 115,
+        rewardCash: 95,
+        rewardRep: 8,
         completed: false,
-      };
-    } else if (roll === 1) {
-      // Spawn a marked bounty gangster!
-      const bx = (26 + Math.random() * 28) * TILE_SIZE;
-      const by = (46 + Math.random() * 14) * TILE_SIZE;
-      const bounty: Actor = {
-        id: this.nextId++,
-        x: bx,
-        y: by,
-        vx: 0,
-        vy: 0,
-        radius: 12,
-        angle: 0,
-        hp: 135,
-        maxHp: 135,
-        armor: 15,
-        speed: 120,
-        faction: 'gang',
-        isPlayer: false,
-        isBounty: true,
-        bodyColor: '#c68642',
-        shirtColor: '#9e1c1c',
-        hatColor: '#ffd166',
-        hairColor: '#1a1a1f',
-        sunglasses: true,
-        walkPhase: 0,
-        swingTimer: 0,
-        hurtTimer: 0,
-        fireCooldown: 0.7,
-        meleeCooldown: 0,
-        dashTimer: 0,
-        dashCooldown: 0,
-        aiState: 'wander',
-        aiTimer: 2,
-        hostileToPlayer: true,
-        weapon: 'shotgun',
-        vehicleId: null,
-        dead: false,
-      };
-      this.actors.push(bounty);
-      this.sideQuest = {
-        id: `side_${Date.now()}`,
+      },
+      {
+        id: 'side_safe',
         kind: 'side',
-        title: 'Bounty Contract',
-        desc: 'Eliminate the marked TARGET gangster',
-        type: 'bounty',
+        title: 'Crack a Safe',
+        desc: 'Enter a building and crack any safe.',
+        type: 'loot_safe',
         progress: 0,
         target: 1,
-        rewardCash: 175,
-        targetActorId: bounty.id,
-        targetX: bounty.x,
-        targetY: bounty.y,
+        rewardCash: 160,
+        rewardRep: 12,
         completed: false,
-      };
-    } else if (roll === 2) {
-      const tx = 50.5 * TILE_SIZE;
-      const ty = 29.5 * TILE_SIZE;
-      this.sideQuest = {
-        id: `side_${Date.now()}`,
-        kind: 'side',
-        title: 'Express Courier',
-        desc: 'Deliver package to Downtown Clinic marker',
-        type: 'delivery',
-        progress: 0,
-        target: 1,
-        rewardCash: 135,
-        targetX: tx,
-        targetY: ty,
-        completed: false,
-      };
-    } else {
-      this.sideQuest = {
-        id: `side_${Date.now()}`,
-        kind: 'side',
-        title: 'ATM Heist',
-        desc: 'Crack open any ATM machine in the city',
-        type: 'atm_heist',
-        progress: 0,
-        target: 1,
-        rewardCash: 140,
-        completed: false,
-      };
-    }
-    this.showToast(`NEW CONTRACT: ${this.sideQuest.title} (+$${this.sideQuest.rewardCash})`);
-    this.pushHud();
-  }
-
-  private advanceQuest(type: Quest['type'], amount = 1, actorId?: number) {
-    const check = (q: Quest | null, isMain: boolean) => {
-      if (!q || q.completed || q.type !== type) return;
-      if (type === 'bounty' && q.targetActorId && actorId !== q.targetActorId) return;
-      q.progress = Math.min(q.target, q.progress + amount);
-      if (q.progress >= q.target) {
-        q.completed = true;
-        this.cash += q.rewardCash;
-        this.earnedTotal += q.rewardCash;
-        audio.victory();
-        this.showToast(`✅ ${q.title} COMPLETE! +$${q.rewardCash}`);
-        if (isMain) {
-          this.mainQuestStage++;
-          this.setupMainQuest();
-        } else {
-          this.sideQuest = null;
-        }
-      }
-    };
-    check(this.mainQuest, true);
-    check(this.sideQuest, false);
-  }
-
-  public getShopItems(st: Station): ShopItem[] {
-    if (st.type === 'gun_shop') {
-      return [
-        { id: 'w_bat', name: 'Baseball Bat', icon: '🏏', desc: 'Strong melee & breaks wood fast', price: WEAPONS.bat.price, owned: this.ownedWeapons.includes('bat') },
-        { id: 'w_pistol', name: 'Pistol (∞ Ammo)', icon: '🔫', desc: 'Reliable sidearm, infinite ammo', price: WEAPONS.pistol.price, owned: this.ownedWeapons.includes('pistol') },
-        { id: 'w_shotgun', name: 'Shotgun +12', icon: '💥', desc: '6-pellet blast, shreds walls', price: WEAPONS.shotgun.price, owned: this.ownedWeapons.includes('shotgun') },
-        { id: 'w_smg', name: 'SMG +48', icon: '🔥', desc: 'Rapid-fire street sweeper', price: WEAPONS.smg.price, owned: this.ownedWeapons.includes('smg') },
-        { id: 'ammo_pack', name: 'Ammo Crate', icon: '📦', desc: '+10 Shotgun, +36 SMG, +2 Rocket', price: 65 },
-        { id: 'grenade_pack', name: '2x Grenades', icon: '💣', desc: 'Heavy wall-breaching bombs', price: 55 },
-      ];
-    }
-    if (st.type === 'black_market') {
-      return [
-        { id: 'w_rocket', name: 'Rocket Launcher', icon: '🚀', desc: 'Demolish brick walls & bosses', price: WEAPONS.rocket.price, owned: this.ownedWeapons.includes('rocket') },
-        { id: 'grenade_big', name: '4x Frag Bombs', icon: '💣', desc: 'Bulk discount explosives', price: 85 },
-        { id: 'ammo_pack', name: 'Heavy Ammo', icon: '📦', desc: '+10 Shotgun, +36 SMG, +2 Rocket', price: 55 },
-      ];
-    }
-    if (st.type === 'clinic') {
-      return [
-        { id: 'heal', name: 'Full Heal', icon: '❤️', desc: 'Restore 100% HP immediately', price: 45 },
-        { id: 'armor', name: 'Kevlar Vest', icon: '🛡️', desc: '+50 Armor protection', price: 75 },
-      ];
-    }
-    if (st.type === 'scrap_yard') {
-      return [
-        { id: 'sell_scrap', name: `Sell All Scrap (${this.scrap})`, icon: '💵', desc: `$5 per scrap brick you scavenged`, price: 0 },
-      ];
-    }
-    if (st.type === 'chop_shop') {
-      return [
-        { id: 'repair_car', name: 'Repair Nearest Car', icon: '🔧', desc: 'Restore 100% vehicle HP', price: 55 },
-        { id: 'armor_car', name: 'Reinforced Bumper', icon: '🛡️', desc: 'Smash brick walls at high speed', price: 140 },
-      ];
-    }
-    // work_board
-    return [
-      { id: 'take_quest', name: 'New Side Contract', icon: '📋', desc: 'Random bounty, delivery, heist or demo job', price: 0 },
-      { id: 'quick_shift', name: 'Quick Street Shift', icon: '💼', desc: 'Trade 10 HP stamina for +$55 cash', price: 0 },
-      { id: 'hire_ally', name: 'Hire Bodyguard', icon: '🤝', desc: 'Armed ally follows & fights with you', price: 90 },
+      },
     ];
   }
 
-  public buyShopItem(itemId: string) {
-    if (!this.activeStation) return;
-    const items = this.getShopItems(this.activeStation);
-    const item = items.find((i) => i.id === itemId);
-    if (!item) return;
-
-    if (itemId === 'sell_scrap') {
-      if (this.scrap <= 0) {
-        this.showToast('No scrap to sell! Smash crates, walls or trees.');
-        return;
-      }
-      const payout = this.scrap * 5;
-      this.cash += payout;
-      this.earnedTotal += payout;
-      this.scrap = 0;
-      audio.pickup(true);
-      this.advanceQuest('earn', payout);
-      this.showToast(`Sold scrap for +$${payout}!`);
-      this.onOpenStation(this.activeStation, this.getShopItems(this.activeStation));
-      return;
+  public setAppearance(app: CharacterAppearance) {
+    this.appearance = { ...app };
+    if (this.player) {
+      this.player.appearance = { ...app };
+      this.player.name = app.name;
+      this.player.bodyColor = app.skinColor;
+      this.player.shirtColor = app.topColor;
     }
-
-    if (itemId === 'take_quest') {
-      this.acceptRandomSideQuest();
-      this.closeOverlay();
-      return;
-    }
-
-    if (itemId === 'quick_shift') {
-      if (this.player.hp <= 20) {
-        this.showToast('Too injured to work! Visit Clinic.');
-        return;
-      }
-      this.player.hp -= 10;
-      this.cash += 55;
-      this.earnedTotal += 55;
-      audio.pickup(true);
-      this.advanceQuest('earn', 55);
-      this.showToast('Shift complete! +$55 cash');
-      this.pushHud();
-      return;
-    }
-
-    if (this.cash < item.price && !(item.owned && itemId.startsWith('w_'))) {
-      this.showToast(`Not enough cash! Need $${item.price}`);
-      return;
-    }
-
-    if (itemId.startsWith('w_')) {
-      const wid = itemId.slice(2) as WeaponId;
-      if (this.ownedWeapons.includes(wid)) {
-        this.player.weapon = wid;
-        this.showToast(`Equipped ${WEAPONS[wid].name}`);
-      } else {
-        this.cash -= item.price;
-        this.ownedWeapons.push(wid);
-        this.player.weapon = wid;
-        if (wid === 'shotgun') this.ammo.shotgun += 12;
-        if (wid === 'smg') this.ammo.smg += 48;
-        if (wid === 'rocket') this.ammo.rocket += 4;
-        audio.pickup(true);
-        this.advanceQuest('buy_weapon', 1);
-        this.showToast(`Bought ${WEAPONS[wid].name}!`);
-      }
-    } else if (itemId === 'ammo_pack') {
-      this.cash -= item.price;
-      this.ammo.shotgun += 10;
-      this.ammo.smg += 36;
-      this.ammo.rocket += 2;
-      audio.pickup(false);
-      this.showToast('Ammo restocked!');
-    } else if (itemId === 'grenade_pack') {
-      this.cash -= item.price;
-      this.grenades += 2;
-      audio.pickup(false);
-      this.showToast('+2 Grenades!');
-    } else if (itemId === 'grenade_big') {
-      this.cash -= item.price;
-      this.grenades += 4;
-      audio.pickup(false);
-      this.showToast('+4 Frag Bombs!');
-    } else if (itemId === 'heal') {
-      this.cash -= item.price;
-      this.player.hp = this.player.maxHp;
-      audio.pickup(false);
-      this.showToast('HP fully restored!');
-    } else if (itemId === 'armor') {
-      this.cash -= item.price;
-      this.player.armor = Math.min(100, this.player.armor + 50);
-      audio.pickup(false);
-      this.showToast('+50 Armor equipped!');
-    } else if (itemId === 'repair_car' || itemId === 'armor_car') {
-      const v = this.getPlayerVehicle() ?? this.findNearestVehicle(this.player.x, this.player.y, 180);
-      if (!v) {
-        this.showToast('Bring a car closer to Chop Shop!');
-        return;
-      }
-      this.cash -= item.price;
-      if (itemId === 'repair_car') {
-        v.hp = v.maxHp;
-        this.showToast(`${VEHICLE_SPECS[v.type].label} repaired!`);
-      } else {
-        v.ramPower = Math.max(v.ramPower + 1.2, 2.5);
-        v.maxHp += 100;
-        v.hp = v.maxHp;
-        this.showToast('Ramming Bumper upgraded!');
-      }
-      audio.carToggle();
-    } else if (itemId === 'hire_ally') {
-      this.cash -= item.price;
-      this.actors.push({
-        id: this.nextId++,
-        x: this.player.x + 28,
-        y: this.player.y,
-        vx: 0,
-        vy: 0,
-        radius: 11,
-        angle: 0,
-        hp: 110,
-        maxHp: 110,
-        armor: 25,
-        speed: 170,
-        faction: 'player',
-        isPlayer: false,
-        isFollower: true,
-        bodyColor: '#e0ac69',
-        shirtColor: '#2ea043',
-        hatColor: '#1b4d27',
-        hairColor: '#241910',
-        sunglasses: true,
-        walkPhase: 0,
-        swingTimer: 0,
-        hurtTimer: 0,
-        fireCooldown: 0.4,
-        meleeCooldown: 0,
-        dashTimer: 0,
-        dashCooldown: 0,
-        aiState: 'follow',
-        aiTimer: 0,
-        hostileToPlayer: false,
-        weapon: 'pistol',
-        vehicleId: null,
-        dead: false,
-      });
-      audio.pickup(true);
-      this.showToast('Bodyguard hired! They will follow & fight.');
-    }
-
-    this.onOpenStation(this.activeStation, this.getShopItems(this.activeStation));
-    this.pushHud();
   }
 
-  public closeOverlay() {
-    this.activeStation = null;
-    this.mode = 'playing';
-    this.pushHud();
-  }
-
-  public startNewGame(newSeed?: number) {
-    if (newSeed !== undefined) this.seed = newSeed;
+  public startNewGame(slot = this.activeSlot) {
+    this.activeSlot = slot;
+    this.seed = Math.floor(Math.random() * 899999) + 100000;
     this.loadWorld(this.seed);
     this.mode = 'playing';
-    this.showToast('Start bare-handed! Work, smash crates, rob ATMs & arm up!');
+    this.banner('WELCOME TO BAYSHORE — v4.0 OPEN WORLD');
+    this.saveToSlot(slot);
     this.pushHud();
   }
 
-  public showToast(msg: string) {
-    this.toastTimer = 3.2;
-    this.onToast(msg);
+  public resumeGame() {
+    this.mode = 'playing';
+    this.pushHud();
   }
 
-  private triggerRandomEvent() {
-    const roll = Math.floor(Math.random() * 3);
-    if (roll === 0) {
-      // Supply Drop!
-      const sx = (25 + Math.random() * 32) * TILE_SIZE;
-      const sy = (25 + Math.random() * 32) * TILE_SIZE;
-      this.spawnPickup(sx, sy, 'cash', 120);
-      this.spawnPickup(sx + 18, sy, 'ammo', 1);
-      this.spawnPickup(sx - 18, sy, 'grenade', 2);
-      this.spawnPickup(sx, sy + 18, 'armor', 1);
-      this.eventBanner = 'SUPPLY DROP landed nearby! Grab the loot!';
-      this.spawnBurst(sx, sy, '#ffd166', 14, 1.4);
-    } else if (roll === 1) {
-      // Gang vs Cops Turf War!
-      const ex = (35 + Math.random() * 14) * TILE_SIZE;
-      const ey = (35 + Math.random() * 14) * TILE_SIZE;
-      for (let i = 0; i < 2; i++) {
-        this.actors.push({
-          id: this.nextId++,
-          x: ex + i * 24,
-          y: ey,
+  public setMode(mode: HudSnapshot['mode']) {
+    this.mode = mode;
+    this.pushHud();
+  }
+
+  public getSaveSlotsMeta(): SaveSlotMeta[] {
+    const out: SaveSlotMeta[] = [];
+    for (let i = 1; i <= 3; i++) {
+      try {
+        const raw = localStorage.getItem(`${META_PREFIX}${i}`);
+        if (raw) {
+          out.push(JSON.parse(raw) as SaveSlotMeta);
+          continue;
+        }
+      } catch {
+        // ignore bad meta
+      }
+      out.push({
+        slot: i,
+        empty: true,
+        name: 'EMPTY SLOT',
+        day: 1,
+        cash: 0,
+        district: '-',
+        repLabel: '-',
+        weaponLevel: 1,
+        seed: 0,
+        updatedAt: 0,
+      });
+    }
+    return out;
+  }
+
+  public saveToSlot(slot = this.activeSlot): boolean {
+    try {
+      const tx = Math.max(0, Math.min(WORLD_W - 1, Math.floor(this.player.x / TILE_SIZE)));
+      const ty = Math.max(0, Math.min(WORLD_H - 1, Math.floor(this.player.y / TILE_SIZE)));
+      const district = DISTRICT_NAMES[this.tiles[ty][tx].district];
+      const payload = {
+        seed: this.seed,
+        px: this.player.x,
+        py: this.player.y,
+        hp: this.player.hp,
+        maxHp: this.player.maxHp,
+        armor: this.player.armor,
+        cash: this.cash,
+        scrap: this.scrap,
+        medkits: this.medkits,
+        grenades: this.grenades,
+        reputation: this.reputation,
+        weaponLevel: this.weaponLevel,
+        kills: this.kills,
+        destroyedProps: this.destroyedProps,
+        ownedWeapons: this.ownedWeapons,
+        activeWeapon: this.activeWeapon,
+        ammo: this.ammo,
+        stats: this.stats,
+        level: this.level,
+        xp: this.xp,
+        xpNext: this.xpNext,
+        dayTime: this.dayTime,
+        dayNumber: this.dayNumber,
+        appearance: this.appearance,
+        mainQuest: this.mainQuest,
+        sideQuests: this.sideQuests,
+      };
+      const meta: SaveSlotMeta = {
+        slot,
+        empty: false,
+        name: this.appearance.name || 'DRIFTER',
+        day: this.dayNumber,
+        cash: Math.floor(this.cash),
+        district,
+        repLabel: this.repLabel(),
+        weaponLevel: this.weaponLevel,
+        seed: this.seed,
+        updatedAt: Date.now(),
+      };
+      localStorage.setItem(`${SAVE_PREFIX}${slot}`, JSON.stringify(payload));
+      localStorage.setItem(`${META_PREFIX}${slot}`, JSON.stringify(meta));
+      this.activeSlot = slot;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public loadFromSlot(slot: number): boolean {
+    try {
+      const raw = localStorage.getItem(`${SAVE_PREFIX}${slot}`);
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      this.activeSlot = slot;
+      if (d.appearance) this.appearance = { ...DEFAULT_APPEARANCE, ...d.appearance };
+      this.loadWorld(d.seed || this.seed);
+      this.player.x = d.px ?? this.player.x;
+      this.player.y = d.py ?? this.player.y;
+      this.player.maxHp = d.maxHp ?? 120;
+      this.player.hp = Math.min(this.player.maxHp, d.hp ?? 120);
+      this.player.armor = d.armor ?? 10;
+      this.cash = d.cash ?? 160;
+      this.scrap = d.scrap ?? 14;
+      this.medkits = d.medkits ?? 2;
+      this.grenades = d.grenades ?? 3;
+      this.reputation = d.reputation ?? 0;
+      this.weaponLevel = d.weaponLevel ?? 1;
+      this.kills = d.kills ?? 0;
+      this.destroyedProps = d.destroyedProps ?? 0;
+      if (Array.isArray(d.ownedWeapons)) this.ownedWeapons = d.ownedWeapons;
+      if (d.activeWeapon && WEAPONS[d.activeWeapon as WeaponId]) {
+        this.activeWeapon = d.activeWeapon;
+        this.player.weapon = d.activeWeapon;
+      }
+      if (d.ammo) this.ammo = { ...this.ammo, ...d.ammo };
+      if (d.stats) this.stats = { ...this.stats, ...d.stats };
+      this.level = d.level ?? 1;
+      this.xp = d.xp ?? 0;
+      this.xpNext = d.xpNext ?? 100;
+      this.dayTime = d.dayTime ?? 0.34;
+      this.dayNumber = d.dayNumber ?? 1;
+      if (d.mainQuest) this.mainQuest = d.mainQuest;
+      if (Array.isArray(d.sideQuests)) this.sideQuests = d.sideQuests;
+      this.mode = 'playing';
+      this.banner(`LOADED SLOT ${slot}`);
+      this.pushHud();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public deleteSlot(slot: number) {
+    localStorage.removeItem(`${SAVE_PREFIX}${slot}`);
+    localStorage.removeItem(`${META_PREFIX}${slot}`);
+    this.pushHud();
+  }
+
+  private repLabel(): string {
+    if (this.reputation >= 45) return 'LEGEND';
+    if (this.reputation >= 20) return 'HERO';
+    if (this.reputation <= -45) return 'MENACE';
+    if (this.reputation <= -20) return 'OUTLAW';
+    return 'NEUTRAL';
+  }
+
+  private gainXp(amount: number) {
+    this.xp += amount;
+    while (this.xp >= this.xpNext) {
+      this.xp -= this.xpNext;
+      this.level++;
+      this.xpNext = Math.floor(this.xpNext * 1.25 + 40);
+      this.player.maxHp += 10;
+      this.player.hp = this.player.maxHp;
+      this.floatText(this.player.x, this.player.y - 36, `LEVEL ${this.level}!`, '#facc15');
+      audio.skill();
+    }
+  }
+
+  private trainStat(stat: keyof CharacterStats, amount: number) {
+    const prev = Math.floor(this.stats[stat]);
+    this.stats[stat] = +(this.stats[stat] + amount).toFixed(2);
+    if (Math.floor(this.stats[stat]) > prev) {
+      if (stat === 'end') this.player.maxHp += 6;
+      this.floatText(this.player.x, this.player.y - 34, `+1 ${stat.toUpperCase()}`, '#38bdf8');
+      this.gainXp(20);
+    }
+  }
+
+  private banner(msg: string, sec = 3.8) {
+    this.eventBanner = msg;
+    this.eventBannerTimer = sec;
+  }
+
+  private floatText(x: number, y: number, text: string, color: string) {
+    this.floatTexts.push({ x, y, vy: -34, text, color, life: 1.0, maxLife: 1.0 });
+    if (this.floatTexts.length > 36) this.floatTexts.shift();
+  }
+
+  private spawnParticles(x: number, y: number, color: string, count: number, speed = 110, smoke = false) {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
+      const ang = Math.random() * Math.PI * 2;
+      const spd = speed * (0.35 + Math.random() * 0.75);
+      this.particles.push({
+        x,
+        y,
+        z: 4 + Math.random() * 6,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: 45 + Math.random() * 65,
+        size: smoke ? 5 + Math.random() * 5 : 2 + Math.random() * 3,
+        color,
+        life: smoke ? 0.55 + Math.random() * 0.35 : 0.28 + Math.random() * 0.32,
+        maxLife: 0.7,
+        gravity: smoke ? -20 : 210,
+        isSmoke: smoke,
+      });
+    }
+  }
+
+  private addSpeech(a: Actor, text: string, icon: EmotionIcon = '', dur = 2.6) {
+    if (a.speechCooldown && a.speechCooldown > 0 && !icon) return;
+    a.speech = text;
+    a.speechTimer = dur;
+    a.speechCooldown = 5;
+    if (icon) {
+      a.emotion = icon;
+      a.emotionTimer = dur + 0.5;
+    }
+  }
+
+  private pickRandom<T>(arr: readonly T[]): T {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  private tileAtWorld(wx: number, wy: number): Tile | null {
+    const tx = Math.floor(wx / TILE_SIZE);
+    const ty = Math.floor(wy / TILE_SIZE);
+    if (tx < 0 || ty < 0 || tx >= WORLD_W || ty >= WORLD_H) return null;
+    return this.tiles[ty][tx];
+  }
+
+  private isSolidAt(wx: number, wy: number, ignoreActor?: boolean): boolean {
+    const t = this.tileAtWorld(wx, wy);
+    if (!t) return true;
+    if (t.ground === 'water') return true;
+    if (t.solid) return true;
+    if (!ignoreActor) return false;
+    return false;
+  }
+
+  public step(dt: number) {
+    dt = Math.min(0.045, dt);
+    this.time += dt;
+
+    // FPS tracking
+    this.fpsAccum += dt;
+    this.fpsFrames++;
+    if (this.fpsAccum >= 0.5) {
+      this.fpsValue = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsAccum = 0;
+      this.fpsFrames = 0;
+    }
+
+    // Gentle camera pan on title screen so the live city breathes behind UI
+    if (this.mode === 'title' || this.mode === 'customizer' || this.mode === 'saves') {
+      this.dayTime = (this.dayTime + dt * 0.004) % 1;
+      const targetX = this.player.x + Math.sin(this.time * 0.18) * 180 - this.vw / 2;
+      const targetY = this.player.y + Math.cos(this.time * 0.14) * 110 - this.vh / 2;
+      this.camX += (targetX - this.camX) * dt * 2;
+      this.camY += (targetY - this.camY) * dt * 2;
+      this.updateVehicles(dt, false);
+      this.updateRoofs(dt);
+      return;
+    }
+
+    if (this.mode !== 'playing') return;
+
+    // Day/night & dynamic weather
+    this.dayTime += dt * 0.0055;
+    if (this.dayTime >= 1) {
+      this.dayTime -= 1;
+      this.dayNumber++;
+      this.saveToSlot(this.activeSlot);
+    }
+    this.updateWeather(dt);
+
+    // Sample inputs
+    const inp = this.input.sample(this.camX, this.camY);
+
+    if (this.eventBannerTimer > 0) {
+      this.eventBannerTimer -= dt;
+      if (this.eventBannerTimer <= 0) this.eventBanner = null;
+    }
+    if (this.skillCd > 0) this.skillCd = Math.max(0, this.skillCd - dt);
+    if (this.thunderFlash > 0) this.thunderFlash = Math.max(0, this.thunderFlash - dt * 2.5);
+
+    this.updateTileCooldowns(dt);
+    this.updatePlayer(dt, inp);
+    this.updateVehicles(dt, true, inp);
+    this.updateActors(dt);
+    this.updateProjectiles(dt);
+    this.updatePickups(dt);
+    this.updateParticles(dt);
+    this.updateWantedAndWitnesses(dt);
+    this.updateRandomEvents(dt);
+    this.updateRoofs(dt);
+    this.updateContextAction();
+
+    // Auto-save every 45s
+    this.autoSaveTimer -= dt;
+    if (this.autoSaveTimer <= 0) {
+      this.autoSaveTimer = 45;
+      this.saveToSlot(this.activeSlot);
+    }
+
+    // Smooth camera follow
+    const lookX = this.player.vehicleId ? Math.cos(this.player.angle) * 55 : 0;
+    const lookY = this.player.vehicleId ? Math.sin(this.player.angle) * 55 : 0;
+    const desiredX = this.player.x + lookX - this.vw / 2;
+    const desiredY = this.player.y + lookY - this.vh / 2;
+    this.camX += (desiredX - this.camX) * Math.min(1, dt * 8);
+    this.camY += (desiredY - this.camY) * Math.min(1, dt * 8);
+    this.camX = Math.max(0, Math.min(WORLD_W * TILE_SIZE - this.vw, this.camX));
+    this.camY = Math.max(0, Math.min(WORLD_H * TILE_SIZE - this.vh, this.camY));
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 24);
+
+    // Push throttled HUD updates
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) {
+      this.hudTimer = 0.08;
+      this.pushHud();
+    }
+  }
+
+  private updateWeather(dt: number) {
+    this.weatherTimer -= dt;
+    if (this.weatherTimer <= 0) {
+      this.weatherTimer = 65 + Math.random() * 75;
+      const roll = Math.random();
+      this.weather = roll < 0.56 ? 'clear' : roll < 0.78 ? 'rain' : roll < 0.9 ? 'fog' : 'storm';
+    }
+    const rainLevel = this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.55 : 0;
+    audio.setRainLevel(rainLevel);
+    if (this.weather === 'storm' && Math.random() < dt * 0.09) {
+      this.thunderFlash = 0.65;
+      audio.thunder();
+    }
+  }
+
+  private updateTileCooldowns(dt: number) {
+    // Only sweep around player radius for speed
+    const ptx = Math.floor(this.player.x / TILE_SIZE);
+    const pty = Math.floor(this.player.y / TILE_SIZE);
+    for (let dy = -16; dy <= 16; dy++) {
+      for (let dx = -16; dx <= 16; dx++) {
+        const t = this.tiles[pty + dy]?.[ptx + dx];
+        if (!t) continue;
+        if (t.lootCooldown && t.lootCooldown > 0) t.lootCooldown = Math.max(0, t.lootCooldown - dt);
+        if (t.burning && t.burning > 0) {
+          t.burning = Math.max(0, t.burning - dt);
+          if (Math.random() < dt * 2) {
+            this.spawnParticles((ptx + dx) * TILE_SIZE + 16, (pty + dy) * TILE_SIZE + 16, '#fb923c', 1, 40, true);
+          }
+        }
+      }
+    }
+  }
+
+  private updateRoofs(dt: number) {
+    const pt = this.tileAtWorld(this.player.x, this.player.y);
+    const insideId = this.player.vehicleId === null ? pt?.buildingId ?? -1 : -1;
+    let bName: string | null = null;
+    for (const b of this.buildings) {
+      const target = b.id === insideId ? 0 : 1;
+      b.roofAlpha += (target - b.roofAlpha) * Math.min(1, dt * 8.5);
+      if (Math.abs(target - b.roofAlpha) < 0.02) b.roofAlpha = target;
+      if (b.id === insideId) bName = b.name;
+    }
+    this.currentBuildingName = bName;
+  }
+
+  private updatePlayer(dt: number, inp: ReturnType<InputManager['sample']>) {
+    const p = this.player;
+    if (p.dead) return;
+
+    p.fireCooldown = Math.max(0, p.fireCooldown - dt);
+    p.meleeCooldown = Math.max(0, p.meleeCooldown - dt);
+    p.swingTimer = Math.max(0, p.swingTimer - dt);
+    p.hurtTimer = Math.max(0, p.hurtTimer - dt);
+    p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+    p.dashTimer = Math.max(0, p.dashTimer - dt);
+    this.energy = Math.min(100, this.energy + dt * (14 + this.stats.end * 0.4));
+
+    // Weapon selection / cycling
+    if (inp.weaponCycle !== 0) {
+      const idx = this.ownedWeapons.indexOf(this.activeWeapon);
+      const next = (idx + inp.weaponCycle + this.ownedWeapons.length) % this.ownedWeapons.length;
+      this.activeWeapon = this.ownedWeapons[next];
+      p.weapon = this.activeWeapon;
+    }
+    if (inp.selectWeaponIdx >= 0 && inp.selectWeaponIdx < this.ownedWeapons.length) {
+      this.activeWeapon = this.ownedWeapons[inp.selectWeaponIdx];
+      p.weapon = this.activeWeapon;
+    }
+
+    // Heal / Craft / Skill
+    if (inp.healPressed && this.medkits > 0 && p.hp < p.maxHp) {
+      this.medkits--;
+      p.hp = Math.min(p.maxHp, p.hp + 55);
+      this.floatText(p.x, p.y - 26, '+55 HP', '#22c55e');
+      audio.heal();
+    }
+    if (inp.craftPressed) {
+      this.openCraft();
+    }
+    if (inp.skillPressed && this.skillCd <= 0) {
+      this.skillCd = this.skillMaxCd;
+      p.hp = Math.min(p.maxHp, p.hp + 20);
+      p.armor = Math.min(100, p.armor + 25);
+      this.energy = 100;
+      p.buffTimer = 8;
+      this.floatText(p.x, p.y - 30, 'ADRENALINE!', '#facc15');
+      this.spawnParticles(p.x, p.y, '#facc15', 14, 150);
+      audio.skill();
+    }
+
+    // Context interact button (E or mobile context button)
+    if (inp.usePressed) {
+      this.handleContextInteract();
+    }
+
+    if (p.vehicleId !== null) {
+      // Driving handled inside updateVehicles
+      const v = this.vehicles.find((veh) => veh.id === p.vehicleId);
+      if (v) {
+        p.x = v.x;
+        p.y = v.y;
+        p.angle = v.angle;
+      }
+      return;
+    }
+
+    // On-foot movement
+    const agiBonus = 1 + Math.min(0.45, (this.stats.agi - 5) * 0.02);
+    const buffMult = p.buffTimer && p.buffTimer > 0 ? 1.25 : 1;
+    if (p.buffTimer && p.buffTimer > 0) p.buffTimer -= dt;
+    let spd = p.speed * agiBonus * buffMult;
+
+    if (inp.dashPressed && p.dashCooldown <= 0 && this.energy >= 24) {
+      this.energy -= 24;
+      p.dashTimer = 0.22;
+      p.dashCooldown = 0.65;
+      audio.dash();
+      this.trainStat('agi', 0.08);
+    }
+    if (p.dashTimer > 0) spd *= 2.4;
+
+    p.vx = inp.moveX * spd;
+    p.vy = inp.moveY * spd;
+    this.moveActorWithCollision(p, dt);
+
+    if (Math.hypot(p.vx, p.vy) > 10) {
+      p.walkPhase += dt * (p.dashTimer > 0 ? 22 : 12);
+    }
+
+    // Aiming angle (drag-to-aim right stick takes priority)
+    if (inp.aimActive) {
+      p.angle = Math.atan2(inp.aimY, inp.aimX);
+    } else if (inp.mouseActive) {
+      p.angle = Math.atan2(inp.mouseWorldY - p.y, inp.mouseWorldX - p.x);
+    } else if (Math.hypot(inp.moveX, inp.moveY) > 0.2) {
+      p.angle = Math.atan2(inp.moveY, inp.moveX);
+    }
+
+    // Open nearby door automatically when walking through it
+    const curTile = this.tileAtWorld(p.x, p.y);
+    if (curTile && curTile.prop === 'door' && !curTile.isDoorOpen) {
+      curTile.isDoorOpen = true;
+      audio.door();
+    }
+
+    // Firing: PC mouse hold OR mobile right-stick release-to-fire
+    const wDef = WEAPONS[this.activeWeapon];
+    if (inp.meleePressed) {
+      this.performMelee(p, this.activeWeapon === 'katana' || this.activeWeapon === 'bat' || this.activeWeapon === 'pipe' ? this.activeWeapon : 'fists');
+    }
+    if (inp.bombPressed && this.grenades > 0) {
+      this.grenades--;
+      this.spawnProjectile(p, p.angle, 'molotov', true);
+      audio.dash();
+    }
+    const wantsFire = inp.fireHeld || inp.releaseFirePressed;
+    if (wantsFire && p.fireCooldown <= 0) {
+      if (wDef.speed === 0) {
+        this.performMelee(p, this.activeWeapon);
+      } else {
+        this.fireWeapon(p, this.activeWeapon);
+      }
+    }
+  }
+
+  private performMelee(a: Actor, weaponId: WeaponId) {
+    if (a.meleeCooldown > 0) return;
+    const w = WEAPONS[weaponId];
+    a.meleeCooldown = 1 / w.fireRate;
+    a.swingTimer = 0.16;
+    audio.melee();
+
+    const strMult = a.isPlayer ? 1 + (this.stats.str - 5) * 0.06 : 1;
+    const lvMult = a.isPlayer ? 1 + (this.weaponLevel - 1) * 0.16 : 1;
+    const dmg = w.damage * strMult * lvMult;
+    const reach = w.range;
+    const hx = a.x + Math.cos(a.angle) * (reach * 0.65);
+    const hy = a.y + Math.sin(a.angle) * (reach * 0.65);
+
+    // Hit props / walls / punching bags
+    const t = this.tileAtWorld(hx, hy);
+    if (t && t.prop !== 'none') {
+      if (t.prop === 'punching_bag' && a.isPlayer) {
+        this.trainStat('str', 0.25);
+        this.trainStat('end', 0.15);
+        this.spawnParticles(hx, hy, '#ef4444', 5, 70);
+        this.floatText(hx, hy - 14, '+STR', '#facc15');
+        return;
+      }
+      this.damageTile(Math.floor(hx / TILE_SIZE), Math.floor(hy / TILE_SIZE), dmg * w.wallMult, a.isPlayer);
+    }
+
+    // Hit actors
+    for (const target of this.actors) {
+      if (target.id === a.id || target.dead || target.vehicleId !== null) continue;
+      if (Math.hypot(target.x - hx, target.y - hy) <= reach * 0.6 + target.radius) {
+        this.damageActor(target, dmg, a);
+        if (a.isPlayer) {
+          this.trainStat('str', 0.12);
+          if (target.faction === 'citizen' || target.faction === 'cop') {
+            this.reportCrime(target.x, target.y, target.faction === 'cop' ? 2 : 1);
+          }
+        }
+      }
+    }
+  }
+
+  private fireWeapon(a: Actor, weaponId: WeaponId) {
+    const w = WEAPONS[weaponId];
+    if (a.isPlayer && w.ammoCost > 0) {
+      if ((this.ammo[weaponId] ?? 0) < w.ammoCost) {
+        this.floatText(a.x, a.y - 26, 'OUT OF AMMO', '#ef4444');
+        a.fireCooldown = 0.25;
+        return;
+      }
+      this.ammo[weaponId] -= w.ammoCost;
+    }
+
+    a.fireCooldown = 1 / w.fireRate;
+    if (a.isPlayer) this.shake = Math.min(10, this.shake + w.recoil);
+
+    const soundMap: Record<string, Parameters<typeof audio.shoot>[0]> = {
+      shotgun: 'shotgun', rocket: 'rocket', smg: 'smg', rifle: 'smg', taser: 'taser', flame: 'flame',
+    };
+    audio.shoot(soundMap[weaponId] || 'pistol');
+
+    for (let i = 0; i < w.pellets; i++) {
+      const ang = a.angle + (Math.random() - 0.5) * w.spread;
+      this.spawnProjectile(a, ang, weaponId, false);
+    }
+    this.spawnParticles(a.x + Math.cos(a.angle) * 16, a.y + Math.sin(a.angle) * 16, '#fef08a', 3, 90);
+
+    if (a.isPlayer && weaponId !== 'taser') {
+      this.reportCrime(a.x, a.y, weaponId === 'rocket' ? 3 : 1);
+    }
+  }
+
+  private spawnProjectile(owner: Actor, angle: number, weaponId: WeaponId, isGrenade: boolean) {
+    const w = WEAPONS[weaponId];
+    const lvMult = owner.isPlayer ? 1 + (this.weaponLevel - 1) * 0.16 : 1;
+    const speed = isGrenade ? 290 : w.speed;
+    this.projectiles.push({
+      x: owner.x + Math.cos(angle) * 16,
+      y: owner.y + Math.sin(angle) * 16,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      damage: w.damage * lvMult,
+      wallMult: w.wallMult,
+      ownerId: owner.id,
+      ownerFaction: owner.faction,
+      life: Math.max(0.25, w.range / Math.max(120, speed)),
+      maxLife: Math.max(0.25, w.range / Math.max(120, speed)),
+      radius: w.explosive ? 6 : weaponId === 'flame' ? 7 : 3,
+      color: w.color,
+      explosive: w.explosive || 0,
+      isGrenade,
+      isMolotov: weaponId === 'molotov' || isGrenade,
+      isFlame: weaponId === 'flame',
+      isTaser: weaponId === 'taser',
+      stun: w.stun,
+    });
+  }
+
+  private damageTile(tx: number, ty: number, dmg: number, byPlayer: boolean) {
+    const t = this.tiles[ty]?.[tx];
+    if (!t || t.prop === 'none' || t.prop === 'rug') return;
+    t.hp -= dmg;
+    const wx = tx * TILE_SIZE + 16;
+    const wy = ty * TILE_SIZE + 16;
+    this.spawnParticles(wx, wy, '#cbd5e1', 4, 80);
+
+    if (t.hp <= 0) {
+      const prop = t.prop;
+      const meta = PROP_META[prop];
+      t.prop = 'none';
+      t.solid = false;
+      t.hp = 0;
+      audio.smash(meta.material === 'brick' || meta.material === 'steel');
+
+      if (byPlayer) {
+        this.destroyedProps++;
+        this.advanceQuest('smash_props', 1);
+        this.gainXp(6);
+      }
+
+      if (prop === 'barrel_explosive') {
+        this.explode(wx, wy, 96, 130, byPlayer ? this.player : undefined);
+      } else if (prop === 'safe') {
+        this.cash += meta.dropCash || 180;
+        this.advanceQuest('earn', meta.dropCash || 180);
+        this.advanceQuest('loot_safe', 1);
+        this.floatText(wx, wy - 12, `+$${meta.dropCash || 180} SAFE!`, '#facc15');
+        audio.pickup(true);
+        if (byPlayer) this.reportCrime(wx, wy, 2);
+      } else if (meta.dropCash || meta.dropScrap) {
+        if (meta.dropCash) {
+          this.pickups.push({
+            id: this.nextPickupId++, x: wx, y: wy, kind: 'cash', amount: meta.dropCash, bobPhase: 0,
+          });
+        }
+        if (meta.dropScrap) {
+          this.pickups.push({
+            id: this.nextPickupId++, x: wx + 8, y: wy + 6, kind: 'scrap', amount: meta.dropScrap, bobPhase: 1,
+          });
+        }
+      }
+      if (meta.material === 'brick' || meta.material === 'wood') {
+        t.scorch = Math.min(0.45, t.scorch + 0.18);
+      }
+    }
+  }
+
+  private explode(x: number, y: number, radius: number, dmg: number, owner?: Actor) {
+    audio.explosion();
+    this.shake = Math.min(18, this.shake + 11);
+    this.spawnParticles(x, y, '#fb923c', 18, 190);
+    this.spawnParticles(x, y, '#334155', 10, 95, true);
+    this.decals.push({ x, y, w: radius * 0.9, h: radius * 0.7, angle: Math.random() * 3, color: '#0f172a', alpha: 0.4 });
+    if (this.decals.length > 48) this.decals.shift();
+
+    const rTiles = Math.ceil(radius / TILE_SIZE);
+    const ctx = Math.floor(x / TILE_SIZE);
+    const cty = Math.floor(y / TILE_SIZE);
+    for (let dy = -rTiles; dy <= rTiles; dy++) {
+      for (let dx = -rTiles; dx <= rTiles; dx++) {
+        const tx = ctx + dx;
+        const ty = cty + dy;
+        const d = Math.hypot(tx * TILE_SIZE + 16 - x, ty * TILE_SIZE + 16 - y);
+        if (d <= radius) {
+          const t = this.tiles[ty]?.[tx];
+          if (t) {
+            t.scorch = Math.min(0.7, t.scorch + 0.4);
+            if (Math.random() < 0.35) t.burning = 6 + Math.random() * 4;
+            if (t.prop !== 'none') this.damageTile(tx, ty, dmg * 0.9, owner?.isPlayer ?? false);
+          }
+        }
+      }
+    }
+
+    for (const a of this.actors) {
+      if (a.dead) continue;
+      const d = Math.hypot(a.x - x, a.y - y);
+      if (d <= radius + a.radius) {
+        this.damageActor(a, dmg * (1 - d / (radius + 25)), owner);
+      }
+    }
+    for (const v of this.vehicles) {
+      if (v.destroyed) continue;
+      const d = Math.hypot(v.x - x, v.y - y);
+      if (d <= radius + 24) {
+        v.hp -= dmg * 1.1;
+        if (v.hp <= 0) {
+          v.destroyed = true;
+          v.speed = 0;
+          if (v.driverId === this.player.id) this.exitVehicle(this.player, v);
+        }
+      }
+    }
+    if (owner?.isPlayer) this.reportCrime(x, y, 3);
+  }
+
+  private damageActor(target: Actor, dmg: number, attacker?: Actor) {
+    if (target.dead) return;
+    const endReduce = target.isPlayer ? Math.max(0.55, 1 - (this.stats.end - 5) * 0.025) : 1;
+    let remaining = dmg * endReduce;
+    if (target.armor > 0) {
+      const absorbed = Math.min(target.armor, remaining * 0.65);
+      target.armor -= absorbed;
+      remaining -= absorbed;
+    }
+    target.hp -= remaining;
+    target.hurtTimer = 0.14;
+    if (target.isPlayer) audio.hurt();
+
+    this.spawnParticles(target.x, target.y, '#ef4444', 4, 90);
+    if (attacker && target.hp > 0 && !target.isPlayer) {
+      if (target.personality === 'coward' && target.faction === 'citizen') {
+        target.aiState = 'flee';
+        this.addSpeech(target, this.pickRandom(NPC_SPEECH.panic), '!');
+      } else {
+        target.hostileToPlayer = attacker.isPlayer || target.hostileToPlayer;
+        target.aiState = 'attack';
+        if (target.faction === 'gang') this.addSpeech(target, this.pickRandom(NPC_SPEECH.gangTaunt), 'angry');
+      }
+    }
+
+    if (target.hp <= 0) {
+      target.dead = true;
+      target.hp = 0;
+      if (target.isPlayer) {
+        this.mode = 'gameover';
+        this.saveToSlot(this.activeSlot);
+        this.pushHud();
+        return;
+      }
+      if (attacker?.isPlayer) {
+        this.kills++;
+        this.gainXp(target.isBoss ? 180 : 28);
+        if (target.faction === 'gang' || target.isBoss) this.reputation += 3;
+        else if (target.faction === 'citizen' || target.faction === 'cop') this.reputation -= 5;
+        this.advanceQuest('kill_gang', target.faction === 'gang' ? 1 : 0);
+      }
+      this.pickups.push({
+        id: this.nextPickupId++,
+        x: target.x,
+        y: target.y,
+        kind: 'cash',
+        amount: target.isBoss ? 450 : target.isRich ? 95 : 28,
+        bobPhase: 0,
+      });
+      if (Math.random() < 0.35) {
+        this.pickups.push({
+          id: this.nextPickupId++,
+          x: target.x + 10,
+          y: target.y,
+          kind: Math.random() < 0.5 ? 'ammo' : 'medkit',
+          amount: Math.random() < 0.5 ? 10 : 1,
+          bobPhase: 1.5,
+        });
+      }
+      if (target.isBoss) {
+        this.banner('MAYOR VANCE DEFEATED — CITY IS YOURS!', 7);
+        audio.victory();
+      }
+    }
+  }
+
+  private moveActorWithCollision(a: Actor, dt: number) {
+    const nx = a.x + a.vx * dt;
+    if (!this.isSolidAt(nx - a.radius, a.y - a.radius) && !this.isSolidAt(nx + a.radius, a.y + a.radius) &&
+        !this.isSolidAt(nx - a.radius, a.y + a.radius) && !this.isSolidAt(nx + a.radius, a.y - a.radius)) {
+      a.x = nx;
+    }
+    const ny = a.y + a.vy * dt;
+    if (!this.isSolidAt(a.x - a.radius, ny - a.radius) && !this.isSolidAt(a.x + a.radius, ny + a.radius) &&
+        !this.isSolidAt(a.x - a.radius, ny + a.radius) && !this.isSolidAt(a.x + a.radius, ny - a.radius)) {
+      a.y = ny;
+    }
+    a.x = Math.max(24, Math.min(WORLD_W * TILE_SIZE - 24, a.x));
+    a.y = Math.max(24, Math.min(WORLD_H * TILE_SIZE - 24, a.y));
+  }
+
+  private updateProjectiles(dt: number) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      pr.life -= dt;
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+
+      let remove = pr.life <= 0;
+      const t = this.tileAtWorld(pr.x, pr.y);
+      if (t && t.solid && !pr.isGrenade) {
+        this.damageTile(Math.floor(pr.x / TILE_SIZE), Math.floor(pr.y / TILE_SIZE), pr.damage * pr.wallMult, pr.ownerFaction === 'player');
+        if (pr.isMolotov || pr.isFlame) t.burning = 6;
+        remove = true;
+      }
+
+      if (!remove) {
+        for (const a of this.actors) {
+          if (a.dead || a.id === pr.ownerId || a.vehicleId !== null) continue;
+          if (pr.ownerFaction !== 'player' && a.faction === pr.ownerFaction) continue;
+          if (Math.hypot(a.x - pr.x, a.y - pr.y) <= a.radius + pr.radius) {
+            const owner = this.actors.find((o) => o.id === pr.ownerId);
+            this.damageActor(a, pr.damage, owner);
+            if (pr.stun) a.stunTimer = pr.stun;
+            if (pr.isFlame || pr.isMolotov) a.burnTimer = 3.5;
+            remove = true;
+            break;
+          }
+        }
+      }
+
+      if (remove) {
+        if (pr.explosive > 0) {
+          const owner = this.actors.find((o) => o.id === pr.ownerId);
+          this.explode(pr.x, pr.y, pr.explosive, pr.damage, owner);
+        }
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private updateVehicles(dt: number, activePlay: boolean, inp?: ReturnType<InputManager['sample']>) {
+    for (const v of this.vehicles) {
+      if (v.destroyed) continue;
+      if (v.honkCooldown && v.honkCooldown > 0) v.honkCooldown -= dt;
+
+      // Player driving
+      if (activePlay && inp && v.driverId === this.player.id) {
+        const throttle = -inp.moveY;
+        const steer = inp.moveX;
+        const boost = inp.driveBoostHeld ? 1.32 : 1;
+        if (inp.driveBrakeHeld) {
+          v.speed *= Math.max(0, 1 - dt * 5.2);
+        } else if (Math.abs(throttle) > 0.1) {
+          v.speed += throttle * v.accel * boost * dt;
+        } else {
+          v.speed *= Math.max(0, 1 - dt * 2.1);
+        }
+        v.speed = Math.max(-v.maxSpeed * 0.45, Math.min(v.maxSpeed * boost, v.speed));
+        if (Math.abs(v.speed) > 16) {
+          v.angle += steer * v.turnRate * (v.speed >= 0 ? 1 : -1) * dt;
+        }
+        this.moveVehicle(v, dt);
+        continue;
+      }
+
+      // Smart lane-based AI traffic (yields, stops for blockers, honks!)
+      if (!v.aiDriver) {
+        v.speed *= Math.max(0, 1 - dt * 3);
+        continue;
+      }
+
+      const fwdX = Math.cos(v.angle);
+      const fwdY = Math.sin(v.angle);
+      let blocked = false;
+      const checkDist = 56;
+
+      // Check player or NPC directly ahead
+      for (const a of this.actors) {
+        if (a.dead || a.vehicleId !== null) continue;
+        const dx = a.x - v.x;
+        const dy = a.y - v.y;
+        const proj = dx * fwdX + dy * fwdY;
+        const perp = Math.abs(dx * -fwdY + dy * fwdX);
+        if (proj > 16 && proj < checkDist && perp < v.width * 0.85) {
+          blocked = true;
+          if (activePlay && (!v.honkCooldown || v.honkCooldown <= 0)) {
+            v.honkCooldown = 3.2;
+            if (Math.hypot(this.player.x - v.x, this.player.y - v.y) < 340) {
+              audio.honk();
+            }
+            this.floatText(v.x, v.y - 24, this.pickRandom(NPC_SPEECH.honk), '#fde047');
+          }
+          break;
+        }
+      }
+
+      // Check other vehicles ahead
+      if (!blocked) {
+        for (const o of this.vehicles) {
+          if (o.id === v.id || o.destroyed) continue;
+          const dx = o.x - v.x;
+          const dy = o.y - v.y;
+          const proj = dx * fwdX + dy * fwdY;
+          const perp = Math.abs(dx * -fwdY + dy * fwdX);
+          if (proj > 20 && proj < 72 && perp < v.width * 0.9) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+
+      const cruise = v.driverMood === 'speed' ? v.maxSpeed * 0.95 : v.maxSpeed * 0.42;
+      if (blocked) {
+        v.speed = Math.max(0, v.speed - v.accel * 1.6 * dt);
+      } else {
+        v.speed += (cruise - v.speed) * Math.min(1, dt * 2.5);
+      }
+      this.moveVehicle(v, dt);
+
+      // Wrap traffic gracefully at world edges so streets always feel alive
+      if (v.x < 96) {
+        v.x = (WORLD_W - 4) * TILE_SIZE;
+      } else if (v.x > (WORLD_W - 3) * TILE_SIZE) {
+        v.x = 4 * TILE_SIZE;
+      }
+      if (v.y < 96) {
+        v.y = 110 * TILE_SIZE;
+      } else if (v.y > 112 * TILE_SIZE) {
+        v.y = 4 * TILE_SIZE;
+      }
+    }
+  }
+
+  private moveVehicle(v: Vehicle, dt: number) {
+    const nx = v.x + Math.cos(v.angle) * v.speed * dt;
+    const ny = v.y + Math.sin(v.angle) * v.speed * dt;
+    const t = this.tileAtWorld(nx, ny);
+    if (t && t.ground !== 'water' && !t.solid) {
+      v.x = nx;
+      v.y = ny;
+    } else if (t && t.solid && Math.abs(v.speed) > 130) {
+      this.damageTile(Math.floor(nx / TILE_SIZE), Math.floor(ny / TILE_SIZE), Math.abs(v.speed) * 0.25 * v.ramPower, v.driverId === this.player.id);
+      v.speed *= -0.3;
+      if (v.driverId === this.player.id) this.shake = Math.min(12, this.shake + 5);
+    } else {
+      v.speed *= -0.2;
+    }
+
+    // Ramming actors at speed
+    if (Math.abs(v.speed) > 110) {
+      for (const a of this.actors) {
+        if (a.dead || a.vehicleId !== null || a.id === v.driverId) continue;
+        if (Math.hypot(a.x - v.x, a.y - v.y) < v.width * 0.65 + a.radius) {
+          this.damageActor(a, Math.abs(v.speed) * 0.32 * v.ramPower, v.driverId === this.player.id ? this.player : undefined);
+          a.x += Math.cos(v.angle) * 18;
+          a.y += Math.sin(v.angle) * 18;
+        }
+      }
+    }
+  }
+
+  private tryEnterVehicle(v: Vehicle) {
+    // Carjack mood roll on occupied AI cars!
+    if (v.aiDriver && !v.stolen) {
+      const roll = Math.random();
+      v.driverMood = roll < 0.45 ? 'flee' : roll < 0.72 ? 'fight' : 'speed';
+      if (v.driverMood === 'speed') {
+        this.floatText(v.x, v.y - 26, this.pickRandom(NPC_SPEECH.carjackSpeed), '#facc15');
+        this.reportCrime(v.x, v.y, 1);
+        v.aiDriver = true;
+        return;
+      }
+      if (v.driverMood === 'fight' && this.actors.filter((a) => !a.dead).length < MAX_ACTIVE_NPCS) {
+        const driver: Actor = {
+          id: this.nextActorId++,
+          x: v.x + 28,
+          y: v.y,
           vx: 0,
           vy: 0,
           radius: 11,
           angle: 0,
-          hp: 75,
-          maxHp: 75,
+          hp: 85,
+          maxHp: 85,
           armor: 0,
-          speed: 115,
-          faction: 'gang',
+          speed: 112,
+          faction: 'citizen',
+          role: 'citizen',
           isPlayer: false,
-          bodyColor: '#c68642',
-          shirtColor: '#b8322a',
-          hatColor: '#3a1412',
-          hairColor: '#111',
-          sunglasses: true,
+          name: this.pickRandom(NPC_FIRST_NAMES),
+          personality: 'brave',
+          bodyColor: '#e0ac69',
+          shirtColor: '#7c2d12',
+          hatColor: '',
+          hairColor: '#1f2937',
+          walkPhase: 0,
+          swingTimer: 0,
+          hurtTimer: 0,
+          fireCooldown: 0.4,
+          meleeCooldown: 0,
+          dashTimer: 0,
+          dashCooldown: 0,
+          aiState: 'attack',
+          aiTimer: 10,
+          hostileToPlayer: true,
+          weapon: 'pipe',
+          vehicleId: null,
+          dead: false,
+        };
+        this.addSpeech(driver, this.pickRandom(NPC_SPEECH.carjackFight), 'angry');
+        this.actors.push(driver);
+      } else {
+        this.floatText(v.x, v.y - 26, this.pickRandom(NPC_SPEECH.carjackFlee), '#fca5a5');
+      }
+      this.reportCrime(v.x, v.y, v.type === 'cop' ? 2 : 1);
+    }
+
+    v.aiDriver = false;
+    v.stolen = v.stolen || v.type === 'cop';
+    v.driverId = this.player.id;
+    this.player.vehicleId = v.id;
+    audio.carToggle();
+  }
+
+  private exitVehicle(a: Actor, v: Vehicle) {
+    v.driverId = null;
+    a.vehicleId = null;
+    a.x = v.x + Math.cos(v.angle + Math.PI / 2) * 32;
+    a.y = v.y + Math.sin(v.angle + Math.PI / 2) * 32;
+    audio.carToggle();
+  }
+
+  private updateActors(dt: number) {
+    for (const a of this.actors) {
+      if (a.isPlayer || a.dead || a.vehicleId !== null) continue;
+      if (a.hurtTimer > 0) a.hurtTimer -= dt;
+      if (a.fireCooldown > 0) a.fireCooldown -= dt;
+      if (a.meleeCooldown > 0) a.meleeCooldown -= dt;
+      if (a.swingTimer > 0) a.swingTimer -= dt;
+      if (a.emotionTimer && a.emotionTimer > 0) a.emotionTimer -= dt;
+      if (a.speechTimer && a.speechTimer > 0) a.speechTimer -= dt;
+      if (a.speechCooldown && a.speechCooldown > 0) a.speechCooldown -= dt;
+      if (a.burnTimer && a.burnTimer > 0) {
+        a.burnTimer -= dt;
+        a.hp -= 10 * dt;
+        if (a.hp <= 0) this.damageActor(a, 1);
+      }
+      if (a.stunTimer && a.stunTimer > 0) {
+        a.stunTimer -= dt;
+        continue;
+      }
+
+      const dPlayer = Math.hypot(this.player.x - a.x, this.player.y - a.y);
+      // Skip detailed AI when far offscreen (saves CPU for smooth 60 FPS on mobile)
+      if (dPlayer > 880 && a.aiState !== 'witness_report') continue;
+
+      // Witness reporting phone-call state
+      if (a.aiState === 'witness_report') {
+        a.witnessTimer = (a.witnessTimer ?? 4.0) - dt;
+        a.emotion = a.witnessTimer < 2.6 ? 'phone' : 'eye';
+        a.emotionTimer = 0.35;
+        const ang = Math.atan2(a.y - this.player.y, a.x - this.player.x);
+        a.vx = Math.cos(ang) * a.speed * 1.15;
+        a.vy = Math.sin(ang) * a.speed * 1.15;
+        this.moveActorWithCollision(a, dt);
+        a.walkPhase += dt * 13;
+        if (a.witnessTimer <= 0) {
+          a.aiState = 'flee';
+          this.escalateWanted(a.witnessCrimeX ?? this.player.x, a.witnessCrimeY ?? this.player.y, 1);
+        }
+        continue;
+      }
+
+      // Police AI responding to wanted level
+      if (a.faction === 'cop' && this.wanted > 0 && this.wantedPhase === 'active') {
+        const ang = Math.atan2(this.player.y - a.y, this.player.x - a.x);
+        a.angle = ang;
+        if (dPlayer < 420) {
+          this.lastKnownX = this.player.x;
+          this.lastKnownY = this.player.y;
+          this.searchTimer = 11;
+        }
+        if (dPlayer > 170) {
+          a.vx = Math.cos(ang) * a.speed * 1.2;
+          a.vy = Math.sin(ang) * a.speed * 1.2;
+          this.moveActorWithCollision(a, dt);
+          a.walkPhase += dt * 12;
+        }
+        if (dPlayer < 320 && a.fireCooldown <= 0) {
+          this.fireWeapon(a, a.weapon);
+        }
+        continue;
+      }
+
+      if (a.isFollower) {
+        const ang = Math.atan2(this.player.y - a.y, this.player.x - a.x);
+        if (dPlayer > 72) {
+          a.vx = Math.cos(ang) * a.speed * 1.3;
+          a.vy = Math.sin(ang) * a.speed * 1.3;
+          a.angle = ang;
+          this.moveActorWithCollision(a, dt);
+          a.walkPhase += dt * 11;
+        }
+        continue;
+      }
+
+      if (a.hostileToPlayer || a.aiState === 'attack') {
+        if (dPlayer < 440) {
+          const ang = Math.atan2(this.player.y - a.y, this.player.x - a.x);
+          a.angle = ang;
+          if (WEAPONS[a.weapon].speed === 0) {
+            if (dPlayer > 36) {
+              a.vx = Math.cos(ang) * a.speed;
+              a.vy = Math.sin(ang) * a.speed;
+              this.moveActorWithCollision(a, dt);
+              a.walkPhase += dt * 11;
+            } else {
+              this.performMelee(a, a.weapon);
+            }
+          } else {
+            if (dPlayer > 220) {
+              a.vx = Math.cos(ang) * a.speed;
+              a.vy = Math.sin(ang) * a.speed;
+              this.moveActorWithCollision(a, dt);
+              a.walkPhase += dt * 10;
+            }
+            if (dPlayer < 360 && a.fireCooldown <= 0) {
+              this.fireWeapon(a, a.weapon);
+            }
+          }
+          continue;
+        }
+      }
+
+      if (a.aiState === 'flee') {
+        const ang = Math.atan2(a.y - this.player.y, a.x - this.player.x);
+        a.vx = Math.cos(ang) * a.speed * 1.25;
+        a.vy = Math.sin(ang) * a.speed * 1.25;
+        this.moveActorWithCollision(a, dt);
+        a.walkPhase += dt * 13;
+        a.aiTimer -= dt;
+        if (a.aiTimer <= 0 || dPlayer > 420) a.aiState = 'routine';
+        continue;
+      }
+
+      // Daily living routine wander between home & work
+      a.aiTimer -= dt;
+      if (a.aiTimer <= 0) {
+        a.aiTimer = 2.5 + Math.random() * 4;
+        if (Math.random() < 0.25) {
+          a.targetX = a.x;
+          a.targetY = a.y;
+          if (this.weather !== 'clear' && Math.random() < 0.35 && dPlayer < 260) {
+            this.addSpeech(a, this.pickRandom(NPC_SPEECH.rain));
+          }
+        } else {
+          const base = this.dayTime < 0.65 ? { x: a.workX ?? a.x, y: a.workY ?? a.y } : { x: a.homeX ?? a.x, y: a.homeY ?? a.y };
+          a.targetX = base.x + (Math.random() - 0.5) * 200;
+          a.targetY = base.y + (Math.random() - 0.5) * 200;
+        }
+      }
+      if (a.targetX !== undefined && a.targetY !== undefined) {
+        const dist = Math.hypot(a.targetX - a.x, a.targetY - a.y);
+        if (dist > 14) {
+          const ang = Math.atan2(a.targetY - a.y, a.targetX - a.x);
+          a.angle = ang;
+          a.vx = Math.cos(ang) * a.speed * 0.65;
+          a.vy = Math.sin(ang) * a.speed * 0.65;
+          this.moveActorWithCollision(a, dt);
+          a.walkPhase += dt * 7.5;
+        }
+      }
+    }
+  }
+
+  private reportCrime(x: number, y: number, severity: number) {
+    // Witness-first GTA-style wanted system: nearby NPC must spot it & call police!
+    if (this.wanted > 0 && this.wantedPhase === 'active') {
+      this.lastKnownX = x;
+      this.lastKnownY = y;
+      this.searchTimer = 12;
+      if (severity >= 2) this.escalateWanted(x, y, 1);
+      return;
+    }
+
+    let saw = false;
+    for (const a of this.actors) {
+      if (a.dead || a.isPlayer || a.vehicleId !== null) continue;
+      if (Math.hypot(a.x - x, a.y - y) < 280) {
+        if (a.faction === 'cop') {
+          this.escalateWanted(x, y, severity);
+          return;
+        }
+        if (a.faction === 'citizen' && a.aiState !== 'witness_report') {
+          a.aiState = 'witness_report';
+          a.witnessTimer = 4.2;
+          a.witnessCrimeX = x;
+          a.witnessCrimeY = y;
+          this.addSpeech(a, this.pickRandom(NPC_SPEECH.witness), 'eye', 3.5);
+          audio.witnessAlert();
+          saw = true;
+          break;
+        }
+      }
+    }
+    if (saw) {
+      this.wantedPhase = 'witnessed';
+      this.banner('WITNESS SPOTTED! STOP THEM BEFORE THEY CALL 911!', 3.2);
+    }
+  }
+
+  private escalateWanted(x: number, y: number, addStars: number) {
+    this.wanted = Math.min(5, this.wanted + addStars);
+    this.wantedPhase = 'active';
+    this.lastKnownX = x;
+    this.lastKnownY = y;
+    this.searchTimer = 12 + this.wanted * 4;
+    this.crimeHeat = 1;
+    audio.sirenBlip();
+    this.banner(`WANTED ${'★'.repeat(this.wanted)} — POLICE DISPATCHED`, 3.5);
+  }
+
+  private updateWantedAndWitnesses(dt: number) {
+    const witnesses = this.actors.filter((a) => !a.dead && a.aiState === 'witness_report').length;
+    if (this.wanted === 0) {
+      this.wantedPhase = witnesses > 0 ? 'witnessed' : 'none';
+      this.disguiseHeatWarning = false;
+      return;
+    }
+
+    // Disguise / stolen vehicle recognition check
+    const curVeh = this.vehicles.find((v) => v.id === this.player.vehicleId);
+    this.disguiseHeatWarning = Boolean(curVeh?.stolen || this.appearance.mask !== 'none');
+
+    // Check if any cop has clear sight near player
+    const copSees = this.actors.some(
+      (a) => !a.dead && a.faction === 'cop' && Math.hypot(a.x - this.player.x, a.y - this.player.y) < 350
+    );
+    if (copSees) {
+      this.wantedPhase = 'active';
+      this.lastKnownX = this.player.x;
+      this.lastKnownY = this.player.y;
+      this.searchTimer = 11 + this.wanted * 3;
+    } else {
+      this.wantedPhase = 'searching';
+      // Hiding inside a closed-roof building speeds up cooldown dramatically!
+      const hideMult = this.currentBuildingName ? 2.4 : 1.0;
+      this.searchTimer -= dt * hideMult;
+      if (this.searchTimer <= 0) {
+        this.wanted = Math.max(0, this.wanted - 1);
+        this.searchTimer = 9;
+        if (this.wanted === 0) {
+          this.wantedPhase = 'none';
+          this.banner('WANTED LEVEL CLEARED', 3.0);
+        }
+      }
+    }
+
+    // Spawn reinforcement cops/SWAT up to MAX_ACTIVE_NPCS
+    if (this.copReinforceCd > 0) this.copReinforceCd -= dt;
+    if (this.wantedPhase === 'active' && this.copReinforceCd <= 0) {
+      const activeCops = this.actors.filter((a) => !a.dead && a.faction === 'cop').length;
+      const aliveTotal = this.actors.filter((a) => !a.dead).length;
+      if (activeCops < 3 + this.wanted * 2 && aliveTotal < MAX_ACTIVE_NPCS) {
+        this.copReinforceCd = 7;
+        const ang = Math.random() * Math.PI * 2;
+        const sx = Math.max(96, Math.min(WORLD_W * TILE_SIZE - 96, this.player.x + Math.cos(ang) * 480));
+        const sy = Math.max(96, Math.min(WORLD_H * TILE_SIZE - 96, this.player.y + Math.sin(ang) * 480));
+        const isSwat = this.wanted >= 3;
+        this.actors.push({
+          id: this.nextActorId++,
+          x: sx,
+          y: sy,
+          vx: 0,
+          vy: 0,
+          radius: 11,
+          angle: 0,
+          hp: isSwat ? 150 : 100,
+          maxHp: isSwat ? 150 : 100,
+          armor: isSwat ? 60 : 20,
+          speed: isSwat ? 120 : 112,
+          faction: 'cop',
+          role: isSwat ? 'swat' : 'cop',
+          isPlayer: false,
+          name: isSwat ? 'SWAT' : 'OFFICER',
+          bodyColor: '#e0ac69',
+          shirtColor: isSwat ? '#0f172a' : '#254a85',
+          hatColor: isSwat ? '#020617' : '#152c52',
+          hairColor: '#1f2937',
+          walkPhase: 0,
+          swingTimer: 0,
+          hurtTimer: 0,
+          fireCooldown: 0.7,
+          meleeCooldown: 0,
+          dashTimer: 0,
+          dashCooldown: 0,
+          aiState: 'attack',
+          aiTimer: 10,
+          hostileToPlayer: true,
+          weapon: isSwat ? 'rifle' : 'pistol',
+          vehicleId: null,
+          dead: false,
+        });
+      }
+    }
+  }
+
+  private updateRandomEvents(dt: number) {
+    this.eventTimer -= dt;
+    if (this.eventTimer > 0) return;
+    this.eventTimer = 58 + Math.random() * 42;
+
+    const alive = this.actors.filter((a) => !a.dead).length;
+    if (alive >= MAX_ACTIVE_NPCS - 4) return;
+
+    const events = [
+      'TURF WAR', 'ARMORED VAN', 'SUPPLY DROP', 'FOOD SPILL', 'MAD MANIAC', 'STREET RACE', 'BUILDING FIRE', 'RIOT PROTEST',
+    ];
+    const picked = this.pickRandom(events);
+    this.banner(`EVENT: ${picked} NEARBY!`, 4.8);
+
+    const ex = Math.max(180, Math.min(WORLD_W * TILE_SIZE - 180, this.player.x + (Math.random() - 0.5) * 420));
+    const ey = Math.max(180, Math.min(108 * TILE_SIZE, this.player.y + (Math.random() - 0.5) * 420));
+
+    if (picked === 'SUPPLY DROP') {
+      this.pickups.push({ id: this.nextPickupId++, x: ex, y: ey, kind: 'cash', amount: 140, bobPhase: 0 });
+      this.pickups.push({ id: this.nextPickupId++, x: ex + 24, y: ey, kind: 'ammo', amount: 25, bobPhase: 1 });
+      this.pickups.push({ id: this.nextPickupId++, x: ex - 22, y: ey + 12, kind: 'armor', amount: 40, bobPhase: 2 });
+    } else if (picked === 'FOOD SPILL') {
+      for (let i = 0; i < 4; i++) {
+        this.pickups.push({
+          id: this.nextPickupId++, x: ex + (Math.random() - 0.5) * 80, y: ey + (Math.random() - 0.5) * 80,
+          kind: Math.random() < 0.5 ? 'soda' : 'medkit', amount: 1, bobPhase: i,
+        });
+      }
+    } else if (picked === 'BUILDING FIRE') {
+      const t = this.tileAtWorld(ex, ey);
+      if (t) t.burning = 14;
+      this.spawnParticles(ex, ey, '#fb923c', 16, 120, true);
+    } else if (picked === 'TURF WAR' || picked === 'RIOT PROTEST' || picked === 'MAD MANIAC') {
+      const n = picked === 'MAD MANIAC' ? 1 : 3;
+      for (let i = 0; i < n; i++) {
+        if (this.actors.filter((a) => !a.dead).length >= MAX_ACTIVE_NPCS) break;
+        this.actors.push({
+          id: this.nextActorId++,
+          x: ex + (Math.random() - 0.5) * 70,
+          y: ey + (Math.random() - 0.5) * 70,
+          vx: 0,
+          vy: 0,
+          radius: 11,
+          angle: 0,
+          hp: picked === 'MAD MANIAC' ? 160 : 82,
+          maxHp: picked === 'MAD MANIAC' ? 160 : 82,
+          armor: 0,
+          speed: 118,
+          faction: 'gang',
+          role: picked === 'MAD MANIAC' ? 'maniac' : 'gang',
+          isPlayer: false,
+          name: picked === 'MAD MANIAC' ? 'MANIAC' : 'RAIDER',
+          bodyColor: '#f1c27d',
+          shirtColor: '#dc2626',
+          hatColor: '#450a0a',
+          hairColor: '#111827',
           walkPhase: 0,
           swingTimer: 0,
           hurtTimer: 0,
@@ -648,1400 +1683,762 @@ export class GameEngine {
           meleeCooldown: 0,
           dashTimer: 0,
           dashCooldown: 0,
-          aiState: 'wander',
-          aiTimer: 1,
+          aiState: 'attack',
+          aiTimer: 12,
           hostileToPlayer: true,
-          weapon: 'pistol',
+          weapon: picked === 'MAD MANIAC' ? 'katana' : 'pistol',
           vehicleId: null,
           dead: false,
         });
       }
-      this.eventBanner = 'EVENT: Gang Raid spotted in the streets!';
-    } else {
-      // Rich VIP spotted!
-      const rx = (42 + Math.random() * 15) * TILE_SIZE;
-      const ry = (24 + Math.random() * 14) * TILE_SIZE;
-      this.actors.push({
-        id: this.nextId++,
-        x: rx,
-        y: ry,
-        vx: 0,
-        vy: 0,
-        radius: 11,
-        angle: 0,
-        hp: 55,
-        maxHp: 55,
-        armor: 0,
-        speed: 85,
-        faction: 'citizen',
-        isPlayer: false,
-        isRich: true,
-        bodyColor: '#f1c27d',
-        shirtColor: '#1f2430',
-        hatColor: '#ffd166',
-        hairColor: '#3b2b1e',
-        sunglasses: true,
-        walkPhase: 0,
-        swingTimer: 0,
-        hurtTimer: 0,
-        fireCooldown: 0,
-        meleeCooldown: 0,
-        dashTimer: 0,
-        dashCooldown: 0,
-        aiState: 'wander',
-        aiTimer: 2,
-        hostileToPlayer: false,
-        weapon: 'fists',
-        vehicleId: null,
-        dead: false,
-      });
-      this.eventBanner = 'EVENT: Rich VIP spotted Downtown!';
     }
-    this.eventBannerTimer = 8;
-    audio.pickup(false);
-  }
-
-  public getPlayerVehicle(): Vehicle | null {
-    if (this.player.vehicleId === null) return null;
-    return this.vehicles.find((v) => v.id === this.player.vehicleId) ?? null;
-  }
-
-  public update(dt: number, input: InputState, viewW: number, viewH: number) {
-    this.time += dt;
-    this.fpsAccum += dt;
-    this.fpsFrames++;
-    if (this.fpsAccum >= 0.5) {
-      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsFrames = 0;
-    }
-
-    if (this.toastTimer > 0) {
-      this.toastTimer -= dt;
-      if (this.toastTimer <= 0) this.onToast('');
-    }
-    if (this.eventBannerTimer > 0) {
-      this.eventBannerTimer -= dt;
-      if (this.eventBannerTimer <= 0) this.eventBanner = null;
-    }
-
-    if (this.mode === 'title') {
-      this.camX = 41 * TILE_SIZE + Math.cos(this.time * 0.2) * 240;
-      this.camY = 39 * TILE_SIZE + Math.sin(this.time * 0.16) * 190;
-      this.dayTime = (this.dayTime + dt * 0.008) % 1;
-      this.updateParticles(dt);
-      this.render(viewW, viewH);
-      return;
-    }
-
-    if (this.mode === 'paused' || this.mode === 'shop' || this.mode === 'quests' || this.mode === 'map') {
-      this.render(viewW, viewH);
-      return;
-    }
-
-    const prevDay = this.dayTime;
-    this.dayTime = (this.dayTime + dt * 0.004) % 1;
-    if (this.dayTime < prevDay) this.dayNumber++;
-
-    if (this.mode === 'playing') {
-      this.eventTimer -= dt;
-      if (this.eventTimer <= 0) {
-        this.eventTimer = 42 + Math.random() * 20;
-        this.triggerRandomEvent();
-      }
-    }
-
-    if (this.wanted > 0) {
-      this.wantedTimer -= dt;
-      if (this.wantedTimer <= 0) {
-        this.wanted = Math.max(0, this.wanted - 1);
-        this.wantedTimer = 20;
-      }
-      this.copSpawnTimer -= dt;
-      if (this.copSpawnTimer <= 0) {
-        this.spawnReinforcementCop();
-        this.copSpawnTimer = Math.max(8, 17 - this.wanted * 2.5);
-      }
-    }
-
-    if (this.mode === 'playing' && !this.player.dead) {
-      this.updatePlayer(dt, input);
-    }
-
-    this.updateVehicles(dt, input);
-    this.updateNpcs(dt);
-    this.updateProjectiles(dt);
-    this.updatePickups(dt);
-    this.updateParticles(dt);
-
-    // Check Delivery side quest arrival!
-    if (this.sideQuest && this.sideQuest.type === 'delivery' && this.sideQuest.targetX !== undefined) {
-      const d = Math.hypot(this.player.x - this.sideQuest.targetX, this.player.y - (this.sideQuest.targetY ?? 0));
-      if (d < 52) this.advanceQuest('delivery', 1);
-    }
-
-    const veh = this.getPlayerVehicle();
-    const targetX = veh ? veh.x + Math.cos(veh.angle) * Math.min(72, Math.abs(veh.speed) * 0.18) : this.player.x;
-    const targetY = veh ? veh.y + Math.sin(veh.angle) * Math.min(72, Math.abs(veh.speed) * 0.18) : this.player.y;
-    this.camX += (targetX - this.camX) * Math.min(1, dt * 8.5);
-    this.camY += (targetY - this.camY) * Math.min(1, dt * 8.5);
-    this.shake = Math.max(0, this.shake - dt * 34);
-
-    this.render(viewW, viewH);
-
-    this.hudTimer += dt;
-    if (this.hudTimer >= 0.12) {
-      this.hudTimer = 0;
-      this.pushHud();
-    }
-    this.minimapTimer += dt;
-    if (this.minimapTimer >= 0.22) {
-      this.minimapTimer = 0;
-      this.renderMinimap();
-    }
-  }
-
-  private findNearestTarget(maxDist: number, aimAngle?: number): Actor | null {
-    let best: Actor | null = null;
-    let bestScore = maxDist;
-    for (const a of this.actors) {
-      if (a.dead || a.isPlayer || a.isFollower || a.vehicleId !== null) continue;
-      if (!a.hostileToPlayer && !a.isBoss && !a.isBounty) continue;
-      const d = Math.hypot(a.x - this.player.x, a.y - this.player.y);
-      if (d > maxDist) continue;
-      if (aimAngle !== undefined) {
-        const ang = Math.atan2(a.y - this.player.y, a.x - this.player.x);
-        const diff = Math.abs(Math.atan2(Math.sin(ang - aimAngle), Math.cos(ang - aimAngle)));
-        if (diff > 0.65) continue;
-        const score = d + diff * 115;
-        if (score < bestScore) {
-          bestScore = score;
-          best = a;
-        }
-      } else if (d < bestScore) {
-        bestScore = d;
-        best = a;
-      }
-    }
-    return best;
-  }
-
-  private updatePlayer(dt: number, input: InputState) {
-    const p = this.player;
-    p.hurtTimer = Math.max(0, p.hurtTimer - dt);
-    p.fireCooldown = Math.max(0, p.fireCooldown - dt);
-    p.meleeCooldown = Math.max(0, p.meleeCooldown - dt);
-    p.dashCooldown = Math.max(0, p.dashCooldown - dt);
-    p.swingTimer = Math.max(0, p.swingTimer - dt);
-
-    if (input.weaponCycle !== 0) {
-      const owned = WEAPON_ORDER.filter((id) => this.ownedWeapons.includes(id));
-      if (owned.length > 0) {
-        const idx = owned.indexOf(p.weapon);
-        p.weapon = owned[(idx + input.weaponCycle + owned.length) % owned.length];
-      }
-      input.weaponCycle = 0;
-      this.pushHud();
-    }
-    if (input.selectWeaponIdx >= 0 && input.selectWeaponIdx < WEAPON_ORDER.length) {
-      const targetW = WEAPON_ORDER[input.selectWeaponIdx];
-      if (this.ownedWeapons.includes(targetW)) {
-        p.weapon = targetW;
-      } else {
-        this.showToast(`Buy ${WEAPONS[targetW].name} at GUN SHOP!`);
-      }
-      input.selectWeaponIdx = -1;
-      this.pushHud();
-    }
-
-    if (input.usePressed) {
-      input.usePressed = false;
-      this.handleInteract();
-    }
-
-    const veh = this.getPlayerVehicle();
-    if (veh) {
-      p.x = veh.x;
-      p.y = veh.y;
-      if (input.bombPressed) {
-        input.bombPressed = false;
-        this.throwGrenade(p.x, p.y, veh.angle);
-      }
-      if (input.fireHeld && p.fireCooldown <= 0 && p.weapon !== 'fists' && p.weapon !== 'bat') {
-        this.fireWeapon(p, veh.angle);
-      }
-      return;
-    }
-
-    if (input.dashPressed && p.dashCooldown <= 0) {
-      input.dashPressed = false;
-      const dx = Math.abs(input.moveX) + Math.abs(input.moveY) > 0.1 ? input.moveX : Math.cos(p.angle);
-      const dy = Math.abs(input.moveX) + Math.abs(input.moveY) > 0.1 ? input.moveY : Math.sin(p.angle);
-      const len = Math.hypot(dx, dy) || 1;
-      p.vx = (dx / len) * 520;
-      p.vy = (dy / len) * 520;
-      p.dashTimer = 0.16;
-      p.dashCooldown = 0.72;
-      audio.dash();
-      this.spawnBurst(p.x, p.y, '#e2e8f0', 5, 0.9);
-    } else {
-      input.dashPressed = false;
-    }
-
-    if (p.dashTimer > 0) {
-      p.dashTimer -= dt;
-    } else {
-      const mLen = Math.hypot(input.moveX, input.moveY);
-      const norm = mLen > 1 ? 1 / mLen : 1;
-      p.vx = input.moveX * norm * p.speed;
-      p.vy = input.moveY * norm * p.speed;
-      if (mLen > 0.1) p.walkPhase += dt * 13 * Math.min(1, mLen);
-    }
-
-    this.moveActorWithCollision(p, p.vx * dt, p.vy * dt);
-
-    let shootAngle = p.angle;
-    if (input.aimActive) {
-      const rawAng = Math.atan2(input.aimY, input.aimX);
-      shootAngle = rawAng;
-      if (this.autoAim) {
-        const target = this.findNearestTarget(330, rawAng);
-        if (target) shootAngle = Math.atan2(target.y - p.y, target.x - p.x);
-      }
-      p.angle = shootAngle;
-    } else if (input.mouseActive) {
-      p.angle = Math.atan2(input.mouseWorldY - p.y, input.mouseWorldX - p.x);
-      shootAngle = p.angle;
-    } else if (Math.hypot(input.moveX, input.moveY) > 0.2) {
-      p.angle = Math.atan2(input.moveY, input.moveX);
-      shootAngle = p.angle;
-    }
-
-    if (input.meleePressed) {
-      input.meleePressed = false;
-      this.performMelee(p);
-    }
-
-    if (input.bombPressed) {
-      input.bombPressed = false;
-      this.throwGrenade(p.x, p.y, shootAngle);
-    }
-
-    if (input.fireHeld && p.fireCooldown <= 0) {
-      if (p.weapon === 'fists' || p.weapon === 'bat') {
-        this.performMelee(p);
-      } else {
-        this.fireWeapon(p, shootAngle);
-      }
-    }
-  }
-
-  private getNearbyStation(): Station | null {
-    for (const st of this.stations) {
-      if (Math.hypot(this.player.x - st.x, this.player.y - st.y) < 58) return st;
-    }
-    return null;
-  }
-
-  private handleInteract() {
-    const p = this.player;
-    const currentVeh = this.getPlayerVehicle();
-    if (currentVeh) {
-      const ex = currentVeh.x + Math.cos(currentVeh.angle + Math.PI * 0.5) * 34;
-      const ey = currentVeh.y + Math.sin(currentVeh.angle + Math.PI * 0.5) * 34;
-      p.x = !this.isPointSolid(ex, ey) ? ex : currentVeh.x;
-      p.y = !this.isPointSolid(ex, ey) ? ey : currentVeh.y - 34;
-      currentVeh.driverId = null;
-      p.vehicleId = null;
-      audio.carToggle();
-      return;
-    }
-
-    // Station shop / work board / scrap yard!
-    const st = this.getNearbyStation();
-    if (st) {
-      this.activeStation = st;
-      this.mode = 'shop';
-      this.onOpenStation(st, this.getShopItems(st));
-      return;
-    }
-
-    // Quest-giver NPC
-    const questNpc = this.actors.find(
-      (a) => !a.dead && a.hasQuest && Math.hypot(a.x - p.x, a.y - p.y) < 56
-    );
-    if (questNpc) {
-      this.acceptRandomSideQuest();
-      return;
-    }
-
-    // Enter vehicle
-    const nearVeh = this.findNearestVehicle(p.x, p.y, 68);
-    if (nearVeh && !nearVeh.destroyed) {
-      nearVeh.driverId = p.id;
-      nearVeh.aiDriver = false;
-      p.vehicleId = nearVeh.id;
-      audio.carToggle();
-      this.showToast(`Driving ${VEHICLE_SPECS[nearVeh.type].label}! Ram wood fences!`);
-      if (nearVeh.type === 'cop') this.addWanted(1);
-      return;
-    }
-
-    // Vending machine quick heal
-    const tx = Math.floor(p.x / TILE_SIZE);
-    const ty = Math.floor(p.y / TILE_SIZE);
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const t = this.tiles[ty + dy]?.[tx + dx];
-        if (!t) continue;
-        if (t.prop === 'vending' && this.cash >= 25) {
-          this.cash -= 25;
-          p.hp = Math.min(p.maxHp, p.hp + 40);
-          audio.pickup(false);
-          this.addText(p.x, p.y - 24, '+40 HP', '#7ee787');
-          return;
-        }
-        if (t.prop === 'atm') {
-          this.damageTile(tx + dx, ty + dy, 40, true);
-          this.addWanted(1);
-          return;
-        }
-      }
-    }
-  }
-
-  private findNearestVehicle(x: number, y: number, maxDist: number): Vehicle | null {
-    let best: Vehicle | null = null;
-    let bd = maxDist;
-    for (const v of this.vehicles) {
-      if (v.destroyed) continue;
-      const d = Math.hypot(v.x - x, v.y - y);
-      if (d < bd) {
-        bd = d;
-        best = v;
-      }
-    }
-    return best;
-  }
-
-  private performMelee(a: Actor) {
-    if (a.meleeCooldown > 0) return;
-    const isBat = a.weapon === 'bat';
-    a.meleeCooldown = isBat ? 0.28 : 0.24;
-    a.swingTimer = 0.22;
-    audio.melee();
-
-    const reach = isBat ? 48 : 40;
-    const hitX = a.x + Math.cos(a.angle) * 26;
-    const hitY = a.y + Math.sin(a.angle) * 26;
-    this.spawnBurst(hitX, hitY, '#ffe29a', 4, 0.7);
-
-    const tx = Math.floor((a.x + Math.cos(a.angle) * 28) / TILE_SIZE);
-    const ty = Math.floor((a.y + Math.sin(a.angle) * 28) / TILE_SIZE);
-    this.damageTile(tx, ty, a.isPlayer ? (isBat ? 52 : 24) : 16, a.isPlayer);
-
-    for (const other of this.actors) {
-      if (other.dead || other.id === a.id || other.vehicleId !== null) continue;
-      const d = Math.hypot(other.x - a.x, other.y - a.y);
-      if (d > reach + other.radius) continue;
-      const ang = Math.atan2(other.y - a.y, other.x - a.x);
-      const diff = Math.abs(Math.atan2(Math.sin(ang - a.angle), Math.cos(ang - a.angle)));
-      if (diff > 1.25) continue;
-      this.damageActor(
-        other,
-        a.isPlayer ? (isBat ? 40 : 22) : 14,
-        a,
-        Math.cos(ang) * 165,
-        Math.sin(ang) * 165
-      );
-    }
-  }
-
-  private fireWeapon(a: Actor, angle: number) {
-    const w = WEAPONS[a.weapon];
-    if (a.isPlayer && w.ammoCost > 0) {
-      if (this.ammo[a.weapon] < w.ammoCost) {
-        a.weapon = this.ownedWeapons.includes('pistol') ? 'pistol' : 'fists';
-        this.showToast(`Out of ammo! Switched to ${WEAPONS[a.weapon].name}`);
-        return;
-      }
-      this.ammo[a.weapon] -= w.ammoCost;
-    }
-    a.fireCooldown = 1 / w.fireRate;
-    if (a.isPlayer && w.speed > 0) {
-      audio.shoot(a.weapon as 'pistol' | 'shotgun' | 'smg' | 'rocket');
-      this.shake = Math.max(this.shake, w.recoil);
-    }
-
-    const muzzleX = a.x + Math.cos(angle) * 18;
-    const muzzleY = a.y + Math.sin(angle) * 18;
-    this.addParticle({
-      x: muzzleX,
-      y: muzzleY,
-      z: 10,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      size: a.weapon === 'shotgun' || a.weapon === 'rocket' ? 12 : 8,
-      color: '#fff3b0',
-      life: 0.06,
-      maxLife: 0.06,
-      gravity: 0,
-    });
-
-    for (let i = 0; i < w.pellets; i++) {
-      const spread = (Math.random() - 0.5) * w.spread;
-      const ang = angle + spread;
-      const speed = a.isPlayer || a.isFollower ? w.speed : w.speed * 0.54;
-      const life = w.range / w.speed;
-      this.projectiles.push({
-        x: muzzleX,
-        y: muzzleY,
-        vx: Math.cos(ang) * speed,
-        vy: Math.sin(ang) * speed,
-        damage: a.isPlayer ? w.damage : Math.max(8, Math.round(w.damage * 0.44)),
-        wallMult: w.wallMult,
-        ownerId: a.id,
-        ownerFaction: a.faction,
-        life,
-        maxLife: life,
-        radius: w.explosive ? 6 : 3.5,
-        color: w.color,
-        explosive: w.explosive ?? 0,
-      });
-    }
-  }
-
-  private throwGrenade(x: number, y: number, angle: number) {
-    if (this.grenades <= 0) {
-      this.showToast('No grenades left! Buy at GUN SHOP or loot crates.');
-      return;
-    }
-    this.grenades--;
-    audio.melee();
-    this.projectiles.push({
-      x: x + Math.cos(angle) * 16,
-      y: y + Math.sin(angle) * 16,
-      vx: Math.cos(angle) * 290,
-      vy: Math.sin(angle) * 290,
-      damage: 120,
-      wallMult: 3.0,
-      ownerId: this.player.id,
-      ownerFaction: 'player',
-      life: 0.85,
-      maxLife: 0.85,
-      radius: 6,
-      color: '#ffd166',
-      explosive: 112,
-      isGrenade: true,
-    });
-  }
-
-  private addParticle(pt: Particle) {
-    if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
-    this.particles.push(pt);
-  }
-
-  private addDecal(d: Decal) {
-    if (this.decals.length >= MAX_DECALS) this.decals.shift();
-    this.decals.push(d);
-  }
-
-  private triggerExplosion(x: number, y: number, radius: number, damage: number, fromPlayer: boolean) {
-    audio.explosion();
-    this.shake = Math.max(this.shake, 15);
-    this.addDecal({ x, y, w: 36, h: 36, angle: Math.random() * 3, color: '#1a1412', alpha: 0.45 });
-
-    for (let i = 0; i < 18; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const sp = 50 + Math.random() * 210;
-      const isSmoke = i > 10;
-      this.addParticle({
-        x,
-        y,
-        z: 6 + Math.random() * 10,
-        vx: Math.cos(ang) * sp,
-        vy: Math.sin(ang) * sp,
-        vz: 40 + Math.random() * 130,
-        size: isSmoke ? 12 + Math.random() * 10 : 6 + Math.random() * 7,
-        color: isSmoke ? '#3a3f4a' : i % 2 === 0 ? '#ff9f1c' : '#e8483c',
-        life: isSmoke ? 0.5 + Math.random() * 0.35 : 0.25 + Math.random() * 0.2,
-        maxLife: 0.85,
-        gravity: isSmoke ? -30 : 220,
-        isSmoke,
-      });
-    }
-
-    const minTx = Math.max(0, Math.floor((x - radius) / TILE_SIZE));
-    const maxTx = Math.min(WORLD_W - 1, Math.floor((x + radius) / TILE_SIZE));
-    const minTy = Math.max(0, Math.floor((y - radius) / TILE_SIZE));
-    const maxTy = Math.min(WORLD_H - 1, Math.floor((y + radius) / TILE_SIZE));
-
-    for (let ty = minTy; ty <= maxTy; ty++) {
-      for (let tx = minTx; tx <= maxTx; tx++) {
-        const cx = (tx + 0.5) * TILE_SIZE;
-        const cy = (ty + 0.5) * TILE_SIZE;
-        const d = Math.hypot(cx - x, cy - y);
-        if (d > radius) continue;
-        const t = this.tiles[ty][tx];
-        t.scorch = Math.min(1, t.scorch + (1 - d / radius) * 0.85);
-        if (t.prop !== 'none') {
-          this.damageTile(tx, ty, damage * 2.1 * (1 - (d / radius) * 0.5), fromPlayer);
-        }
-      }
-    }
-
-    for (const a of this.actors) {
-      if (a.dead || a.vehicleId !== null) continue;
-      const d = Math.hypot(a.x - x, a.y - y);
-      if (d > radius) continue;
-      const falloff = 1 - (d / radius) * 0.65;
-      const ang = Math.atan2(a.y - y, a.x - x);
-      const dmg = a.isPlayer ? damage * falloff * 0.42 : damage * falloff;
-      this.damageActor(a, dmg, fromPlayer ? this.player : null, Math.cos(ang) * 260, Math.sin(ang) * 260);
-    }
-
-    for (const v of this.vehicles) {
-      if (v.destroyed) continue;
-      const d = Math.hypot(v.x - x, v.y - y);
-      if (d > radius) continue;
-      v.hp -= damage * 0.8 * (1 - d / radius);
-      if (v.hp <= 0) this.destroyVehicle(v);
-    }
-
-    if (fromPlayer) this.addWanted(1);
-  }
-
-  private damageTile(tx: number, ty: number, dmg: number, fromPlayer: boolean) {
-    if (tx < 0 || ty < 0 || tx >= WORLD_W || ty >= WORLD_H) return;
-    const t = this.tiles[ty][tx];
-    if (t.prop === 'none') return;
-
-    const meta = PROP_META[t.prop];
-    t.hp -= dmg;
-    const cx = (tx + 0.5) * TILE_SIZE;
-    const cy = (ty + 0.5) * TILE_SIZE;
-    const colors = MATERIAL_COLORS[meta.material];
-    this.spawnBurst(cx, cy, colors[Math.floor(Math.random() * colors.length)], 3, 0.7);
-
-    if (t.hp <= 0) {
-      const destroyedType = t.prop;
-      t.prop = 'none';
-      t.solid = false;
-      t.hp = 0;
-      this.destroyedProps++;
-
-      if (destroyedType === 'brick_wall' || destroyedType === 'steel_wall' || destroyedType === 'rock') {
-        if (t.ground !== 'road_h' && t.ground !== 'road_v' && t.ground !== 'road_x') {
-          t.ground = 'rubble';
-        }
-      }
-
-      this.spawnBurst(cx, cy, colors[0], 8, 1.1);
-      audio.smash(meta.material === 'brick' || meta.material === 'steel');
-
-      if (fromPlayer) {
-        this.advanceQuest('smash_props', 1);
-        if (destroyedType === 'generator') {
-          this.advanceQuest('destroy_gen', 1);
-          this.triggerExplosion(cx, cy, 108, 95, true);
-        }
-        if (destroyedType === 'atm') {
-          this.advanceQuest('atm_heist', 1);
-          this.addWanted(1);
-        }
-      }
-
-      if (destroyedType === 'barrel_explosive') {
-        this.triggerExplosion(cx, cy, 118, 120, fromPlayer);
-        return;
-      }
-
-      if (meta.dropCash) this.spawnPickup(cx, cy, 'cash', meta.dropCash);
-      if (meta.dropScrap) this.spawnPickup(cx + (Math.random() - 0.5) * 14, cy, 'scrap', meta.dropScrap);
-      if (destroyedType === 'crate' && Math.random() < 0.65) {
-        this.spawnPickup(cx, cy, Math.random() < 0.42 ? 'medkit' : Math.random() < 0.75 ? 'ammo' : 'grenade', 1);
-      }
-      if (destroyedType === 'statue' && fromPlayer) {
-        this.addWanted(2);
-        this.showToast('Mayor statue destroyed! Cops alerted!');
-      }
-    }
-  }
-
-  private damageActor(target: Actor, dmg: number, attacker: Actor | null, kbX = 0, kbY = 0) {
-    if (target.dead) return;
-    if (target.isPlayer && target.dashTimer > 0) return;
-
-    // Armor absorbs 60% damage
-    if (target.armor > 0) {
-      const absorb = Math.min(target.armor, dmg * 0.6);
-      target.armor -= absorb;
-      dmg -= absorb;
-    }
-
-    target.hp -= dmg;
-    target.hurtTimer = 0.14;
-    this.moveActorWithCollision(target, kbX * 0.055, kbY * 0.055);
-
-    if (target.isPlayer) {
-      audio.hurt();
-      this.shake = Math.max(this.shake, 5.5);
-    } else if (attacker?.isPlayer || attacker?.isFollower) {
-      this.addText(target.x, target.y - 24, `-${Math.round(dmg)}`, '#ffd166');
-      if (target.faction === 'cop' || target.faction === 'citizen') this.addWanted(1);
-      if (!target.isFollower) target.hostileToPlayer = true;
-    }
-
-    if (target.hp <= 0) {
-      target.dead = true;
-      this.addDecal({ x: target.x, y: target.y + 4, w: 14, h: 9, angle: Math.random() * 3, color: '#7a1919', alpha: 0.55 });
-      this.spawnBurst(target.x, target.y, '#e8483c', 10, 1.0);
-      if (target.isPlayer) {
-        this.mode = 'gameover';
-        this.showToast('You were knocked out! Try again.');
-        this.pushHud();
-        return;
-      }
-      this.kills++;
-      const cashDrop = target.isBoss ? 500 : target.isRich ? 95 : 18 + Math.floor(Math.random() * 22);
-      this.spawnPickup(target.x, target.y, 'cash', cashDrop);
-      if (Math.random() < 0.4) {
-        this.spawnPickup(target.x + 12, target.y, Math.random() < 0.5 ? 'ammo' : 'medkit', 1);
-      }
-      if (target.isBounty) this.advanceQuest('bounty', 1, target.id);
-      if (target.isBoss) {
-        this.advanceQuest('kill_boss', 1);
-        audio.victory();
-        this.mode = 'victory';
-        this.showToast('CITY LIBERATED! Keep exploring in Sandbox mode!');
-        this.pushHud();
-      }
-    }
-  }
-
-  private destroyVehicle(v: Vehicle) {
-    if (v.destroyed) return;
-    v.destroyed = true;
-    if (v.driverId === this.player.id) {
-      this.player.vehicleId = null;
-      this.player.x = v.x + 28;
-      this.player.y = v.y;
-    }
-    v.driverId = null;
-    this.triggerExplosion(v.x, v.y, 125, 110, true);
-  }
-
-  private addWanted(amount: number) {
-    this.wanted = Math.min(4, this.wanted + amount);
-    this.wantedTimer = 22;
-    for (const a of this.actors) {
-      if (a.faction === 'cop') a.hostileToPlayer = true;
-    }
-  }
-
-  private spawnReinforcementCop() {
-    const ang = Math.random() * Math.PI * 2;
-    const sx = Math.max(TILE_SIZE * 7, Math.min((WORLD_W - 7) * TILE_SIZE, this.player.x + Math.cos(ang) * 420));
-    const sy = Math.max(TILE_SIZE * 7, Math.min((WORLD_H - 10) * TILE_SIZE, this.player.y + Math.sin(ang) * 420));
-    if (this.isPointSolid(sx, sy)) return;
-    this.actors.push({
-      id: this.nextId++,
-      x: sx,
-      y: sy,
-      vx: 0,
-      vy: 0,
-      radius: 11,
-      angle: 0,
-      hp: 88,
-      maxHp: 88,
-      armor: 15,
-      speed: 124,
-      faction: 'cop',
-      isPlayer: false,
-      bodyColor: '#f1c27d',
-      shirtColor: '#2b5ea8',
-      hatColor: '#1c3e70',
-      hairColor: '#241b12',
-      sunglasses: true,
-      walkPhase: 0,
-      swingTimer: 0,
-      hurtTimer: 0,
-      fireCooldown: 0.6,
-      meleeCooldown: 0,
-      dashTimer: 0,
-      dashCooldown: 0,
-      aiState: 'chase',
-      aiTimer: 2,
-      hostileToPlayer: true,
-      weapon: this.wanted >= 3 ? 'shotgun' : 'pistol',
-      vehicleId: null,
-      dead: false,
-    });
-  }
-
-  private updateVehicles(dt: number, input: InputState) {
-    for (const v of this.vehicles) {
-      if (v.destroyed) continue;
-
-      if (v.driverId === this.player.id && this.mode === 'playing') {
-        const mLen = Math.hypot(input.moveX, input.moveY);
-        if (mLen > 0.12) {
-          const desiredAngle = Math.atan2(input.moveY, input.moveX);
-          const diff = Math.atan2(Math.sin(desiredAngle - v.angle), Math.cos(desiredAngle - v.angle));
-          v.angle += Math.sign(diff) * Math.min(Math.abs(diff), v.turnRate * 1.55 * dt);
-          v.speed = Math.min(v.maxSpeed, v.speed + v.accel * mLen * dt);
-          if (Math.abs(diff) > 0.55 && v.speed > 120) {
-            this.addDecal({ x: v.x, y: v.y, w: 12, h: 4, angle: v.angle, color: '#14171c', alpha: 0.35 });
-          }
-        } else {
-          v.speed *= Math.max(0, 1 - dt * 4.5);
-        }
-      } else if (v.aiDriver && this.mode === 'playing') {
-        v.speed = 110;
-      } else {
-        v.speed *= Math.max(0, 1 - dt * 5);
-      }
-
-      if (v.hp < v.maxHp * 0.45) {
-        v.smokeTimer -= dt;
-        if (v.smokeTimer <= 0) {
-          v.smokeTimer = 0.1;
-          this.addParticle({
-            x: v.x + Math.cos(v.angle) * (v.length * 0.35),
-            y: v.y + Math.sin(v.angle) * (v.length * 0.35),
-            z: 10,
-            vx: (Math.random() - 0.5) * 18,
-            vy: (Math.random() - 0.5) * 18,
-            vz: 38,
-            size: 10,
-            color: '#4a4e57',
-            life: 0.42,
-            maxLife: 0.42,
-            gravity: -25,
-            isSmoke: true,
-          });
-        }
-      }
-
-      if (Math.abs(v.speed) < 3) continue;
-
-      const nx = v.x + Math.cos(v.angle) * v.speed * dt;
-      const ny = v.y + Math.sin(v.angle) * v.speed * dt;
-      const fx = nx + Math.cos(v.angle) * (v.length * 0.45);
-      const fy = ny + Math.sin(v.angle) * (v.length * 0.45);
-      const tx = Math.floor(fx / TILE_SIZE);
-      const ty = Math.floor(fy / TILE_SIZE);
-      const tile = this.tiles[ty]?.[tx];
-
-      if (!tile || tile.ground === 'water') {
-        if (v.aiDriver) {
-          v.angle += Math.PI * 0.5;
-        } else {
-          v.speed *= -0.3;
-        }
-        continue;
-      }
-
-      if (tile.prop !== 'none' && tile.solid) {
-        if (v.aiDriver) {
-          v.angle += Math.PI;
-          continue;
-        }
-        const ramDmg = Math.abs(v.speed) * 0.5 * v.ramPower;
-        const wasAlive = tile.hp;
-        this.damageTile(tx, ty, ramDmg, v.driverId === this.player.id);
-        this.shake = Math.max(this.shake, 7);
-        v.hp -= Math.min(20, (wasAlive * 0.08) / v.ramPower);
-        if (tile.hp > 0) {
-          v.speed *= -0.25;
-        } else {
-          v.speed *= v.ramPower >= 2 ? 0.88 : 0.7;
-        }
-        if (v.hp <= 0) {
-          this.destroyVehicle(v);
-          continue;
-        }
-      } else {
-        v.x = nx;
-        v.y = ny;
-      }
-
-      if (!v.aiDriver && Math.abs(v.speed) > 70) {
-        for (const a of this.actors) {
-          if (a.dead || a.id === v.driverId || a.isFollower || a.vehicleId !== null) continue;
-          const d = Math.hypot(a.x - v.x, a.y - v.y);
-          if (d < v.width * 0.65 + a.radius) {
-            const ang = Math.atan2(a.y - v.y, a.x - v.x);
-            this.damageActor(
-              a,
-              Math.abs(v.speed) * 0.36,
-              v.driverId === this.player.id ? this.player : null,
-              Math.cos(ang) * 320,
-              Math.sin(ang) * 320
-            );
-            this.shake = Math.max(this.shake, 8);
-          }
-        }
-      }
-    }
-  }
-
-  private updateNpcs(dt: number) {
-    for (const a of this.actors) {
-      if (a.isPlayer || a.dead || a.vehicleId !== null) continue;
-      a.hurtTimer = Math.max(0, a.hurtTimer - dt);
-      a.fireCooldown = Math.max(0, a.fireCooldown - dt);
-      a.swingTimer = Math.max(0, a.swingTimer - dt);
-      a.aiTimer -= dt;
-
-      // Ally Follower AI
-      if (a.isFollower) {
-        const dp = Math.hypot(this.player.x - a.x, this.player.y - a.y);
-        if (dp > 72) {
-          const ang = Math.atan2(this.player.y - a.y, this.player.x - a.x);
-          a.angle = ang;
-          this.moveActorWithCollision(a, Math.cos(ang) * a.speed * dt, Math.sin(ang) * a.speed * dt);
-          a.walkPhase += dt * 11;
-        }
-        const foe = this.actors.find(
-          (e) => !e.dead && !e.isPlayer && !e.isFollower && (e.hostileToPlayer || e.isBoss) && Math.hypot(e.x - a.x, e.y - a.y) < 300
-        );
-        if (foe) {
-          a.angle = Math.atan2(foe.y - a.y, foe.x - a.x);
-          if (a.fireCooldown <= 0) {
-            this.fireWeapon(a, a.angle);
-            a.fireCooldown = 0.65;
-          }
-        }
-        continue;
-      }
-
-      if (a.hasQuest) continue; // Quest giver stands still
-
-      const distPlayer = Math.hypot(this.player.x - a.x, this.player.y - a.y);
-      if (distPlayer > 780) continue; // Performance culling for distant NPCs!
-
-      if (a.faction === 'citizen') {
-        if (a.hostileToPlayer || (this.wanted > 0 && distPlayer < 220)) {
-          const ang = Math.atan2(a.y - this.player.y, a.x - this.player.x);
-          a.angle = ang;
-          this.moveActorWithCollision(a, Math.cos(ang) * a.speed * 1.45 * dt, Math.sin(ang) * a.speed * 1.45 * dt);
-          a.walkPhase += dt * 13;
-          continue;
-        }
-      } else if (a.hostileToPlayer && !this.player.dead && distPlayer < (a.isBoss ? 460 : 360)) {
-        const ang = Math.atan2(this.player.y - a.y, this.player.x - a.x);
-        a.angle = ang;
-        if (distPlayer > 140) {
-          this.moveActorWithCollision(a, Math.cos(ang) * a.speed * dt, Math.sin(ang) * a.speed * dt);
-          a.walkPhase += dt * 10;
-        }
-        if (distPlayer < 310 && a.fireCooldown <= 0 && a.weapon !== 'fists' && a.weapon !== 'bat') {
-          this.fireWeapon(a, ang + (Math.random() - 0.5) * 0.18);
-          a.fireCooldown += a.isBoss ? 0.58 : 0.78;
-        }
-        continue;
-      }
-
-      if (a.aiTimer <= 0) {
-        a.aiTimer = 1.6 + Math.random() * 3;
-        a.angle = Math.random() * Math.PI * 2;
-        a.aiState = Math.random() < 0.65 ? 'wander' : 'idle';
-      }
-      if (a.aiState === 'wander') {
-        this.moveActorWithCollision(a, Math.cos(a.angle) * a.speed * 0.45 * dt, Math.sin(a.angle) * a.speed * 0.45 * dt);
-        a.walkPhase += dt * 6;
-      }
-    }
-  }
-
-  private updateProjectiles(dt: number) {
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const pr = this.projectiles[i];
-      pr.life -= dt;
-      if (pr.isGrenade) {
-        pr.vx *= Math.max(0, 1 - dt * 1.4);
-        pr.vy *= Math.max(0, 1 - dt * 1.4);
-      }
-      pr.x += pr.vx * dt;
-      pr.y += pr.vy * dt;
-
-      if (pr.life <= 0) {
-        if (pr.explosive > 0) this.triggerExplosion(pr.x, pr.y, pr.explosive, pr.damage, pr.ownerFaction === 'player');
-        this.projectiles.splice(i, 1);
-        continue;
-      }
-
-      const tx = Math.floor(pr.x / TILE_SIZE);
-      const ty = Math.floor(pr.y / TILE_SIZE);
-      const tile = this.tiles[ty]?.[tx];
-      if (!tile || (tile.prop !== 'none' && tile.solid)) {
-        if (pr.explosive > 0 && !pr.isGrenade) {
-          this.triggerExplosion(pr.x, pr.y, pr.explosive, pr.damage, pr.ownerFaction === 'player');
-        } else if (tile && pr.isGrenade) {
-          pr.vx *= -0.5;
-          pr.vy *= -0.5;
-          continue;
-        } else if (tile) {
-          this.damageTile(tx, ty, pr.damage * pr.wallMult, pr.ownerFaction === 'player');
-        }
-        this.projectiles.splice(i, 1);
-        continue;
-      }
-
-      if (pr.isGrenade) continue;
-
-      let hit = false;
-      for (const v of this.vehicles) {
-        if (v.destroyed || v.driverId === pr.ownerId) continue;
-        if (Math.hypot(pr.x - v.x, pr.y - v.y) < v.width * 0.65) {
-          v.hp -= pr.damage * 0.7;
-          this.spawnBurst(pr.x, pr.y, '#ffd166', 3, 0.7);
-          if (pr.explosive > 0) this.triggerExplosion(pr.x, pr.y, pr.explosive, pr.damage, pr.ownerFaction === 'player');
-          if (v.hp <= 0) this.destroyVehicle(v);
-          hit = true;
-          break;
-        }
-      }
-      if (hit) {
-        this.projectiles.splice(i, 1);
-        continue;
-      }
-
-      for (const a of this.actors) {
-        if (a.dead || a.id === pr.ownerId || a.vehicleId !== null) continue;
-        if (a.faction === pr.ownerFaction && pr.ownerFaction !== 'player') continue;
-        if (a.isFollower && pr.ownerFaction === 'player') continue;
-        if (Math.hypot(pr.x - a.x, pr.y - a.y) < a.radius + pr.radius) {
-          if (pr.explosive > 0) {
-            this.triggerExplosion(pr.x, pr.y, pr.explosive, pr.damage, pr.ownerFaction === 'player');
-          } else {
-            const ang = Math.atan2(pr.vy, pr.vx);
-            this.damageActor(
-              a,
-              pr.damage,
-              pr.ownerFaction === 'player' ? this.player : null,
-              Math.cos(ang) * 90,
-              Math.sin(ang) * 90
-            );
-          }
-          hit = true;
-          break;
-        }
-      }
-      if (hit) this.projectiles.splice(i, 1);
-    }
-  }
-
-  private spawnPickup(x: number, y: number, kind: Pickup['kind'], amount: number) {
-    this.pickups.push({ id: this.nextId++, x, y, kind, amount, bobPhase: Math.random() * Math.PI * 2 });
   }
 
   private updatePickups(dt: number) {
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i];
-      pk.bobPhase += dt * 4.5;
-      const d = Math.hypot(pk.x - this.player.x, pk.y - this.player.y);
-      if (d < 48) {
-        pk.x += (this.player.x - pk.x) * dt * 8;
-        pk.y += (this.player.y - pk.y) * dt * 8;
-      }
-      if (d < 22) {
+      if (Math.hypot(this.player.x - pk.x, this.player.y - pk.y) < 32) {
         if (pk.kind === 'cash') {
-          this.cash += pk.amount;
-          this.earnedTotal += pk.amount;
-          this.advanceQuest('earn', pk.amount);
+          const bonus = Math.floor(pk.amount * (1 + (this.stats.lck - 5) * 0.04));
+          this.cash += bonus;
+          this.advanceQuest('earn', bonus);
+          this.floatText(pk.x, pk.y - 12, `+$${bonus}`, '#22c55e');
           audio.pickup(true);
-          this.addText(pk.x, pk.y - 12, `+$${pk.amount}`, '#7ee787');
         } else if (pk.kind === 'scrap') {
           this.scrap += pk.amount;
-          audio.pickup(false);
+          this.floatText(pk.x, pk.y - 12, `+${pk.amount} SCRAP`, '#cbd5e1');
+          audio.pickup();
         } else if (pk.kind === 'medkit') {
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 38);
-          audio.pickup(false);
-          this.addText(pk.x, pk.y - 12, '+38 HP', '#7ee787');
+          this.medkits += pk.amount;
+          this.floatText(pk.x, pk.y - 12, `+${pk.amount} MEDKIT`, '#f8fafc');
+          audio.pickup();
         } else if (pk.kind === 'armor') {
-          this.player.armor = Math.min(100, this.player.armor + 35);
-          audio.pickup(false);
-          this.addText(pk.x, pk.y - 12, '+35 ARMOR', '#3abff8');
-        } else if (pk.kind === 'grenade') {
-          this.grenades += pk.amount;
-          audio.pickup(false);
-          this.addText(pk.x, pk.y - 12, `+${pk.amount} BOMB`, '#ffd166');
+          this.player.armor = Math.min(100, this.player.armor + pk.amount);
+          this.floatText(pk.x, pk.y - 12, `+${pk.amount} ARMOR`, '#38bdf8');
+          audio.pickup();
+        } else if (pk.kind === 'soda') {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
+          this.energy = 100;
+          this.floatText(pk.x, pk.y - 12, '+ENERGY!', '#f43f5e');
+          audio.heal();
         } else if (pk.kind === 'ammo') {
-          this.ammo.shotgun += 10;
-          this.ammo.smg += 36;
-          this.ammo.rocket += 2;
-          audio.pickup(false);
-          this.addText(pk.x, pk.y - 12, '+AMMO', '#3abff8');
+          for (const id of WEAPON_ORDER) {
+            if (WEAPONS[id].ammoCost > 0) this.ammo[id] = (this.ammo[id] || 0) + pk.amount;
+          }
+          this.floatText(pk.x, pk.y - 12, `+${pk.amount} AMMO`, '#f59e0b');
+          audio.pickup();
         }
         this.pickups.splice(i, 1);
       }
     }
+    void dt;
   }
 
   private updateParticles(dt: number) {
     for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
-      pt.life -= dt;
-      if (pt.life <= 0) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
         this.particles.splice(i, 1);
         continue;
       }
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
-      pt.vz -= pt.gravity * dt;
-      pt.z = Math.max(0, pt.z + pt.vz * dt);
-      pt.vx *= Math.max(0, 1 - dt * 2.5);
-      pt.vy *= Math.max(0, 1 - dt * 2.5);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.vz -= p.gravity * dt;
+      if (p.z < 0) {
+        p.z = 0;
+        p.vz *= -0.3;
+      }
     }
-
-    for (let i = this.texts.length - 1; i >= 0; i--) {
-      const t = this.texts[i];
-      t.life -= dt;
-      t.y += t.vy * dt;
-      if (t.life <= 0) this.texts.splice(i, 1);
-    }
-  }
-
-  private spawnBurst(x: number, y: number, color: string, count: number, power: number) {
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const sp = (40 + Math.random() * 140) * power;
-      this.addParticle({
-        x,
-        y,
-        z: 6 + Math.random() * 10,
-        vx: Math.cos(ang) * sp,
-        vy: Math.sin(ang) * sp,
-        vz: 40 + Math.random() * 105,
-        size: 3 + Math.random() * 4,
-        color,
-        life: 0.24 + Math.random() * 0.25,
-        maxLife: 0.5,
-        gravity: 340,
-      });
+    for (let i = this.floatTexts.length - 1; i >= 0; i--) {
+      const f = this.floatTexts[i];
+      f.life -= dt;
+      f.y += f.vy * dt;
+      if (f.life <= 0) this.floatTexts.splice(i, 1);
     }
   }
 
-  private addText(x: number, y: number, text: string, color: string) {
-    this.texts.push({ x, y, vy: -38, text, color, life: 0.72, maxLife: 0.72 });
-  }
-
-  private isPointSolid(x: number, y: number): boolean {
-    const tx = Math.floor(x / TILE_SIZE);
-    const ty = Math.floor(y / TILE_SIZE);
-    const t = this.tiles[ty]?.[tx];
-    return !t || t.solid;
-  }
-
-  private moveActorWithCollision(a: Actor, dx: number, dy: number) {
-    const r = a.radius;
-    const nx = a.x + dx;
-    if (
-      !this.isPointSolid(nx - r, a.y - r * 0.6) &&
-      !this.isPointSolid(nx + r, a.y - r * 0.6) &&
-      !this.isPointSolid(nx - r, a.y + r * 0.6) &&
-      !this.isPointSolid(nx + r, a.y + r * 0.6)
-    ) {
-      a.x = nx;
-    }
-    const ny = a.y + dy;
-    if (
-      !this.isPointSolid(a.x - r, ny - r * 0.6) &&
-      !this.isPointSolid(a.x + r, ny - r * 0.6) &&
-      !this.isPointSolid(a.x - r, ny + r * 0.6) &&
-      !this.isPointSolid(a.x + r, ny + r * 0.6)
-    ) {
-      a.y = ny;
+  private advanceQuest(type: Quest['type'], amount: number) {
+    if (amount <= 0) return;
+    const all = [this.mainQuest, ...this.sideQuests].filter(Boolean) as Quest[];
+    for (const q of all) {
+      if (q.completed || q.type !== type) continue;
+      q.progress = Math.min(q.target, q.progress + amount);
+      if (q.progress >= q.target) {
+        q.completed = true;
+        this.cash += q.rewardCash;
+        this.reputation += q.rewardRep || 5;
+        this.gainXp(60);
+        this.banner(`QUEST COMPLETE: ${q.title} (+$${q.rewardCash})`, 4.2);
+        audio.victory();
+      }
     }
   }
 
-  private getNightAlpha(): number {
-    const d = Math.cos((this.dayTime - 0.92) * Math.PI * 2);
-    return Math.max(0, Math.min(0.46, d * 0.42 + 0.06));
-  }
+  private updateContextAction() {
+    if (this.player.vehicleId !== null) {
+      this.currentContext = { kind: 'exit', label: 'EXIT', subLabel: 'Leave Vehicle' };
+      return;
+    }
 
-  private render(viewW: number, viewH: number) {
-    const ctx = this.ctx;
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#11151d';
-    ctx.fillRect(0, 0, viewW, viewH);
+    // Priority 1: nearby vehicle
+    const nearVeh = this.vehicles.find(
+      (v) => !v.destroyed && Math.hypot(v.x - this.player.x, v.y - this.player.y) < 58
+    );
+    if (nearVeh) {
+      this.currentContext = { kind: 'vehicle', label: 'DRIVE', subLabel: VEHICLE_SPECS[nearVeh.type].label };
+      return;
+    }
 
-    const sx = (Math.random() - 0.5) * this.shake;
-    const sy = (Math.random() - 0.5) * this.shake;
-    const offX = Math.round(viewW / 2 - this.camX + sx);
-    const offY = Math.round(viewH / 2 - this.camY + sy);
-
-    const minTx = Math.max(0, Math.floor((this.camX - viewW / 2) / TILE_SIZE) - 1);
-    const maxTx = Math.min(WORLD_W - 1, Math.ceil((this.camX + viewW / 2) / TILE_SIZE) + 1);
-    const minTy = Math.max(0, Math.floor((this.camY - viewH / 2) / TILE_SIZE) - 1);
-    const maxTy = Math.min(WORLD_H - 1, Math.ceil((this.camY + viewH / 2) / TILE_SIZE) + 2);
-    const nightAlpha = this.getNightAlpha();
-
-    ctx.save();
-    ctx.translate(offX, offY);
-
-    // 1. Ground tiles (FAST cached drawImage!)
-    for (let ty = minTy; ty <= maxTy; ty++) {
-      for (let tx = minTx; tx <= maxTx; tx++) {
-        const t = this.tiles[ty][tx];
-        drawGroundTile(ctx, t.ground, tx, ty, t.variant, t.scorch, this.time);
+    // Priority 2: interactive tile prop (dumpster / safe / punching_bag / vending / atm)
+    const ptx = Math.floor(this.player.x / TILE_SIZE);
+    const pty = Math.floor(this.player.y / TILE_SIZE);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const t = this.tiles[pty + dy]?.[ptx + dx];
+        if (!t) continue;
+        if (t.prop === 'dumpster' && (!t.lootCooldown || t.lootCooldown <= 0)) {
+          this.currentContext = { kind: 'dumpster', label: 'LOOT', subLabel: 'Dumpster' };
+          return;
+        }
+        if (t.prop === 'safe') {
+          this.currentContext = { kind: 'safe', label: 'CRACK', subLabel: 'Safe' };
+          return;
+        }
+        if (t.prop === 'punching_bag') {
+          this.currentContext = { kind: 'bag', label: 'TRAIN', subLabel: '+STR / +END' };
+          return;
+        }
+        if (t.prop === 'vending') {
+          this.currentContext = { kind: 'vending', label: 'BUY', subLabel: 'Soda $15' };
+          return;
+        }
+        if (t.prop === 'atm') {
+          this.currentContext = { kind: 'atm', label: 'HACK', subLabel: 'ATM Cash' };
+          return;
+        }
       }
     }
 
-    // 2. Decals (tire marks, scorch, battle scars)
+    // Priority 3: station
+    const st = this.stations.find((s) => Math.hypot(s.x - this.player.x, s.y - this.player.y) < 56);
+    if (st) {
+      this.currentContext = { kind: 'station', label: st.shortIcon, subLabel: st.label };
+      return;
+    }
+
+    // Priority 4: living NPC to talk
+    const npc = this.actors.find(
+      (a) => !a.isPlayer && !a.dead && !a.hostileToPlayer && a.vehicleId === null &&
+        Math.hypot(a.x - this.player.x, a.y - this.player.y) < 52
+    );
+    if (npc) {
+      this.currentContext = { kind: 'npc', label: 'TALK', subLabel: npc.name || 'Local' };
+      return;
+    }
+
+    this.currentContext = { kind: 'none', label: '', subLabel: '' };
+  }
+
+  public handleContextInteract() {
+    if (this.player.vehicleId !== null) {
+      const v = this.vehicles.find((veh) => veh.id === this.player.vehicleId);
+      if (v) this.exitVehicle(this.player, v);
+      return;
+    }
+
+    const nearVeh = this.vehicles.find(
+      (v) => !v.destroyed && Math.hypot(v.x - this.player.x, v.y - this.player.y) < 58
+    );
+    if (nearVeh) {
+      this.tryEnterVehicle(nearVeh);
+      return;
+    }
+
+    const ptx = Math.floor(this.player.x / TILE_SIZE);
+    const pty = Math.floor(this.player.y / TILE_SIZE);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = ptx + dx;
+        const ty = pty + dy;
+        const t = this.tiles[ty]?.[tx];
+        if (!t) continue;
+        if (t.prop === 'dumpster' && (!t.lootCooldown || t.lootCooldown <= 0)) {
+          t.lootCooldown = 60;
+          const cashFound = 12 + Math.floor(Math.random() * 28 + this.stats.lck * 2);
+          const scrapFound = 2 + Math.floor(Math.random() * 4);
+          this.cash += cashFound;
+          this.scrap += scrapFound;
+          this.advanceQuest('earn', cashFound);
+          this.trainStat('lck', 0.14);
+          this.floatText(tx * TILE_SIZE + 16, ty * TILE_SIZE, `+$${cashFound} +${scrapFound} SCRAP`, '#fde047');
+          audio.pickup(true);
+          return;
+        }
+        if (t.prop === 'safe') {
+          this.damageTile(tx, ty, 200, true);
+          return;
+        }
+        if (t.prop === 'punching_bag') {
+          this.performMelee(this.player, 'fists');
+          return;
+        }
+        if (t.prop === 'vending' && this.cash >= 15) {
+          this.cash -= 15;
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 28);
+          this.energy = 100;
+          this.floatText(this.player.x, this.player.y - 24, '+28 HP!', '#38bdf8');
+          audio.heal();
+          return;
+        }
+        if (t.prop === 'atm') {
+          this.damageTile(tx, ty, 120, true);
+          this.reportCrime(tx * TILE_SIZE + 16, ty * TILE_SIZE + 16, 2);
+          return;
+        }
+      }
+    }
+
+    const st = this.stations.find((s) => Math.hypot(s.x - this.player.x, s.y - this.player.y) < 56);
+    if (st) {
+      this.openStation(st);
+      return;
+    }
+
+    const npc = this.actors.find(
+      (a) => !a.isPlayer && !a.dead && !a.hostileToPlayer && a.vehicleId === null &&
+        Math.hypot(a.x - this.player.x, a.y - this.player.y) < 52
+    );
+    if (npc) {
+      this.openTalk(npc);
+    }
+  }
+
+  private openStation(st: Station) {
+    this.activeShopStation = st.type;
+    if (st.type === 'work_board') {
+      this.mode = 'quests';
+      this.pushHud();
+      return;
+    }
+    if (st.type === 'scrap_yard') {
+      this.openCraft();
+      return;
+    }
+    if (st.type === 'gym') {
+      const items: ShopItem[] = [
+        { id: 'train_str', name: 'Heavy Lifting', icon: '💪', desc: '+1 STR (Unlimited)', price: 45 },
+        { id: 'train_agi', name: 'Sprint Drills', icon: '🏃', desc: '+1 AGI (Unlimited)', price: 45 },
+        { id: 'train_end', name: 'Sparring Ring', icon: '🛡️', desc: '+1 END & +6 Max HP', price: 45 },
+        { id: 'train_int', name: 'Street Tactics', icon: '🧠', desc: '+1 INT (Unlimited)', price: 50 },
+      ];
+      this.mode = 'shop';
+      this.onShopOpen('IRON GYM', 'Unlimited stat training', items, st.type);
+      this.pushHud();
+      return;
+    }
+    if (st.type === 'clinic') {
+      const items: ShopItem[] = [
+        { id: 'heal_full', name: 'Full Treatment', icon: '💊', desc: 'Restore 100% HP', price: 55 },
+        { id: 'buy_medkit', name: 'Medkit', icon: '🩹', desc: '+1 portable Medkit', price: 45 },
+        { id: 'buy_armor', name: 'Kevlar Vest', icon: '🛡️', desc: 'Refill Armor to 100', price: 85 },
+      ];
+      this.mode = 'shop';
+      this.onShopOpen('MERCY CLINIC', 'Patch up & armor', items, st.type);
+      this.pushHud();
+      return;
+    }
+    if (st.type === 'diner') {
+      const items: ShopItem[] = [
+        { id: 'meal', name: 'Street Burger', icon: '🍔', desc: '+60 HP & +100 Energy', price: 28 },
+        { id: 'coffee', name: 'Espresso Shot', icon: '☕', desc: 'Speed buff +1 AGI', price: 32 },
+      ];
+      this.mode = 'shop';
+      this.onShopOpen('SUNSET DINER', 'Hot food & coffee', items, st.type);
+      this.pushHud();
+      return;
+    }
+    if (st.type === 'chop_shop') {
+      const items: ShopItem[] = [
+        { id: 'bribe_cops', name: 'Cool Heat', icon: '🚓', desc: 'Clear all Wanted stars', price: 110 },
+        { id: 'fix_car', name: 'Repair Nearby Car', icon: '🔧', desc: 'Restore car HP to full', price: 45 },
+      ];
+      this.mode = 'shop';
+      this.onShopOpen('CHOP SHOP', 'Clear heat & repairs', items, st.type);
+      this.pushHud();
+      return;
+    }
+
+    // Gun shop or Black Market
+    const pool = st.type === 'black_market'
+      ? (['katana', 'flame', 'molotov', 'rocket', 'rifle'] as WeaponId[])
+      : (['bat', 'taser', 'pistol', 'shotgun', 'smg', 'rifle'] as WeaponId[]);
+    const items: ShopItem[] = pool.map((id) => {
+      const w = WEAPONS[id];
+      return {
+        id: `wpn_${id}`,
+        name: w.name,
+        icon: w.icon,
+        desc: `DMG ${w.damage} · ${w.source}`,
+        price: w.price,
+        owned: this.ownedWeapons.includes(id),
+        rarity: w.rarity,
+      };
+    });
+    items.push({ id: 'buy_ammo', name: 'Ammo Crate', icon: '📦', desc: '+25 ammo for all guns', price: 40 });
+    items.push({ id: 'buy_nades', name: 'Molotov Pack', icon: '🍾', desc: '+3 Throwables', price: 65 });
+    this.mode = 'shop';
+    this.onShopOpen(st.label, st.type === 'black_market' ? 'Illegal gear' : 'Weapons & ammo', items, st.type);
+    this.pushHud();
+  }
+
+  public buyShopItem(id: string) {
+    if (id.startsWith('wpn_')) {
+      const wid = id.slice(4) as WeaponId;
+      const w = WEAPONS[wid];
+      if (this.ownedWeapons.includes(wid) || this.cash < w.price) return;
+      this.cash -= w.price;
+      this.ownedWeapons.push(wid);
+      this.activeWeapon = wid;
+      this.player.weapon = wid;
+      this.ammo[wid] = Math.max(this.ammo[wid] || 0, 24);
+      audio.pickup(true);
+    } else if (id === 'buy_ammo' && this.cash >= 40) {
+      this.cash -= 40;
+      for (const k of WEAPON_ORDER) if (WEAPONS[k].ammoCost > 0) this.ammo[k] += 25;
+      audio.pickup();
+    } else if (id === 'buy_nades' && this.cash >= 65) {
+      this.cash -= 65;
+      this.grenades += 3;
+      audio.pickup();
+    } else if (id === 'heal_full' && this.cash >= 55) {
+      this.cash -= 55;
+      this.player.hp = this.player.maxHp;
+      audio.heal();
+    } else if (id === 'buy_medkit' && this.cash >= 45) {
+      this.cash -= 45;
+      this.medkits++;
+      audio.pickup();
+    } else if (id === 'buy_armor' && this.cash >= 85) {
+      this.cash -= 85;
+      this.player.armor = 100;
+      audio.pickup();
+    } else if (id === 'meal' && this.cash >= 28) {
+      this.cash -= 28;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 60);
+      this.energy = 100;
+      audio.heal();
+    } else if (id === 'coffee' && this.cash >= 32) {
+      this.cash -= 32;
+      this.trainStat('agi', 1);
+      audio.heal();
+    } else if (id === 'bribe_cops' && this.cash >= 110) {
+      this.cash -= 110;
+      this.wanted = 0;
+      this.wantedPhase = 'none';
+      audio.pickup(true);
+    } else if (id === 'fix_car' && this.cash >= 45) {
+      const v = this.vehicles.find((veh) => Math.hypot(veh.x - this.player.x, veh.y - this.player.y) < 160);
+      if (v) {
+        this.cash -= 45;
+        v.hp = v.maxHp;
+        v.destroyed = false;
+        audio.craft();
+      }
+    } else if (id === 'train_str' && this.cash >= 45) {
+      this.cash -= 45;
+      this.trainStat('str', 1);
+    } else if (id === 'train_agi' && this.cash >= 45) {
+      this.cash -= 45;
+      this.trainStat('agi', 1);
+    } else if (id === 'train_end' && this.cash >= 45) {
+      this.cash -= 45;
+      this.trainStat('end', 1);
+    } else if (id === 'train_int' && this.cash >= 50) {
+      this.cash -= 50;
+      this.trainStat('int', 1);
+    }
+    if (this.activeShopStation) {
+      const st = this.stations.find((s) => s.type === this.activeShopStation);
+      if (st) this.openStation(st);
+    }
+    this.pushHud();
+  }
+
+  public openCraft() {
+    const items: ShopItem[] = [
+      { id: 'up_weapon', name: `Upgrade Weapons (Lv.${this.weaponLevel + 1})`, icon: '⚒️', desc: '+16% damage on all weapons', price: 0, scrapCost: 8 + this.weaponLevel * 4 },
+      { id: 'craft_med', name: 'Craft Medkit', icon: '🩹', desc: '+1 Medkit from scrap', price: 0, scrapCost: 4 },
+      { id: 'craft_molotov', name: 'Craft Molotov x2', icon: '🍾', desc: '+2 Throwables', price: 0, scrapCost: 5 },
+      { id: 'craft_ammo', name: 'Craft Ammo x20', icon: '📦', desc: '+20 Ammo all guns', price: 0, scrapCost: 6 },
+    ];
+    this.mode = 'craft';
+    this.onCraftOpen(items);
+    this.pushHud();
+  }
+
+  public craftItem(id: string) {
+    if (id === 'up_weapon') {
+      const cost = 8 + this.weaponLevel * 4;
+      if (this.scrap < cost) return;
+      this.scrap -= cost;
+      this.weaponLevel++;
+      audio.craft();
+    } else if (id === 'craft_med' && this.scrap >= 4) {
+      this.scrap -= 4;
+      this.medkits++;
+      audio.craft();
+    } else if (id === 'craft_molotov' && this.scrap >= 5) {
+      this.scrap -= 5;
+      this.grenades += 2;
+      audio.craft();
+    } else if (id === 'craft_ammo' && this.scrap >= 6) {
+      this.scrap -= 6;
+      for (const k of WEAPON_ORDER) if (WEAPONS[k].ammoCost > 0) this.ammo[k] += 20;
+      audio.craft();
+    }
+    this.openCraft();
+  }
+
+  private openTalk(npc: Actor) {
+    this.activeTalkNpcId = npc.id;
+    const chaDiscount = Math.max(0.55, 1 - (this.stats.cha - 5) * 0.03);
+    const opts: TalkOption[] = [
+      { id: 'chat', label: 'Small Talk', icon: '💬', desc: 'Build rapport & gain +CHA' },
+      { id: 'hire', label: 'Recruit Ally', icon: '🤝', desc: 'Follow & guard you', cost: Math.floor(85 * chaDiscount) },
+      { id: 'mug', label: 'Intimidate', icon: '💢', desc: 'Demand cash (risks witness!)' },
+    ];
+    this.mode = 'talk';
+    this.onTalkOpen(npc, opts);
+    this.pushHud();
+  }
+
+  public handleTalkOption(id: string) {
+    const npc = this.actors.find((a) => a.id === this.activeTalkNpcId);
+    this.mode = 'playing';
+    if (!npc || npc.dead) {
+      this.pushHud();
+      return;
+    }
+    if (id === 'chat') {
+      this.trainStat('cha', 0.35);
+      this.addSpeech(npc, this.pickRandom(NPC_SPEECH.greet), 'chat');
+      this.reputation += 1;
+    } else if (id === 'hire') {
+      const cost = Math.floor(85 * Math.max(0.55, 1 - (this.stats.cha - 5) * 0.03));
+      if (this.cash >= cost) {
+        this.cash -= cost;
+        npc.isFollower = true;
+        npc.faction = 'player';
+        this.addSpeech(npc, this.pickRandom(NPC_SPEECH.ally), 'heart');
+        audio.pickup(true);
+      }
+    } else if (id === 'mug') {
+      const amt = npc.isRich ? 90 : 35;
+      this.cash += amt;
+      this.reputation -= 4;
+      this.floatText(npc.x, npc.y - 20, `+$${amt}`, '#fde047');
+      if (npc.personality === 'brave') {
+        npc.hostileToPlayer = true;
+        npc.aiState = 'attack';
+      } else {
+        this.reportCrime(npc.x, npc.y, 1);
+      }
+    }
+    this.pushHud();
+  }
+
+  public toggleMute(): boolean {
+    audio.muted = !audio.muted;
+    this.pushHud();
+    return audio.muted;
+  }
+
+  public selectWeapon(id: WeaponId) {
+    if (!this.ownedWeapons.includes(id)) return;
+    this.activeWeapon = id;
+    this.player.weapon = id;
+    this.pushHud();
+  }
+
+  public render() {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, this.vw, this.vh);
+
+    const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+    const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+    const camX = Math.floor(this.camX + sx);
+    const camY = Math.floor(this.camY + sy);
+
+    const nightAlpha = this.computeNightAlpha();
+    const isWet = this.weather === 'rain' || this.weather === 'storm';
+
+    ctx.save();
+    ctx.translate(-camX, -camY);
+
+    // 1. Visible tile ground layer
+    const x0 = Math.max(0, Math.floor(camX / TILE_SIZE) - 1);
+    const y0 = Math.max(0, Math.floor(camY / TILE_SIZE) - 1);
+    const x1 = Math.min(WORLD_W - 1, Math.ceil((camX + this.vw) / TILE_SIZE) + 1);
+    const y1 = Math.min(WORLD_H - 1, Math.ceil((camY + this.vh) / TILE_SIZE) + 1);
+
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        drawTileGround(ctx, this.tiles[ty][tx], tx, ty, isWet, this.time);
+      }
+    }
+
+    // 2. Scorch decals
     for (const d of this.decals) {
-      if (Math.abs(d.x - this.camX) > viewW / 2 + 40 || Math.abs(d.y - this.camY) > viewH / 2 + 40) continue;
       ctx.save();
       ctx.translate(d.x, d.y);
       ctx.rotate(d.angle);
-      ctx.globalAlpha = d.alpha;
       ctx.fillStyle = d.color;
+      ctx.globalAlpha = d.alpha;
       ctx.fillRect(-d.w / 2, -d.h / 2, d.w, d.h);
       ctx.restore();
     }
-    ctx.globalAlpha = 1;
 
-    // 3. Interactive station zones
+    // 3. Stations
     for (const st of this.stations) {
-      if (Math.abs(st.x - this.camX) > viewW / 2 + 80 || Math.abs(st.y - this.camY) > viewH / 2 + 80) continue;
-      drawStationZone(ctx, st, this.time);
+      if (st.x < camX - 60 || st.x > camX + this.vw + 60 || st.y < camY - 60 || st.y > camY + this.vh + 60) continue;
+      drawStation(ctx, st, this.time);
     }
 
-    // Active quest target beacon
-    const markerQuest = this.sideQuest?.targetX !== undefined ? this.sideQuest : this.mainQuest?.targetX !== undefined ? this.mainQuest : null;
-    if (markerQuest && markerQuest.targetX !== undefined && markerQuest.targetY !== undefined) {
-      const mx = markerQuest.targetX;
-      const my = markerQuest.targetY;
-      const r = 18 + Math.sin(this.time * 5) * 4;
-      ctx.strokeStyle = markerQuest.kind === 'main' ? '#ffd166' : '#3abff8';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(mx, my, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // 4. Pickups
-    for (const pk of this.pickups) {
-      const bob = Math.sin(pk.bobPhase) * 3;
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath();
-      ctx.ellipse(pk.x, pk.y + 6, 7, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle =
-        pk.kind === 'cash'
-          ? '#4ef29c'
-          : pk.kind === 'scrap'
-            ? '#c99357'
-            : pk.kind === 'medkit'
-              ? '#ffffff'
-              : pk.kind === 'armor'
-                ? '#3abff8'
-                : pk.kind === 'grenade'
-                  ? '#e8483c'
-                  : '#ffd166';
-      ctx.fillRect(pk.x - 6, pk.y - 6 + bob, 12, 12);
-    }
-
-    // 5. Y-sorted Props + Actors
-    for (let ty = minTy; ty <= maxTy; ty++) {
-      for (let tx = minTx; tx <= maxTx; tx++) {
+    // 4. Props (furniture, walls, trees, dumpsters, etc.)
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
         const t = this.tiles[ty][tx];
         if (t.prop !== 'none') {
-          drawProp(ctx, t.prop, tx, ty, t.maxHp > 0 ? t.hp / t.maxHp : 1, this.time, nightAlpha);
+          drawProp(ctx, t.prop, tx, ty, t.maxHp > 0 ? t.hp / t.maxHp : 1, this.time, t.isDoorOpen, t.lootCooldown);
         }
       }
-      for (const a of this.actors) {
-        if (!a.dead && a.vehicleId === null && Math.floor(a.y / TILE_SIZE) === ty) {
-          drawActor(ctx, a, this.time);
-        }
-      }
+    }
+
+    // 5. Pickups
+    for (const pk of this.pickups) {
+      if (pk.x < camX - 30 || pk.x > camX + this.vw + 30 || pk.y < camY - 30 || pk.y > camY + this.vh + 30) continue;
+      drawPickup(ctx, pk, this.time);
     }
 
     // 6. Vehicles
     for (const v of this.vehicles) {
-      if (Math.abs(v.x - this.camX) <= viewW / 2 + 120 && Math.abs(v.y - this.camY) <= viewH / 2 + 120) {
-        drawVehicle(ctx, v, nightAlpha, this.time);
-      }
+      if (v.x < camX - 90 || v.x > camX + this.vw + 90 || v.y < camY - 90 || v.y > camY + this.vh + 90) continue;
+      drawVehicle(ctx, v, this.time, nightAlpha);
     }
 
-    // 7. Projectiles
+    // 7. Actors sorted by Y for crisp 2.5D overlap
+    const visActors = this.actors
+      .filter((a) => !a.dead && a.x >= camX - 60 && a.x <= camX + this.vw + 60 && a.y >= camY - 60 && a.y <= camY + this.vh + 60)
+      .sort((a, b) => a.y - b.y);
+    for (const a of visActors) {
+      drawActor(ctx, a, this.time);
+    }
+
+    // 8. Aim preview sightline while dragging right stick
+    const inp = this.input as unknown as { rightStick?: { id: number | null; dx: number; dy: number; mag: number } };
+    if (this.mode === 'playing' && this.player.vehicleId === null && inp.rightStick && inp.rightStick.id !== null && inp.rightStick.mag > 0.22) {
+      const w = WEAPONS[this.activeWeapon];
+      const ang = Math.atan2(inp.rightStick.dy, inp.rightStick.dx);
+      drawAimPreview(ctx, this.player.x, this.player.y, ang, Math.min(260, w.range), w.spread);
+    }
+
+    // 9. Projectiles & Particles
     for (const pr of this.projectiles) {
-      ctx.fillStyle = '#111';
-      ctx.beginPath();
-      ctx.arc(pr.x, pr.y, pr.radius + 1.5, 0, Math.PI * 2);
-      ctx.fill();
       ctx.fillStyle = pr.color;
       ctx.beginPath();
       ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    // 8. Particles
-    for (const pt of this.particles) {
-      const a = Math.max(0, Math.min(1, pt.life / Math.max(0.1, pt.maxLife)));
-      ctx.globalAlpha = pt.isSmoke ? a * 0.62 : a;
-      ctx.fillStyle = pt.color;
-      ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.z - pt.size / 2, pt.size, pt.size);
+    for (const p of this.particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x - p.size / 2, p.y - p.z - p.size / 2, p.size, p.size);
     }
     ctx.globalAlpha = 1;
 
-    // 9. Night tint + FAST cached lamp glow sprites!
-    if (nightAlpha > 0.04) {
-      ctx.fillStyle = `rgba(10, 18, 38, ${nightAlpha})`;
-      ctx.fillRect(this.camX - viewW / 2 - 40, this.camY - viewH / 2 - 40, viewW + 80, viewH + 80);
-      const glow = getLampGlow();
-      ctx.globalAlpha = Math.min(0.85, nightAlpha * 1.6);
-      for (const lp of this.lampCoords) {
-        const lx = (lp.tx + 0.5) * TILE_SIZE;
-        const ly = lp.ty * TILE_SIZE;
-        if (Math.abs(lx - this.camX) > viewW / 2 + 110 || Math.abs(ly - this.camY) > viewH / 2 + 110) continue;
-        ctx.drawImage(glow, lx - 96, ly - 96);
-      }
-      ctx.globalAlpha = 1;
+    // 10. Cutaway Building Roofs & Upper Exterior Walls (drawn AFTER actors so closed roofs completely hide interiors!)
+    for (const b of this.buildings) {
+      const bx = b.tx * TILE_SIZE;
+      const by = b.ty * TILE_SIZE;
+      const bw = b.tw * TILE_SIZE;
+      const bh = b.th * TILE_SIZE;
+      if (bx + bw < camX - 40 || bx > camX + this.vw + 40 || by + bh < camY - 40 || by > camY + this.vh + 40) continue;
+      drawBuildingExteriorAndRoof(ctx, b, this.time, nightAlpha);
     }
 
-    // 10. Floating texts
-    ctx.font = 'bold 13px ui-monospace, monospace';
+    // 11. Night warm lamp glows
+    if (nightAlpha > 0.22) {
+      const lampGlow = getGlowSprite('rgba(254,240,138,0.28)', 72);
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (this.tiles[ty][tx].prop === 'street_lamp') {
+            ctx.drawImage(lampGlow, tx * TILE_SIZE - 56, ty * TILE_SIZE - 72);
+          }
+        }
+      }
+    }
+
+    // 12. Floating world texts
+    ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'center';
-    for (const ft of this.texts) {
-      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-      ctx.fillStyle = '#000';
-      ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
+    for (const f of this.floatTexts) {
+      ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(f.text, f.x + 1, f.y + 1);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
     }
     ctx.globalAlpha = 1;
 
     ctx.restore();
+
+    // Screen-space atmospheric tint (dawn/day/sunset/night)
+    if (nightAlpha > 0.02) {
+      ctx.fillStyle = `rgba(12, 18, 42, ${nightAlpha * 0.56})`;
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    } else if (this.dayTime > 0.72 && this.dayTime < 0.82) {
+      ctx.fillStyle = 'rgba(234, 88, 12, 0.14)';
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
+
+    // Fog / Rain / Thunder overlay
+    if (this.weather === 'fog') {
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.18)';
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
+    if (this.weather === 'rain' || this.weather === 'storm') {
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      for (const r of this.raindrops) {
+        r.x -= r.speed * 0.008;
+        r.y += r.speed * 0.026;
+        if (r.y > this.vh) {
+          r.y = -20;
+          r.x = Math.random() * (this.vw + 160);
+        }
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x - 4, r.y + r.len);
+      }
+      ctx.stroke();
+    }
+    if (this.thunderFlash > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${this.thunderFlash * 0.45})`;
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
   }
 
-  public renderMapToCanvas(targetCanvas: HTMLCanvasElement) {
-    const m = targetCanvas.getContext('2d')!;
-    const w = targetCanvas.width;
-    const h = targetCanvas.height;
+  private computeNightAlpha(): number {
+    if (this.dayTime < 0.22) return 1 - this.dayTime / 0.22;
+    if (this.dayTime > 0.78) return (this.dayTime - 0.78) / 0.22;
+    return 0;
+  }
+
+  public renderMinimap(canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, w, h);
+
     const sx = w / WORLD_W;
     const sy = h / WORLD_H;
 
-    for (let y = 0; y < WORLD_H; y += 2) {
-      for (let x = 0; x < WORLD_W; x += 2) {
-        const t = this.tiles[y][x];
-        if (t.ground === 'water') m.fillStyle = '#1d648f';
-        else if (t.prop === 'brick_wall' || t.prop === 'steel_wall') m.fillStyle = '#a64b37';
-        else if (t.prop === 'wood_wall') m.fillStyle = '#8b5a2f';
-        else if (t.ground === 'road_h' || t.ground === 'road_v' || t.ground === 'road_x') m.fillStyle = '#474e5c';
-        else if (t.ground === 'sand') m.fillStyle = '#dcbd74';
-        else m.fillStyle = '#4a8034';
-        m.fillRect(x * sx, y * sy, sx * 2 + 0.5, sy * 2 + 0.5);
-      }
+    // Roads
+    ctx.fillStyle = '#475569';
+    for (const r of H_ROADS) ctx.fillRect(0, (r - 1) * sy, w, 3 * sy);
+    for (const r of V_ROADS) ctx.fillRect((r - 1) * sx, 0, 3 * sx, h);
+
+    // Buildings
+    ctx.fillStyle = '#94a3b8';
+    for (const b of this.buildings) {
+      ctx.fillRect(b.tx * sx, b.ty * sy, Math.max(2, b.tw * sx), Math.max(2, b.th * sy));
     }
 
-    // Station markers
+    // Search radius when police are searching
+    if (this.wanted > 0 && this.wantedPhase === 'searching') {
+      ctx.strokeStyle = 'rgba(239,68,68,0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc((this.lastKnownX / TILE_SIZE) * sx, (this.lastKnownY / TILE_SIZE) * sy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Stations
     for (const st of this.stations) {
-      m.fillStyle = st.color;
-      m.fillRect((st.x / TILE_SIZE) * sx - 3, (st.y / TILE_SIZE) * sy - 3, 6, 6);
+      ctx.fillStyle = st.color;
+      ctx.fillRect((st.x / TILE_SIZE) * sx - 1.5, (st.y / TILE_SIZE) * sy - 1.5, 3, 3);
     }
 
-    // Vehicles
-    m.fillStyle = '#cbd5e1';
-    for (const v of this.vehicles) {
-      if (v.destroyed) continue;
-      m.fillRect((v.x / TILE_SIZE) * sx - 1.5, (v.y / TILE_SIZE) * sy - 1.5, 3, 3);
-    }
-
-    // Boss marker
-    const boss = this.actors.find((a) => a.id === this.bossId && !a.dead);
-    if (boss) {
-      m.fillStyle = '#e8483c';
-      m.fillRect((boss.x / TILE_SIZE) * sx - 3.5, (boss.y / TILE_SIZE) * sy - 3.5, 7, 7);
-    }
-
-    // Side quest marker
-    if (this.sideQuest?.targetX !== undefined && this.sideQuest?.targetY !== undefined) {
-      m.fillStyle = '#3abff8';
-      m.fillRect((this.sideQuest.targetX / TILE_SIZE) * sx - 3.5, (this.sideQuest.targetY / TILE_SIZE) * sy - 3.5, 7, 7);
-    }
-
-    // Player marker
-    m.fillStyle = '#ffffff';
-    m.fillRect((this.player.x / TILE_SIZE) * sx - 3, (this.player.y / TILE_SIZE) * sy - 3, 6, 6);
+    // Player dot
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc((this.player.x / TILE_SIZE) * sx, (this.player.y / TILE_SIZE) * sy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  private renderMinimap() {
-    this.renderMapToCanvas(this.miniCanvas);
-  }
-
-  public pushHud() {
+  private pushHud() {
     const boss = this.actors.find((a) => a.id === this.bossId);
-    const veh = this.getPlayerVehicle();
-    const nearVeh = !veh ? this.findNearestVehicle(this.player.x, this.player.y, 68) : null;
-    const nearSt = !veh ? this.getNearbyStation() : null;
-    const nearQ = !veh ? this.actors.find((a) => !a.dead && a.hasQuest && Math.hypot(a.x - this.player.x, a.y - this.player.y) < 56) : null;
-
-    const hours = Math.floor(this.dayTime * 24);
-    const mins = Math.floor((this.dayTime * 24 - hours) * 60);
-    const isNight = hours >= 19 || hours < 6;
-
-    const ptx = Math.max(0, Math.min(WORLD_W - 1, Math.floor(this.player.x / TILE_SIZE)));
-    const pty = Math.max(0, Math.min(WORLD_H - 1, Math.floor(this.player.y / TILE_SIZE)));
-    const district = DISTRICT_NAMES[this.tiles[pty]?.[ptx]?.district ?? 'downtown'];
-
-    let prompt: string | null = null;
-    let useSubLabel = 'ACT';
-    if (veh) {
-      prompt = 'Tap USE / E to Exit Vehicle';
-      useSubLabel = 'EXIT';
-    } else if (nearSt) {
-      prompt = `Tap USE / E — ${nearSt.label}`;
-      useSubLabel = 'OPEN';
-    } else if (nearQ) {
-      prompt = 'Tap USE / E — Take Contract';
-      useSubLabel = 'JOB';
-    } else if (nearVeh) {
-      prompt = `Tap USE / E — Drive ${VEHICLE_SPECS[nearVeh.type].label}`;
-      useSubLabel = 'DRIVE';
-    }
+    const curVeh = this.vehicles.find((v) => v.id === this.player.vehicleId);
+    const hour = Math.floor(this.dayTime * 24);
+    const min = Math.floor(((this.dayTime * 24) % 1) * 60);
+    const pt = this.tileAtWorld(this.player.x, this.player.y);
+    const witnesses = this.actors.filter((a) => !a.dead && a.aiState === 'witness_report').length;
 
     this.onHud({
       mode: this.mode,
-      hp: Math.max(0, Math.round(this.player.hp)),
+      hp: Math.ceil(this.player.hp),
       maxHp: this.player.maxHp,
-      armor: Math.round(this.player.armor),
-      cash: this.cash,
-      scrap: this.scrap,
+      armor: Math.ceil(this.player.armor),
+      energy: Math.ceil(this.energy),
+      cash: Math.floor(this.cash),
+      scrap: Math.floor(this.scrap),
+      medkits: this.medkits,
       wanted: this.wanted,
+      wantedPhase: this.wantedPhase,
+      searchTimer: Math.ceil(this.searchTimer),
+      witnessCount: witnesses,
+      reputation: this.reputation,
+      repLabel: this.repLabel(),
+      weaponLevel: this.weaponLevel,
       grenades: this.grenades,
       ownedWeapons: [...this.ownedWeapons],
       ammo: { ...this.ammo },
-      activeWeapon: this.player.weapon,
-      vehicleName: veh ? VEHICLE_SPECS[veh.type].label : null,
-      vehicleHp: veh ? Math.max(0, Math.round(veh.hp)) : 0,
-      vehicleMaxHp: veh ? veh.maxHp : 1,
-      bossAlive: !!boss && !boss.dead,
-      bossHp: boss ? Math.max(0, Math.round(boss.hp)) : 0,
-      bossMaxHp: boss ? boss.maxHp : 1,
-      dayClock: `${isNight ? 'NIGHT' : 'DAY'} ${this.dayNumber} • ${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
+      activeWeapon: this.activeWeapon,
+      stats: { ...this.stats },
+      level: this.level,
+      xp: this.xp,
+      xpNext: this.xpNext,
+      skillReadyRatio: 1 - this.skillCd / this.skillMaxCd,
+      skillCdSec: Math.ceil(this.skillCd),
+      vehicleName: curVeh ? VEHICLE_SPECS[curVeh.type].label : null,
+      vehicleHp: curVeh ? Math.ceil(curVeh.hp) : 0,
+      vehicleMaxHp: curVeh ? curVeh.maxHp : 0,
+      vehicleSpeed: curVeh ? Math.round(Math.abs(curVeh.speed) * 0.25) : 0,
+      inBuildingName: this.currentBuildingName,
+      bossAlive: Boolean(boss && !boss.dead),
+      bossHp: boss ? Math.max(0, Math.ceil(boss.hp)) : 0,
+      bossMaxHp: boss ? boss.maxHp : 480,
+      dayClock: `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`,
       dayNumber: this.dayNumber,
+      weather: this.weather,
       kills: this.kills,
       destroyedProps: this.destroyedProps,
       followers: this.actors.filter((a) => !a.dead && a.isFollower).length,
       mainQuest: this.mainQuest ? { ...this.mainQuest } : null,
-      sideQuest: this.sideQuest ? { ...this.sideQuest } : null,
+      sideQuests: this.sideQuests.map((q) => ({ ...q })),
       eventBanner: this.eventBanner,
-      contextPrompt: prompt,
-      useSubLabel,
+      contextAction: { ...this.currentContext },
       muted: audio.muted,
-      fps: this.currentFps,
-      district,
+      fps: this.fpsValue,
+      district: pt ? DISTRICT_NAMES[pt.district] : 'BAYSHORE',
+      activeSlot: this.activeSlot,
+      npcCount: this.actors.filter((a) => !a.dead).length,
+      disguiseHeatWarning: this.disguiseHeatWarning,
     });
-  }
-
-  public screenToWorld(sx: number, sy: number, viewW: number, viewH: number) {
-    return {
-      x: sx - viewW / 2 + this.camX,
-      y: sy - viewH / 2 + this.camY,
-    };
   }
 }

@@ -1,179 +1,195 @@
-import { audio } from './audio';
 import { InputState } from './types';
 
-export function createInputState(): InputState {
-  return {
-    moveX: 0,
-    moveY: 0,
-    aimX: 0,
-    aimY: 0,
-    aimActive: false,
-    fireHeld: false,
-    mouseWorldX: 0,
-    mouseWorldY: 0,
-    mouseActive: false,
-    meleePressed: false,
-    dashPressed: false,
-    bombPressed: false,
-    usePressed: false,
-    weaponCycle: 0,
-    selectWeaponIdx: -1,
-  };
+interface StickTracker {
+  id: number | null;
+  cx: number;
+  cy: number;
+  dx: number;
+  dy: number;
+  mag: number;
+  maxRadius: number;
+  zone: HTMLElement;
+  knob: HTMLElement;
 }
 
-export class InputController {
-  public state: InputState = createInputState();
+export class InputManager {
   private keys = new Set<string>();
-  private leftTouchId: number | null = null;
-  private rightTouchId: number | null = null;
-  private leftOrigin = { x: 0, y: 0 };
-  private rightOrigin = { x: 0, y: 0 };
-  private mouseFire = false;
+  private mouseDown = false;
+  private mouseScreenX = 0;
+  private mouseScreenY = 0;
+  private mouseActive = false;
 
-  private joyLeftEl: HTMLElement;
-  private joyLeftKnob: HTMLElement;
-  private joyRightEl: HTMLElement;
-  private joyRightKnob: HTMLElement;
-  private canvas: HTMLCanvasElement;
-  private screenToWorld: (sx: number, sy: number) => { x: number; y: number };
+  private meleeQueued = false;
+  private dashQueued = false;
+  private bombQueued = false;
+  private useQueued = false;
+  private healQueued = false;
+  private skillQueued = false;
+  private craftQueued = false;
+  private releaseFireQueued = false;
+  private cycleQueued = 0;
+  private selectWeaponIdx = -1;
 
-  constructor(
-    canvas: HTMLCanvasElement,
-    screenToWorld: (sx: number, sy: number) => { x: number; y: number }
-  ) {
-    this.canvas = canvas;
-    this.screenToWorld = screenToWorld;
-    this.joyLeftEl = document.getElementById('joy-left')!;
-    this.joyLeftKnob = document.getElementById('joy-left-knob')!;
-    this.joyRightEl = document.getElementById('joy-right')!;
-    this.joyRightKnob = document.getElementById('joy-right-knob')!;
+  private driveBoostHeld = false;
+  private driveBrakeHeld = false;
 
-    this.bindKeyboard();
-    this.bindMouse();
-    this.bindJoysticks();
-    this.bindButtons();
-  }
+  private leftStick: StickTracker | null = null;
+  private rightStick: StickTracker | null = null;
 
-  private bindKeyboard() {
-    window.addEventListener('keydown', (e) => {
-      audio.unlock();
-      const k = e.key.toLowerCase();
-      this.keys.add(k);
-      if (k === 'e') this.state.usePressed = true;
-      if (k === ' ') {
-        e.preventDefault();
-        this.state.dashPressed = true;
-      }
-      if (k === 'g') this.state.bombPressed = true;
-      if (k === 'f' || k === 'q') this.state.meleePressed = true;
-      if (k >= '1' && k <= '6') this.state.selectWeaponIdx = Number(k) - 1;
-      if (k === 'tab') {
-        e.preventDefault();
-        this.state.weaponCycle = 1;
-      }
+  constructor(private canvas: HTMLCanvasElement) {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.mouseDown = false;
+      this.driveBoostHeld = false;
+      this.driveBrakeHeld = false;
     });
-    window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.key.toLowerCase());
-    });
-  }
 
-  private bindMouse() {
-    this.canvas.addEventListener('mousemove', (e) => {
-      const rect = this.canvas.getBoundingClientRect();
-      const w = this.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
-      this.state.mouseWorldX = w.x;
-      this.state.mouseWorldY = w.y;
-      this.state.mouseActive = true;
-    });
     this.canvas.addEventListener('mousedown', (e) => {
-      audio.unlock();
-      if (e.button === 0) this.mouseFire = true;
-      if (e.button === 2) this.state.dashPressed = true;
+      if (e.button === 0) {
+        this.mouseDown = true;
+        this.mouseActive = true;
+        this.mouseScreenX = e.clientX;
+        this.mouseScreenY = e.clientY;
+      } else if (e.button === 2) {
+        this.meleeQueued = true;
+      }
     });
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 0) this.mouseFire = false;
+      if (e.button === 0) this.mouseDown = false;
+    });
+    window.addEventListener('mousemove', (e) => {
+      this.mouseScreenX = e.clientX;
+      this.mouseScreenY = e.clientY;
+      this.mouseActive = true;
     });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.canvas.addEventListener(
       'wheel',
       (e) => {
-        this.state.weaponCycle = e.deltaY > 0 ? 1 : -1;
+        if (Math.abs(e.deltaY) > 4) this.cycleQueued += e.deltaY > 0 ? 1 : -1;
       },
       { passive: true }
     );
   }
 
-  private bindJoysticks() {
-    const maxRadius = 42;
+  public bindTouchControls() {
+    const leftZone = document.getElementById('joy-left');
+    const leftKnob = document.getElementById('joy-left-knob');
+    const rightZone = document.getElementById('joy-right');
+    const rightKnob = document.getElementById('joy-right-knob');
 
-    const handleLeftMove = (clientX: number, clientY: number) => {
-      const dx = clientX - this.leftOrigin.x;
-      const dy = clientY - this.leftOrigin.y;
-      const dist = Math.hypot(dx, dy);
-      const clamped = Math.min(maxRadius, dist);
-      const ang = Math.atan2(dy, dx);
-      const kx = Math.cos(ang) * clamped;
-      const ky = Math.sin(ang) * clamped;
-      this.joyLeftKnob.style.transform = `translate(${kx}px, ${ky}px)`;
-      this.state.moveX = kx / maxRadius;
-      this.state.moveY = ky / maxRadius;
+    if (leftZone && leftKnob) {
+      this.leftStick = this.setupStick(leftZone, leftKnob, false);
+    }
+    if (rightZone && rightKnob) {
+      this.rightStick = this.setupStick(rightZone, rightKnob, true);
+    }
+
+    const bindTap = (id: string, fn: () => void) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          el.classList.add('pressed');
+          fn();
+        },
+        { passive: false }
+      );
+      el.addEventListener('touchend', () => el.classList.remove('pressed'));
+      el.addEventListener('touchcancel', () => el.classList.remove('pressed'));
+      el.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        fn();
+      });
     };
 
-    const handleRightMove = (clientX: number, clientY: number) => {
-      const dx = clientX - this.rightOrigin.x;
-      const dy = clientY - this.rightOrigin.y;
-      const dist = Math.hypot(dx, dy);
-      const clamped = Math.min(maxRadius, dist);
-      const ang = Math.atan2(dy, dx);
-      const kx = Math.cos(ang) * clamped;
-      const ky = Math.sin(ang) * clamped;
-      this.joyRightKnob.style.transform = `translate(${kx}px, ${ky}px)`;
-      this.state.aimX = kx / maxRadius;
-      this.state.aimY = ky / maxRadius;
-      this.state.aimActive = dist > 8;
-      this.state.mouseActive = false;
+    const bindHold = (id: string, onChange: (held: boolean) => void) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const start = (e: Event) => {
+        e.preventDefault();
+        el.classList.add('pressed');
+        onChange(true);
+      };
+      const end = () => {
+        el.classList.remove('pressed');
+        onChange(false);
+      };
+      el.addEventListener('touchstart', start, { passive: false });
+      el.addEventListener('touchend', end);
+      el.addEventListener('touchcancel', end);
+      el.addEventListener('mousedown', start);
+      window.addEventListener('mouseup', end);
     };
 
-    this.joyLeftEl.addEventListener(
+    bindTap('tbtn-melee', () => (this.meleeQueued = true));
+    bindTap('tbtn-dash', () => (this.dashQueued = true));
+    bindTap('tbtn-bomb', () => (this.bombQueued = true));
+    bindTap('tbtn-use', () => (this.useQueued = true));
+    bindTap('tbtn-heal', () => (this.healQueued = true));
+    bindTap('tbtn-skill', () => (this.skillQueued = true));
+    bindTap('tbtn-swap', () => (this.cycleQueued += 1));
+    bindTap('tbtn-exit', () => (this.useQueued = true));
+    bindHold('tbtn-boost', (h) => (this.driveBoostHeld = h));
+    bindHold('tbtn-brake', (h) => (this.driveBrakeHeld = h));
+  }
+
+  private setupStick(zone: HTMLElement, knob: HTMLElement, isAimStick: boolean): StickTracker {
+    const tracker: StickTracker = {
+      id: null,
+      cx: 0,
+      cy: 0,
+      dx: 0,
+      dy: 0,
+      mag: 0,
+      maxRadius: 46,
+      zone,
+      knob,
+    };
+
+    const updateFromTouch = (t: Touch) => {
+      const vx = t.clientX - tracker.cx;
+      const vy = t.clientY - tracker.cy;
+      const dist = Math.hypot(vx, vy);
+      const clamped = Math.min(tracker.maxRadius, dist);
+      const nx = dist > 0.001 ? vx / dist : 0;
+      const ny = dist > 0.001 ? vy / dist : 0;
+      tracker.dx = nx * (clamped / tracker.maxRadius);
+      tracker.dy = ny * (clamped / tracker.maxRadius);
+      tracker.mag = clamped / tracker.maxRadius;
+      knob.style.transform = `translate(${nx * clamped}px, ${ny * clamped}px)`;
+    };
+
+    zone.addEventListener(
       'touchstart',
       (e) => {
         e.preventDefault();
-        audio.unlock();
-        if (this.leftTouchId !== null) return;
+        if (tracker.id !== null) return;
         const t = e.changedTouches[0];
-        this.leftTouchId = t.identifier;
-        const rect = this.joyLeftEl.getBoundingClientRect();
-        this.leftOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-        handleLeftMove(t.clientX, t.clientY);
+        const rect = zone.getBoundingClientRect();
+        tracker.id = t.identifier;
+        tracker.cx = rect.left + rect.width / 2;
+        tracker.cy = rect.top + rect.height / 2;
+        this.mouseActive = false;
+        zone.classList.add('active');
+        updateFromTouch(t);
       },
       { passive: false }
     );
 
-    this.joyRightEl.addEventListener(
-      'touchstart',
-      (e) => {
-        e.preventDefault();
-        audio.unlock();
-        if (this.rightTouchId !== null) return;
-        const t = e.changedTouches[0];
-        this.rightTouchId = t.identifier;
-        const rect = this.joyRightEl.getBoundingClientRect();
-        this.rightOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-        this.state.aimActive = true;
-        handleRightMove(t.clientX, t.clientY);
-      },
-      { passive: false }
-    );
-
-    window.addEventListener(
+    zone.addEventListener(
       'touchmove',
       (e) => {
+        e.preventDefault();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const t = e.changedTouches[i];
-          if (t.identifier === this.leftTouchId) {
-            handleLeftMove(t.clientX, t.clientY);
-          } else if (t.identifier === this.rightTouchId) {
-            handleRightMove(t.clientX, t.clientY);
+          if (t.identifier === tracker.id) {
+            updateFromTouch(t);
+            break;
           }
         }
       },
@@ -182,60 +198,138 @@ export class InputController {
 
     const endTouch = (e: TouchEvent) => {
       for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if (t.identifier === this.leftTouchId) {
-          this.leftTouchId = null;
-          this.joyLeftKnob.style.transform = 'translate(0px, 0px)';
-          this.state.moveX = 0;
-          this.state.moveY = 0;
-        }
-        if (t.identifier === this.rightTouchId) {
-          this.rightTouchId = null;
-          this.joyRightKnob.style.transform = 'translate(0px, 0px)';
-          this.state.aimActive = false;
-          this.state.aimX = 0;
-          this.state.aimY = 0;
+        if (e.changedTouches[i].identifier === tracker.id) {
+          // Drag-to-Aim, Release-to-Fire: fire on release ONLY if dragged past deadzone (0.22)
+          if (isAimStick && tracker.mag > 0.22) {
+            this.releaseFireQueued = true;
+          }
+          tracker.id = null;
+          tracker.dx = 0;
+          tracker.dy = 0;
+          tracker.mag = 0;
+          knob.style.transform = 'translate(0px, 0px)';
+          zone.classList.remove('active');
+          break;
         }
       }
     };
-    window.addEventListener('touchend', endTouch);
-    window.addEventListener('touchcancel', endTouch);
+
+    zone.addEventListener('touchend', endTouch);
+    zone.addEventListener('touchcancel', endTouch);
+    return tracker;
   }
 
-  private bindButtons() {
-    const tap = (id: string, cb: () => void) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const trigger = (e: Event) => {
-        e.preventDefault();
-        audio.unlock();
-        el.classList.add('pressed');
-        setTimeout(() => el.classList.remove('pressed'), 120);
-        cb();
-      };
-      el.addEventListener('touchstart', trigger, { passive: false });
-      el.addEventListener('mousedown', trigger);
+  private onKeyDown = (e: KeyboardEvent) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    const k = e.key.toLowerCase();
+    this.keys.add(k);
+    if (k === ' ' || k === 'spacebar') {
+      this.dashQueued = true;
+      e.preventDefault();
+    } else if (k === 'e') {
+      this.useQueued = true;
+    } else if (k === 'h') {
+      this.healQueued = true;
+    } else if (k === 'r') {
+      this.skillQueued = true;
+    } else if (k === 'b' || k === 'c') {
+      this.craftQueued = true;
+    } else if (k === 'g') {
+      this.bombQueued = true;
+    } else if (k === 'f' || k === 'q') {
+      this.meleeQueued = true;
+    } else if (k === 'tab') {
+      e.preventDefault();
+      this.cycleQueued += 1;
+    } else if (k >= '1' && k <= '9') {
+      this.selectWeaponIdx = parseInt(k, 10) - 1;
+    } else if (k === '0') {
+      this.selectWeaponIdx = 9;
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.key.toLowerCase());
+  };
+
+  public queueUse() {
+    this.useQueued = true;
+  }
+
+  public queueSelectWeapon(idx: number) {
+    this.selectWeaponIdx = idx;
+  }
+
+  public queueAction(action: 'melee' | 'dash' | 'bomb' | 'heal' | 'skill' | 'craft') {
+    if (action === 'melee') this.meleeQueued = true;
+    else if (action === 'dash') this.dashQueued = true;
+    else if (action === 'bomb') this.bombQueued = true;
+    else if (action === 'heal') this.healQueued = true;
+    else if (action === 'skill') this.skillQueued = true;
+    else if (action === 'craft') this.craftQueued = true;
+  }
+
+  public sample(camX: number, camY: number): InputState {
+    let mx = 0;
+    let my = 0;
+    if (this.keys.has('w') || this.keys.has('arrowup')) my -= 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) my += 1;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) mx -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) mx += 1;
+
+    if (this.leftStick && this.leftStick.id !== null) {
+      mx = this.leftStick.dx;
+      my = this.leftStick.dy;
+    } else {
+      const mlen = Math.hypot(mx, my);
+      if (mlen > 1) {
+        mx /= mlen;
+        my /= mlen;
+      }
+    }
+
+    const rActive = this.rightStick !== null && this.rightStick.id !== null;
+    const aimX = rActive ? this.rightStick!.dx : 0;
+    const aimY = rActive ? this.rightStick!.dy : 0;
+    const aimMag = rActive ? this.rightStick!.mag : 0;
+
+    const state: InputState = {
+      moveX: mx,
+      moveY: my,
+      aimX,
+      aimY,
+      aimActive: rActive && aimMag > 0.22,
+      aimMagnitude: aimMag,
+      releaseFirePressed: this.releaseFireQueued,
+      fireHeld: this.mouseDown, // touch right stick fires on release instead of continuous auto-fire
+      mouseWorldX: this.mouseScreenX + camX,
+      mouseWorldY: this.mouseScreenY + camY,
+      mouseActive: this.mouseActive && !rActive,
+      meleePressed: this.meleeQueued,
+      dashPressed: this.dashQueued,
+      bombPressed: this.bombQueued,
+      usePressed: this.useQueued,
+      healPressed: this.healQueued,
+      skillPressed: this.skillQueued,
+      craftPressed: this.craftQueued,
+      driveBoostHeld: this.driveBoostHeld || this.keys.has('shift'),
+      driveBrakeHeld: this.driveBrakeHeld,
+      weaponCycle: this.cycleQueued,
+      selectWeaponIdx: this.selectWeaponIdx,
     };
 
-    tap('tbtn-use', () => (this.state.usePressed = true));
-    tap('tbtn-dash', () => (this.state.dashPressed = true));
-    tap('tbtn-bomb', () => (this.state.bombPressed = true));
-    tap('tbtn-melee', () => (this.state.meleePressed = true));
-    tap('tbtn-weapon', () => (this.state.weaponCycle = 1));
-  }
-
-  public syncKeyboard(): InputState {
-    if (this.leftTouchId === null) {
-      let kx = 0;
-      let ky = 0;
-      if (this.keys.has('w') || this.keys.has('arrowup')) ky -= 1;
-      if (this.keys.has('s') || this.keys.has('arrowdown')) ky += 1;
-      if (this.keys.has('a') || this.keys.has('arrowleft')) kx -= 1;
-      if (this.keys.has('d') || this.keys.has('arrowright')) kx += 1;
-      this.state.moveX = kx;
-      this.state.moveY = ky;
-    }
-    this.state.fireHeld = this.mouseFire || this.rightTouchId !== null;
-    return this.state;
+    this.meleeQueued = false;
+    this.dashQueued = false;
+    this.bombQueued = false;
+    this.useQueued = false;
+    this.healQueued = false;
+    this.skillQueued = false;
+    this.craftQueued = false;
+    this.releaseFireQueued = false;
+    this.cycleQueued = 0;
+    this.selectWeaponIdx = -1;
+    return state;
   }
 }

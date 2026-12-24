@@ -1,5 +1,5 @@
 import { PROP_META, TILE_SIZE, VEHICLE_SPECS, WORLD_H, WORLD_W } from './constants';
-import { Actor, DistrictType, GroundType, PropType, Tile, Vehicle, VehicleType } from './types';
+import { Actor, DistrictType, GroundType, PropType, Station, Tile, Vehicle, VehicleType } from './types';
 
 function makeRng(seed: number) {
   let s = seed >>> 0;
@@ -13,6 +13,7 @@ export interface GeneratedWorld {
   tiles: Tile[][];
   actors: Actor[];
   vehicles: Vehicle[];
+  stations: Station[];
   spawnX: number;
   spawnY: number;
   bossId: number;
@@ -29,21 +30,20 @@ export function generateWorld(seed: number): GeneratedWorld {
     const row: Tile[] = [];
     for (let x = 0; x < WORLD_W; x++) {
       let district: DistrictType = 'forest';
-      if (x >= 28 && x <= 55 && y >= 28 && y <= 55) district = 'city_hall';
-      else if (x >= 16 && x <= 68 && y >= 16 && y <= 68) {
-        district = x < 42 && y > 42 ? 'slums' : 'downtown';
-      }
-      if (y >= WORLD_H - 12 || y <= 5 || x <= 5 || x >= WORLD_W - 6) {
+      if (x >= 22 && x <= 39 && y >= 22 && y <= 39) district = 'city_hall';
+      else if (x >= 42 && x <= 63 && y >= 21 && y <= 62) district = 'downtown';
+      else if (x >= 21 && x <= 39 && y >= 43 && y <= 62) district = 'slums';
+      if (y >= WORLD_H - 11 || y <= 5 || x <= 5 || x >= WORLD_W - 6) {
         district = 'beach';
       }
 
-      let ground: GroundType = rng() > 0.88 ? 'grass_flower' : 'grass';
+      let ground: GroundType = rng() > 0.87 ? 'grass_flower' : 'grass';
       const distEdge = Math.min(x, y, WORLD_W - 1 - x, WORLD_H - 1 - y);
       if (distEdge <= 2) {
         ground = 'water';
       } else if (distEdge <= 5 || (y >= WORLD_H - 10 && distEdge > 2)) {
         ground = 'sand';
-      } else if (district === 'slums' && rng() > 0.65) {
+      } else if (district === 'slums' && rng() > 0.62) {
         ground = 'dirt';
       }
 
@@ -80,7 +80,6 @@ export function generateWorld(seed: number): GeneratedWorld {
     if (t.prop === 'none') t.solid = ground === 'water';
   };
 
-  // Road grid connecting all districts (3 tiles wide with sidewalks!)
   const hRoads = [18, 40, 62];
   const vRoads = [18, 40, 62];
 
@@ -95,6 +94,10 @@ export function generateWorld(seed: number): GeneratedWorld {
       if (x % 9 === 0 && x % 18 !== 0) {
         setProp(x, ry - 1, 'street_lamp');
         lampCoords.push({ tx: x, ty: ry - 1 });
+      } else if (x % 14 === 0 && x % 28 !== 0) {
+        setProp(x, ry + 3, rng() > 0.5 ? 'trashcan' : 'hydrant');
+      } else if (x % 17 === 0) {
+        setProp(x, ry - 1, 'bench');
       }
     }
   }
@@ -110,7 +113,6 @@ export function generateWorld(seed: number): GeneratedWorld {
     }
   }
 
-  // Helper to build a destructible building with doorway, windows, interior props, crates & barrels
   const buildBuilding = (
     x: number,
     y: number,
@@ -139,14 +141,12 @@ export function generateWorld(seed: number): GeneratedWorld {
           if (isDoor) continue;
 
           const isWindow =
-            !isCityHall &&
-            ((dy === 0 || dy === h - 1) && dx > 1 && dx < w - 2 && dx % 3 === 0);
+            !isCityHall && (dy === 0 || dy === h - 1) && dx > 1 && dx < w - 2 && dx % 3 === 0;
           setProp(tx, ty, isWindow ? 'glass_window' : wallType);
         }
       }
     }
 
-    // Interior furniture & fun destructible loot
     if (isCityHall) {
       setProp(x + 2, y + 2, 'crate');
       setProp(x + w - 3, y + 2, 'atm');
@@ -167,12 +167,11 @@ export function generateWorld(seed: number): GeneratedWorld {
     }
   };
 
-  // === CITY HALL COMPOUND (Center block: between roads 40..62? Let's place prominently at 24..38 x 24..38) ===
-  // Actually block (22..38, 22..38) is right between road 18 and 40 — super close to spawn!
+  // === CITY HALL COMPOUND ===
   buildBuilding(24, 24, 13, 11, 'brick_wall', 'floor_tile', 's', false, true);
-  // Golden statue in front of City Hall!
   setProp(30, 36, 'statue');
-  // Outer sandbags & explosive barrels around City Hall courtyard
+  setProp(22, 31, 'generator');
+  setProp(38, 31, 'generator');
   setProp(26, 36, 'sandbag');
   setProp(27, 36, 'sandbag');
   setProp(33, 36, 'sandbag');
@@ -182,7 +181,7 @@ export function generateWorld(seed: number): GeneratedWorld {
   setProp(23, 25, 'steel_wall');
   setProp(37, 25, 'steel_wall');
 
-  // === DOWNTOWN COMMERCIAL (East of road 40: x=45..60, y=22..38) ===
+  // === DOWNTOWN COMMERCIAL ===
   buildBuilding(45, 22, 8, 7, 'brick_wall', 'floor_tile', 's', true); // Bank
   buildBuilding(54, 23, 6, 6, 'brick_wall', 'floor_concrete', 's'); // Shop
   buildBuilding(46, 31, 7, 7, 'brick_wall', 'floor_wood', 'n'); // Diner
@@ -191,39 +190,37 @@ export function generateWorld(seed: number): GeneratedWorld {
   setProp(58, 34, 'barrel_explosive');
   setProp(54, 35, 'crate');
 
-  // === SLUMS / SHANTY TOWN (SW block: x=22..38, y=45..60 — wood fences/walls made to ram cars through!) ===
+  // === EAST SLUMS ===
   buildBuilding(23, 46, 7, 6, 'wood_wall', 'floor_wood', 'e');
   buildBuilding(32, 45, 6, 6, 'wood_wall', 'floor_wood', 's');
   buildBuilding(24, 54, 8, 5, 'wood_wall', 'floor_wood', 'n');
   for (let i = 22; i <= 38; i++) {
-    if (i % 4 !== 0) {
-      if (tiles[44][i].prop === 'none') setProp(i, 44, 'wood_fence');
-    }
+    if (i % 4 !== 0 && tiles[44][i].prop === 'none') setProp(i, 44, 'wood_fence');
   }
   setProp(34, 55, 'barrel_explosive');
   setProp(35, 55, 'crate');
   setProp(36, 56, 'crate');
 
-  // === SE PARK & WAREHOUSE (x=45..60, y=45..60) ===
+  // === SE WAREHOUSE & PARK ===
   buildBuilding(46, 46, 10, 7, 'brick_wall', 'floor_concrete', 's');
   setProp(57, 48, 'barrel_explosive');
   setProp(57, 49, 'barrel_explosive');
   setProp(48, 55, 'crate');
   setProp(50, 56, 'crate');
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 14; i++) {
     const tx = 45 + Math.floor(rng() * 16);
     const ty = 53 + Math.floor(rng() * 7);
     if (tiles[ty][tx].prop === 'none') setProp(tx, ty, rng() > 0.4 ? 'tree' : 'hedge');
   }
 
-  // === WILDERNESS FOREST & SCATTERED PROPS around edges ===
+  // === WILDERNESS FOREST ===
   for (let y = 7; y < WORLD_H - 11; y++) {
     for (let x = 7; x < WORLD_W - 7; x++) {
       const t = tiles[y][x];
       if (t.ground !== 'grass' && t.ground !== 'grass_flower') continue;
       if (t.prop !== 'none') continue;
       const inCityCore = x >= 21 && x <= 61 && y >= 21 && y <= 61;
-      const chance = inCityCore ? 0.035 : 0.16;
+      const chance = inCityCore ? 0.032 : 0.16;
       const r = rng();
       if (r < chance) {
         setProp(x, y, r < chance * 0.45 ? 'tree' : r < chance * 0.78 ? 'pine' : r < chance * 0.9 ? 'rock' : 'crate');
@@ -231,11 +228,9 @@ export function generateWorld(seed: number): GeneratedWorld {
     }
   }
 
-  // Spawn player near Central Crossroads — right next to cars, a shop, slums, and City Hall!
+  // Spawn player near Central Crossroads — clear sightlines to Work Board, Gun Shop, Cars & Slums!
   const spawnX = 41.5 * TILE_SIZE;
-  const spawnY = 47.5 * TILE_SIZE;
-
-  // Clear spawn area
+  const spawnY = 47.0 * TILE_SIZE;
   for (let dy = -2; dy <= 2; dy++) {
     for (let dx = -2; dx <= 2; dx++) {
       const tx = 41 + dx;
@@ -247,18 +242,109 @@ export function generateWorld(seed: number): GeneratedWorld {
     }
   }
 
-  // === VEHICLES ===
   let nextId = 1;
+
+  // === INTERACTIVE WORLD STATIONS ===
+  const stations: Station[] = [
+    {
+      id: nextId++,
+      type: 'gun_shop',
+      label: 'GUN SHOP',
+      shortIcon: '🔫',
+      color: '#f5a623',
+      x: 45.5 * TILE_SIZE,
+      y: 44.5 * TILE_SIZE,
+      width: 66,
+      height: 44,
+    },
+    {
+      id: nextId++,
+      type: 'work_board',
+      label: 'JOBS & QUESTS',
+      shortIcon: '📋',
+      color: '#3abff8',
+      x: 39.5 * TILE_SIZE,
+      y: 44.5 * TILE_SIZE,
+      width: 66,
+      height: 44,
+    },
+    {
+      id: nextId++,
+      type: 'clinic',
+      label: 'CLINIC',
+      shortIcon: '➕',
+      color: '#4ef29c',
+      x: 50.5 * TILE_SIZE,
+      y: 38.5 * TILE_SIZE,
+      width: 60,
+      height: 40,
+    },
+    {
+      id: nextId++,
+      type: 'scrap_yard',
+      label: 'SELL SCRAP',
+      shortIcon: '🧱',
+      color: '#e6a82e',
+      x: 55.5 * TILE_SIZE,
+      y: 44.5 * TILE_SIZE,
+      width: 66,
+      height: 44,
+    },
+    {
+      id: nextId++,
+      type: 'chop_shop',
+      label: 'CHOP SHOP',
+      shortIcon: '🔧',
+      color: '#ff8a4c',
+      x: 45.5 * TILE_SIZE,
+      y: 59.5 * TILE_SIZE,
+      width: 72,
+      height: 48,
+    },
+    {
+      id: nextId++,
+      type: 'black_market',
+      label: 'BLACK MARKET',
+      shortIcon: '💀',
+      color: '#e8483c',
+      x: 22.5 * TILE_SIZE,
+      y: 59.5 * TILE_SIZE,
+      width: 68,
+      height: 44,
+    },
+  ];
+
+  // Clear tiles under stations so players never get stuck
+  for (const st of stations) {
+    const cx = Math.floor(st.x / TILE_SIZE);
+    const cy = Math.floor(st.y / TILE_SIZE);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const t = tiles[cy + dy]?.[cx + dx];
+        if (t && t.ground !== 'water') {
+          t.prop = 'none';
+          t.solid = false;
+          t.ground = 'floor_concrete';
+        }
+      }
+    }
+  }
+
+  // === VEHICLES (with a few AI traffic cruisers!) ===
   const vehicles: Vehicle[] = [];
-  const spawnVehicle = (type: VehicleType, tx: number, ty: number, angle: number) => {
+  const spawnVehicle = (
+    type: VehicleType,
+    tx: number,
+    ty: number,
+    angle: number,
+    aiDriver = false
+  ) => {
     const spec = VEHICLE_SPECS[type];
     vehicles.push({
       id: nextId++,
       type,
       x: tx * TILE_SIZE,
       y: ty * TILE_SIZE,
-      vx: 0,
-      vy: 0,
       angle,
       speed: 0,
       maxSpeed: spec.maxSpeed,
@@ -271,23 +357,25 @@ export function generateWorld(seed: number): GeneratedWorld {
       color: spec.colors[Math.floor(rng() * spec.colors.length)],
       ramPower: spec.ramPower,
       driverId: null,
+      aiDriver,
+      aiDirX: Math.cos(angle),
+      aiDirY: Math.sin(angle),
       sirenPhase: rng() * Math.PI * 2,
       smokeTimer: 0,
       destroyed: false,
     });
   };
 
-  // Placed right along roads so players immediately see & drive them!
   spawnVehicle('muscle', 41.5, 42.0, Math.PI * 0.5);
-  spawnVehicle('truck', 34.5, 41.5, Math.PI); // Right near the destructible wood slums!
+  spawnVehicle('truck', 34.5, 41.5, Math.PI);
   spawnVehicle('cop', 39.5, 31.0, Math.PI * 0.5);
-  spawnVehicle('sedan', 49.0, 41.5, 0);
-  spawnVehicle('sedan', 56.0, 19.5, Math.PI);
-  spawnVehicle('cop', 25.0, 19.5, 0);
+  spawnVehicle('sedan', 49.0, 41.5, 0, true); // AI cruiser!
+  spawnVehicle('sedan', 56.0, 19.5, Math.PI, true);
+  spawnVehicle('cop', 25.0, 19.5, 0, true);
   spawnVehicle('truck', 41.5, 58.0, -Math.PI * 0.5);
   spawnVehicle('muscle', 22.0, 63.5, 0);
 
-  // === ACTORS (Boss, Guards, Cops, Gangsters, Citizens) ===
+  // === ACTORS ===
   const actors: Actor[] = [];
   const spawnNpc = (
     faction: Actor['faction'],
@@ -296,6 +384,7 @@ export function generateWorld(seed: number): GeneratedWorld {
     opts?: Partial<Actor>
   ): Actor => {
     const skinTones = ['#f1c27d', '#e0ac69', '#c68642', '#ffdbac'];
+    const hairTones = ['#2b1e14', '#4f351e', '#1a1a1f', '#8c5d2f', '#3b3b42'];
     const base: Actor = {
       id: nextId++,
       x: tx * TILE_SIZE,
@@ -306,13 +395,16 @@ export function generateWorld(seed: number): GeneratedWorld {
       angle: rng() * Math.PI * 2,
       hp: 65,
       maxHp: 65,
+      armor: 0,
       speed: 88,
       faction,
       isPlayer: false,
       bodyColor: skinTones[Math.floor(rng() * skinTones.length)],
       shirtColor: '#6b7a90',
-      hatColor: '#3f4a5c',
+      hatColor: '',
+      hairColor: hairTones[Math.floor(rng() * hairTones.length)],
       walkPhase: rng() * 10,
+      swingTimer: 0,
       hurtTimer: 0,
       fireCooldown: rng() * 0.8,
       meleeCooldown: 0,
@@ -320,10 +412,8 @@ export function generateWorld(seed: number): GeneratedWorld {
       dashCooldown: 0,
       aiState: 'wander',
       aiTimer: 1 + rng() * 3,
-      aiTargetX: tx * TILE_SIZE,
-      aiTargetY: ty * TILE_SIZE,
       hostileToPlayer: false,
-      weapon: 'bat',
+      weapon: 'fists',
       vehicleId: null,
       dead: false,
     };
@@ -331,28 +421,30 @@ export function generateWorld(seed: number): GeneratedWorld {
     if (faction === 'cop') {
       base.shirtColor = '#2b5ea8';
       base.hatColor = '#1c3e70';
-      base.hp = base.maxHp = 85;
-      base.speed = 115;
+      base.sunglasses = rng() > 0.5;
+      base.hp = base.maxHp = 88;
+      base.speed = 118;
       base.weapon = 'pistol';
     } else if (faction === 'gang') {
       base.shirtColor = '#b8322a';
-      base.hatColor = '#611915';
+      base.hatColor = '#3a1412';
+      base.sunglasses = rng() > 0.4;
       base.hp = base.maxHp = 75;
-      base.speed = 110;
+      base.speed = 112;
       base.weapon = rng() > 0.45 ? 'pistol' : 'shotgun';
       base.hostileToPlayer = true;
     } else if (faction === 'guard') {
       base.shirtColor = '#3a4a3c';
       base.hatColor = '#1f2b20';
-      base.hp = base.maxHp = 100;
+      base.sunglasses = true;
+      base.hp = base.maxHp = 105;
       base.speed = 112;
       base.weapon = rng() > 0.5 ? 'smg' : 'pistol';
       base.hostileToPlayer = true;
     } else {
       const citizenShirts = ['#46a87d', '#d99b38', '#5282c2', '#c96f8f', '#8e7cc3', '#d9d4c7'];
       base.shirtColor = citizenShirts[Math.floor(rng() * citizenShirts.length)];
-      base.hatColor = '#3a342c';
-      base.hp = base.maxHp = 45;
+      base.hp = base.maxHp = 48;
       base.speed = 76;
     }
 
@@ -361,15 +453,16 @@ export function generateWorld(seed: number): GeneratedWorld {
     return base;
   };
 
-  // Corrupt Mayor BOSS inside City Hall!
+  // Corrupt Mayor BOSS
   const boss = spawnNpc('guard', 30.5, 29.0, {
     isBoss: true,
     name: 'CORRUPT MAYOR',
-    hp: 420,
-    maxHp: 420,
-    speed: 105,
+    hp: 460,
+    maxHp: 460,
+    speed: 108,
     shirtColor: '#8a1c1c',
     hatColor: '#ffd166',
+    hairColor: '#e2e8f0',
     weapon: 'shotgun',
     hostileToPlayer: true,
     radius: 14,
@@ -396,8 +489,30 @@ export function generateWorld(seed: number): GeneratedWorld {
   spawnNpc('gang', 31, 48);
   spawnNpc('gang', 52, 51);
 
+  // Rich Citizens (robbable briefcases!)
+  for (let i = 0; i < 4; i++) {
+    const tx = 44 + Math.floor(rng() * 14);
+    const ty = 22 + Math.floor(rng() * 16);
+    if (!tiles[ty][tx].solid) {
+      spawnNpc('citizen', tx + 0.5, ty + 0.5, {
+        isRich: true,
+        shirtColor: '#252936',
+        hatColor: '#11141c',
+        sunglasses: true,
+      });
+    }
+  }
+
+  // Quest-giver NPC near central road!
+  spawnNpc('citizen', 43.2, 46.5, {
+    hasQuest: true,
+    shirtColor: '#e6a82e',
+    hatColor: '#8c5a08',
+    speed: 0,
+  });
+
   // Wandering Citizens
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 16; i++) {
     const tx = 20 + Math.floor(rng() * 44);
     const ty = 20 + Math.floor(rng() * 44);
     if (!tiles[ty][tx].solid) {
@@ -409,6 +524,7 @@ export function generateWorld(seed: number): GeneratedWorld {
     tiles,
     actors,
     vehicles,
+    stations,
     spawnX,
     spawnY,
     bossId: boss.id,

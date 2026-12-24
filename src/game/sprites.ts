@@ -1,4 +1,5 @@
 import { TILE_SIZE } from './constants';
+import { ATLAS } from './spriteAtlas';
 import {
   Actor,
   BuildingDef,
@@ -364,6 +365,29 @@ export function drawTileGround(
   const py = ty * TILE_SIZE;
   ctx.drawImage(getGroundStamp(tile.ground, tile.variant), px, py);
 
+  // Overlay real pre-rendered pixel-art material textures when atlas is ready
+  if (ATLAS.ready) {
+    if (
+      ATLAS.patterns.asphalt &&
+      (tile.ground === 'road_h' || tile.ground === 'road_v' || tile.ground === 'road_x' || tile.ground === 'runway_h')
+    ) {
+      ctx.save();
+      ctx.globalAlpha = 0.56;
+      ctx.fillStyle = ATLAS.patterns.asphalt;
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+      ctx.restore();
+    } else if (
+      ATLAS.patterns.sidewalk &&
+      (tile.ground === 'sidewalk' || tile.ground === 'cobble' || tile.ground === 'floor_concrete')
+    ) {
+      ctx.save();
+      ctx.globalAlpha = tile.ground === 'sidewalk' ? 0.58 : 0.36;
+      ctx.fillStyle = ATLAS.patterns.sidewalk;
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+      ctx.restore();
+    }
+  }
+
   if (tile.ground === 'water') {
     const wave = Math.sin(time * 2.2 + tx * 0.7 + ty * 0.5) * 3;
     ctx.fillStyle = 'rgba(224,242,254,0.38)';
@@ -508,7 +532,28 @@ export function drawProp(
       ctx.fillRect(x + 6, y + 4, 8, 6);
       break;
     case 'tree': {
-      const sway = Math.sin(time * 1.4 + tx * 0.9 + ty) * 1.5;
+      const sway = Math.sin(time * 1.4 + tx * 0.9 + ty) * 1.4;
+      const sp = ATLAS.trees.tree;
+      if (sp) {
+        const drawH = 66;
+        const drawW = Math.round((sp.w / sp.h) * drawH);
+        // Grounded directional SE sun shadow + tight trunk contact AO
+        ctx.fillStyle = 'rgba(6, 10, 14, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(x + 24, y + 29, 22, 9, 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(6, 10, 14, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(x + 16, y + 28, 9, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(x + 16, y + 29);
+        ctx.rotate(sway * 0.014);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(sp.canvas, -drawW / 2, -drawH + 3, drawW, drawH);
+        ctx.restore();
+        break;
+      }
       // Soft ground contact shadow
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
@@ -549,7 +594,23 @@ export function drawProp(
       break;
     }
     case 'pine': {
-      const sway = Math.sin(time * 1.2 + tx) * 1.2;
+      const sway = Math.sin(time * 1.2 + tx) * 1.1;
+      const sp = ATLAS.trees.pine;
+      if (sp) {
+        const drawH = 74;
+        const drawW = Math.round((sp.w / sp.h) * drawH);
+        ctx.fillStyle = 'rgba(6, 10, 14, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(x + 24, y + 29, 20, 8, 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(x + 16, y + 29);
+        ctx.rotate(sway * 0.012);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(sp.canvas, -drawW / 2, -drawH + 3, drawW, drawH);
+        ctx.restore();
+        break;
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath(); ctx.ellipse(x + 17, y + 27, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#1c1008';
@@ -964,7 +1025,23 @@ export function drawProp(
       ctx.fillRect(x + 22, y + 10, 3, 6);
       break;
     case 'palm': {
-      const sway = Math.sin(time * 1.8 + tx * 0.7) * 2.2;
+      const sway = Math.sin(time * 1.8 + tx * 0.7) * 2.0;
+      const sp = ATLAS.trees.palm;
+      if (sp) {
+        const drawH = 74;
+        const drawW = Math.round((sp.w / sp.h) * drawH);
+        ctx.fillStyle = 'rgba(6, 10, 14, 0.3)';
+        ctx.beginPath();
+        ctx.ellipse(x + 25, y + 29, 20, 7, 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(x + 16, y + 29);
+        ctx.rotate(sway * 0.015);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(sp.canvas, -drawW / 2, -drawH + 3, drawW, drawH);
+        ctx.restore();
+        break;
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.beginPath(); ctx.ellipse(x + 18, y + 27, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#2c180a';
@@ -1011,7 +1088,23 @@ export function drawProp(
       break;
     }
     case 'autumn_tree': {
-      const sway = Math.sin(time * 1.3 + tx * 0.8) * 1.6;
+      const sway = Math.sin(time * 1.3 + tx * 0.8) * 1.4;
+      const sp = ATLAS.trees.autumn_tree;
+      if (sp) {
+        const drawH = 66;
+        const drawW = Math.round((sp.w / sp.h) * drawH);
+        ctx.fillStyle = 'rgba(6, 10, 14, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(x + 24, y + 29, 22, 9, 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(x + 16, y + 29);
+        ctx.rotate(sway * 0.014);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(sp.canvas, -drawW / 2, -drawH + 3, drawW, drawH);
+        ctx.restore();
+        break;
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath(); ctx.ellipse(x + 18, y + 28, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#291508'; ctx.fillRect(x + 11, y + 15, 10, 15);
@@ -1226,37 +1319,73 @@ export function drawBuildingExteriorAndRoof(
   const py = b.ty * TILE_SIZE;
   const pw = b.tw * TILE_SIZE;
   const ph = b.th * TILE_SIZE;
-  const roofLift = 20;
+  // Tall 3/4 oblique building extrusion heights (residential → commercial → downtown skyline)
+  const roofLift = b.th >= 8 ? 50 : b.tw >= 7 ? 42 : 34;
+  const wallH = roofLift + 16;
+  const wallTop = py + ph - wallH;
 
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, b.roofAlpha));
 
-  // Soft directional 2.5D building cast shadow (south-east)
-  ctx.fillStyle = 'rgba(7, 11, 22, 0.34)';
-  ctx.fillRect(px + 14, py + ph - 4, pw - 2, 18);
-  ctx.fillRect(px + pw - 2, py - roofLift + 16, 16, ph - 16 + roofLift);
+  // Deep directional 2.5D south-east cast shadow polygon (gives true physical volume!)
+  const shX = Math.round(roofLift * 0.62);
+  const shY = Math.round(roofLift * 0.42);
+  ctx.fillStyle = 'rgba(6, 9, 18, 0.34)';
+  ctx.beginPath();
+  ctx.moveTo(px + pw, py - roofLift + 12);
+  ctx.lineTo(px + pw + shX, py - roofLift + 12 + shY);
+  ctx.lineTo(px + pw + shX, py + ph + shY);
+  ctx.lineTo(px + shX, py + ph + shY);
+  ctx.lineTo(px, py + ph);
+  ctx.lineTo(px + pw, py + ph);
+  ctx.closePath();
+  ctx.fill();
 
-  // Crisp exterior wall outline + upper facade hiding interiors completely when closed
-  ctx.fillStyle = '#0f1419';
-  ctx.fillRect(px - 2, py + ph - 34, pw + 4, 36);
+  // Tall exterior wall dark ink border + base color
+  ctx.fillStyle = '#0a0e14';
+  ctx.fillRect(px - 2, wallTop - 2, pw + 4, wallH + 4);
   ctx.fillStyle = b.wallColor;
-  ctx.fillRect(px, py + ph - 32, pw, 32);
+  ctx.fillRect(px, wallTop, pw, wallH);
 
-  // Brick/stucco masonry courses + corner pilasters + vertical drainpipes
-  ctx.fillStyle = 'rgba(0,0,0,0.12)';
-  for (let y = py + ph - 28; y < py + ph; y += 6) {
-    ctx.fillRect(px, y, pw, 1);
+  // Real running-bond pixel-art brick texture overlay on tall facade
+  if (ATLAS.ready && ATLAS.patterns.brick) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, b.roofAlpha)) * (b.roofStyle === 'skylight' ? 0.28 : 0.62);
+    ctx.fillStyle = ATLAS.patterns.brick;
+    ctx.fillRect(px, wallTop, pw, wallH);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = 'rgba(0,0,0,0.14)';
+    for (let y = wallTop + 5; y < py + ph; y += 6) ctx.fillRect(px, y, pw, 1);
   }
-  ctx.fillStyle = 'rgba(255,255,255,0.08)';
-  ctx.fillRect(px, py + ph - 32, 4, 32);
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ctx.fillRect(px + pw - 4, py + ph - 32, 4, 32);
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(px + pw - 7, py + ph - 32, 3, 32);
+
+  // Facade side pilasters, vertical drainpipe & street-level ambient occlusion gradient
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillRect(px, wallTop, 5, wallH);
+  ctx.fillStyle = 'rgba(0,0,0,0.24)';
+  ctx.fillRect(px + pw - 5, wallTop, 5, wallH);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(px + pw - 8, wallTop, 4, wallH);
   ctx.fillStyle = '#64748b';
-  ctx.fillRect(px + pw - 7, py + ph - 32, 1, 32);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
-  ctx.fillRect(px, py + ph - 4, pw, 4);
+  ctx.fillRect(px + pw - 7, wallTop, 1.5, wallH);
+  const aoGrad = ctx.createLinearGradient(0, py + ph - 16, 0, py + ph);
+  aoGrad.addColorStop(0, 'rgba(6, 9, 14, 0)');
+  aoGrad.addColorStop(1, 'rgba(6, 9, 14, 0.52)');
+  ctx.fillStyle = aoGrad;
+  ctx.fillRect(px, py + ph - 16, pw, 16);
+  // Dark concrete baseboard plinth
+  ctx.fillStyle = '#2c333d';
+  ctx.fillRect(px, py + ph - 5, pw, 5);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(px, py + ph - 5, pw, 1);
+
+  // Horizontal cornice band separating upper floor & ground floor
+  if (wallH >= 52) {
+    ctx.fillStyle = 'rgba(10, 14, 20, 0.65)';
+    ctx.fillRect(px, py + ph - 32, pw, 4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(px, py + ph - 31, pw, 2);
+  }
 
   // Graffiti on slum / alley exteriors
   if (b.hasGraffiti) {
@@ -1268,25 +1397,38 @@ export function drawBuildingExteriorAndRoof(
     ctx.fillRect(px + 16, py + ph - 25, 8, 3);
   }
 
-  // Framed mullioned exterior windows (warm lit at night + sidewalk bounce glow)
+  // Recessed mullioned exterior windows — 2 full stories on tall facades!
   const doorPx = b.doorTx * TILE_SIZE;
-  for (let tx = b.tx + 1; tx < b.tx + b.tw - 1; tx += 2) {
-    const wx = tx * TILE_SIZE + 6;
-    if (Math.abs(tx - b.doorTx) < 1 && b.doorTy === b.ty + b.th - 1) continue;
-    ctx.fillStyle = '#0f1419';
-    ctx.fillRect(wx - 2, py + ph - 24, 22, 16);
+  const drawWindow = (wx: number, wy: number) => {
+    ctx.fillStyle = '#090d12';
+    ctx.fillRect(wx - 2, wy - 2, 22, 16);
+    // Stone lintel top + protruding stone sill bottom
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(wx - 3, wy - 3, 24, 2.5);
     ctx.fillStyle = nightAlpha > 0.25 ? '#fde68a' : '#7dd3fc';
-    ctx.fillRect(wx, py + ph - 22, 18, 12);
+    ctx.fillRect(wx, wy, 18, 12);
+    // Inner recessed shadow strip
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.fillRect(wx, wy, 18, 2);
     // Mullion crossbars
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(wx + 8, py + ph - 22, 2, 12);
-    ctx.fillRect(wx, py + ph - 17, 18, 1.5);
+    ctx.fillRect(wx + 8, wy, 2, 12);
+    ctx.fillRect(wx, wy + 5, 18, 1.5);
     ctx.fillStyle = 'rgba(255,255,255,0.52)';
-    ctx.fillRect(wx + 2, py + ph - 20, 4, 8);
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(wx - 3, py + ph - 9, 24, 3); // stone sill
+    ctx.fillRect(wx + 2, wy + 2, 4, 7);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(wx - 3, wy + 12, 24, 3);
     if (nightAlpha > 0.22) {
-      ctx.drawImage(getGlowSprite('rgba(254, 240, 138, 0.22)', 26), wx - 17, py + ph - 20);
+      ctx.drawImage(getGlowSprite('rgba(254, 240, 138, 0.22)', 26), wx - 17, wy);
+    }
+  };
+  for (let tx = b.tx + 1; tx < b.tx + b.tw - 1; tx += 2) {
+    const wx = tx * TILE_SIZE + 6;
+    if (!(Math.abs(tx - b.doorTx) < 1 && b.doorTy === b.ty + b.th - 1)) {
+      drawWindow(wx, py + ph - 22);
+    }
+    if (wallH >= 52) {
+      drawWindow(wx, wallTop + 10);
     }
   }
 
@@ -1305,83 +1447,94 @@ export function drawBuildingExteriorAndRoof(
     ctx.fillRect(doorPx + 22, py + ph - 11, 3, 3);
   }
 
-  // Shop / diner awning stripes on front facade
+  // Projecting shop / diner striped awning casting downward shadow over facade
   if (b.awningColor) {
+    const ay = py + ph - 32;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(px + 8, ay + 12, pw - 16, 5);
     ctx.fillStyle = '#0f1419';
-    ctx.fillRect(px + 6, py + ph - 33, pw - 12, 13);
+    ctx.fillRect(px + 6, ay - 1, pw - 12, 13);
     ctx.fillStyle = b.awningColor;
-    ctx.fillRect(px + 8, py + ph - 32, pw - 16, 11);
-    ctx.fillStyle = 'rgba(255,255,255,0.52)';
+    ctx.fillRect(px + 8, ay, pw - 16, 11);
+    ctx.fillStyle = 'rgba(255,255,255,0.54)';
     for (let ax = px + 14; ax < px + pw - 16; ax += 18) {
-      ctx.fillRect(ax, py + ph - 32, 7, 11);
+      ctx.fillRect(ax, ay, 7, 11);
     }
-    ctx.fillStyle = 'rgba(0,0,0,0.34)';
-    ctx.fillRect(px + 8, py + ph - 21, pw - 16, 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(px + 8, ay + 8, pw - 16, 3);
   }
 
   // Fire escape ladder on side
   if (b.hasFireEscape) {
     ctx.fillStyle = '#0f172a';
-    ctx.fillRect(px + pw - 13, py - roofLift + 14, 12, ph - 14);
+    ctx.fillRect(px + pw - 13, py - roofLift + 14, 12, ph - 14 + roofLift - 14);
     ctx.fillStyle = '#64748b';
     for (let ry = py - roofLift + 20; ry < py + ph - 10; ry += 10) {
       ctx.fillRect(px + pw - 11, ry, 8, 2);
     }
   }
 
-  // Main Roof Deck with crisp dark border, raised parapet rim & bevel highlight
-  ctx.fillStyle = '#0b1015';
-  ctx.fillRect(px - 4, py - roofLift - 2, pw + 8, ph - 8 + roofLift);
+  // Raised Roof Deck lifted by roofLift (completely hides interiors when closed!)
+  const roofH = ph - wallH + roofLift;
+  ctx.fillStyle = '#0a0e14';
+  ctx.fillRect(px - 4, py - roofLift - 3, pw + 8, roofH + 5);
   ctx.fillStyle = b.roofColor;
-  ctx.fillRect(px - 2, py - roofLift, pw + 4, ph - 10 + roofLift - 2);
-  // Subtle roof tar/panel seam grid for crisp pixel texture
-  ctx.fillStyle = 'rgba(0,0,0,0.08)';
-  for (let gx = px + 32; gx < px + pw - 8; gx += 32) {
-    ctx.fillRect(gx, py - roofLift + 4, 1, ph - 18 + roofLift);
+  ctx.fillRect(px - 2, py - roofLift, pw + 4, roofH);
+
+  // Real generated tar-gravel commercial roof texture
+  if (ATLAS.ready && ATLAS.patterns.roof) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, b.roofAlpha)) * (b.roofStyle === 'shingle' ? 0.25 : 0.62);
+    ctx.fillStyle = ATLAS.patterns.roof;
+    ctx.fillRect(px - 2, py - roofLift, pw + 4, roofH);
+    ctx.restore();
   }
-  // Top-left sunlight rim highlight
-  ctx.fillStyle = 'rgba(255,255,255,0.26)';
-  ctx.fillRect(px - 2, py - roofLift, pw + 4, 3);
-  ctx.fillRect(px - 2, py - roofLift, 3, ph - 10 + roofLift - 2);
-  // Bottom cornice shadow lip
-  ctx.fillStyle = 'rgba(0,0,0,0.34)';
-  ctx.fillRect(px - 2, py + ph - 34, pw + 4, 4);
+
+  // Raised 3D parapet rim wall + sunlight bevel + inner recess shadow
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillRect(px - 2, py - roofLift, pw + 4, 4);
+  ctx.fillRect(px - 2, py - roofLift, 4, roofH);
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fillRect(px - 2, wallTop - 4, pw + 4, 4);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(px + 2, py - roofLift + 4, pw - 4, 5);
 
   // Roof texture details
   if (b.roofStyle === 'tin') {
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
     for (let rx = px; rx < px + pw; rx += 12) {
-      ctx.fillRect(rx, py - roofLift, 2, ph - 12 + roofLift);
+      ctx.fillRect(rx, py - roofLift, 2, roofH);
       ctx.fillStyle = 'rgba(255,255,255,0.09)';
-      ctx.fillRect(rx + 2, py - roofLift, 2, ph - 12 + roofLift);
+      ctx.fillRect(rx + 2, py - roofLift, 2, roofH);
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
     }
     ctx.fillStyle = 'rgba(180,83,9,0.26)';
-    ctx.fillRect(px + 20, py + 10, 46, 28);
+    ctx.fillRect(px + 20, py - roofLift + 16, 46, 28);
   } else if (b.roofStyle === 'shingle') {
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    for (let ry = py - roofLift + 8; ry < py + ph - 32; ry += 10) {
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let ry = py - roofLift + 10; ry < wallTop - 4; ry += 10) {
       ctx.fillRect(px, ry, pw, 2);
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.26)';
-    ctx.fillRect(px, py + (ph - 30 - roofLift) / 2, pw, 5);
-    ctx.fillStyle = 'rgba(0,0,0,0.26)';
-    ctx.fillRect(px, py + (ph - 30 - roofLift) / 2 + 5, pw, 4);
+    const ridgeY = py - roofLift + roofH / 2;
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(px, ridgeY - 2, pw, 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(px, ridgeY + 2, pw, 4);
   } else if (b.roofStyle === 'brick_flat' || b.roofStyle === 'concrete') {
-    ctx.strokeStyle = 'rgba(255,255,255,0.24)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(px + 4, py - roofLift + 4, pw - 8, ph - 18 + roofLift - 2);
-    ctx.strokeStyle = 'rgba(0,0,0,0.36)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.26)';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(px + 4, py - roofLift + 4, pw - 8, Math.max(8, roofH - 8));
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(px + 8, py - roofLift + 8, pw - 16, ph - 26 + roofLift - 2);
+    ctx.strokeRect(px + 8, py - roofLift + 8, pw - 16, Math.max(4, roofH - 16));
   } else if (b.roofStyle === 'skylight') {
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 5;
-    ctx.strokeRect(px + 6, py - roofLift + 6, pw - 12, ph - 22 + roofLift - 2);
+    ctx.strokeRect(px + 5, py - roofLift + 5, pw - 10, Math.max(10, roofH - 10));
     const sx = px + pw * 0.24;
-    const sy = py + ph * 0.14;
+    const sy = py - roofLift + roofH * 0.24;
     const sw = pw * 0.52;
-    const sh = ph * 0.38;
+    const sh = Math.max(18, roofH * 0.5);
     ctx.fillStyle = '#0ea5e9';
     ctx.fillRect(sx, sy, sw, sh);
     ctx.fillStyle = '#bae6fd';
@@ -1438,7 +1591,7 @@ export function drawBuildingExteriorAndRoof(
 
   // Swaying rooftop clothesline
   if (b.hasClothesline) {
-    const ly = py + 18;
+    const ly = py - roofLift + Math.max(24, roofH * 0.58);
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1460,7 +1613,7 @@ export function drawBuildingExteriorAndRoof(
     ctx.font = 'bold 12px monospace';
     const tw = ctx.measureText(b.signText).width + 16;
     const sx = px + pw / 2 - tw / 2;
-    const sy = py + ph - 49;
+    const sy = wallTop - 12;
     const accent = b.awningColor || '#f59e0b';
     if (nightAlpha > 0.18) {
       ctx.drawImage(getGlowSprite('rgba(250, 204, 21, 0.25)', 44), sx + tw / 2 - 44, sy + 9 - 44);
@@ -1946,12 +2099,74 @@ function fillRoundBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
 }
 
 export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: number, nightAlpha: number) {
+  const l = v.length;
+  const w = v.width;
+
+  // Use pre-rendered sculpted 2.5D pixel-art vehicle sprite for core vehicles when ready
+  const spriteKey: keyof typeof ATLAS.vehicles | null =
+    v.type === 'taxi'
+      ? 'taxi'
+      : v.type === 'cop'
+        ? 'cop'
+        : v.type === 'armored_van' || v.type === 'swat_van'
+          ? 'armored_van'
+          : v.type === 'sedan' || v.type === 'muscle'
+            ? 'car'
+            : null;
+  const sp = spriteKey ? ATLAS.vehicles[spriteKey] : null;
+  if (sp) {
+    // Fixed world-space SE cast shadow so the sun direction stays grounded as vehicles turn
+    ctx.save();
+    ctx.translate(v.x + 5, v.y + 7);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = 'rgba(6, 9, 14, 0.42)';
+    fillRoundBox(ctx, -l / 2, -w / 2, l * 1.12, w * 1.08, 6);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(v.x, v.y);
+    ctx.rotate(v.angle);
+    // Keep 3/4 side doors and rubber wheels facing downward when driving left
+    if (Math.cos(v.angle) < -0.05) {
+      ctx.scale(1, -1);
+    }
+    const drawL = Math.max(l * 1.18, 64);
+    const drawH = Math.round((sp.h / sp.w) * drawL);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(sp.canvas, -drawL / 2, -drawH / 2 - 2, drawL, drawH);
+
+    // Subtle color tint for muscle cars / destroyed char overlay
+    if (v.destroyed) {
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(20, 18, 16, 0.62)';
+      ctx.fillRect(-drawL / 2, -drawH / 2 - 2, drawL, drawH);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // Dynamic police / SWAT siren glow
+    if ((v.type === 'cop' || v.type === 'swat_van') && !v.destroyed) {
+      const flash = Math.sin(time * 16 + v.sirenPhase) > 0;
+      ctx.drawImage(getGlowSprite(flash ? 'rgba(239,68,68,0.4)' : 'rgba(59,130,246,0.38)', 30), -30, -30);
+    }
+
+    // Night headlight cones
+    if (nightAlpha > 0.16 && !v.destroyed) {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.18)';
+      ctx.beginPath();
+      ctx.moveTo(l / 2 + 2, -w / 2 + 4);
+      ctx.lineTo(l / 2 + 145, -46);
+      ctx.lineTo(l / 2 + 145, 46);
+      ctx.lineTo(l / 2 + 2, w / 2 - 4);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
   ctx.save();
   ctx.translate(v.x, v.y);
   ctx.rotate(v.angle);
 
-  const l = v.length;
-  const w = v.width;
   const isHeavy = v.type === 'swat_van' || v.type === 'armored_van' || v.type === 'firetruck' || v.type === 'ambulance' || v.type === 'icecream' || v.type === 'garbage';
   const corner = isHeavy ? 4 : 6;
 

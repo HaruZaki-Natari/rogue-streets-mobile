@@ -26,6 +26,7 @@ import {
   drawVehicle,
   getGlowSprite,
 } from './sprites';
+import { initSpriteAtlas } from './spriteAtlas';
 import {
   Actor,
   BuildingDef,
@@ -171,6 +172,7 @@ export class GameEngine {
     this.onCraftOpen = callbacks.onCraftOpen;
 
     this.initRain();
+    initSpriteAtlas();
     this.resize();
     window.addEventListener('resize', () => this.resize());
     this.loadWorld(this.seed);
@@ -518,7 +520,7 @@ export class GameEngine {
     this.seed = Math.floor(Math.random() * 899999) + 100000;
     this.loadWorld(this.seed);
     this.mode = 'playing';
-    this.banner('WELCOME TO BAYSHORE — v5.1 METROPOLIS');
+    this.banner('WELCOME TO BAYSHORE — v5.2 DIORAMA');
     this.saveToSlot(slot);
     this.pushHud();
   }
@@ -2567,7 +2569,25 @@ export class GameEngine {
 
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
-        drawTileGround(ctx, this.tiles[ty][tx], tx, ty, isWet, this.time);
+        const t = this.tiles[ty][tx];
+        drawTileGround(ctx, t, tx, ty, isWet, this.time);
+
+        // Raised 2.5D stone sidewalk curb lip & road ambient occlusion drop shadow
+        if (t.ground === 'sidewalk' || t.ground === 'cobble' || t.ground === 'floor_concrete') {
+          const south = this.tiles[ty + 1]?.[tx];
+          if (south && (south.ground === 'road_h' || south.ground === 'road_v' || south.ground === 'road_x' || south.ground === 'highway_h' || south.ground === 'highway_v' || south.ground === 'highway_x')) {
+            const px = tx * TILE_SIZE;
+            const py = (ty + 1) * TILE_SIZE;
+            ctx.fillStyle = '#0f1419';
+            ctx.fillRect(px, py - 1, TILE_SIZE, 6);
+            ctx.fillStyle = '#6b7280';
+            ctx.fillRect(px, py - 1, TILE_SIZE, 4);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(px, py - 2, TILE_SIZE, 1.5);
+            ctx.fillStyle = 'rgba(0,0,0,0.34)';
+            ctx.fillRect(px, py + 5, TILE_SIZE, 4);
+          }
+        }
       }
     }
 

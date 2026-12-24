@@ -55,6 +55,10 @@ const mapSeedText = document.getElementById('map-seed-text')!;
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
 let lastHud: HudSnapshot | null = null;
+// Local copy of the FPS toggle: updateHud() runs during `new GameEngine()` (before
+// `engine` exists), so it must never read `engine` — that TDZ crash used to kill the
+// whole module and left the title screen's PLAY button without a click handler.
+let showFpsOpt = false;
 
 function resize() {
   // Cap DPR to 1.5 for ultra-smooth 60fps on high-DPI Android WebView while keeping crisp pixels!
@@ -141,7 +145,7 @@ function updateHud(s: HudSnapshot) {
     wantedText.classList.add('hidden');
   }
 
-  if (engine.showFps) {
+  if (showFpsOpt) {
     fpsText.classList.remove('hidden');
     fpsText.textContent = `${s.fps} FPS`;
   } else {
@@ -251,9 +255,8 @@ function renderClassPicker() {
     classPicker.appendChild(btn);
   }
 }
-renderClassPicker();
-
-// Title Buttons
+// Title Buttons — bound BEFORE the class picker renders so a picker hiccup can never
+// leave the title screen without a working PLAY button.
 document.getElementById('btn-play')!.addEventListener('click', () => {
   audio.unlock();
   titleEl.classList.add('hidden');
@@ -265,6 +268,8 @@ document.getElementById('btn-new-seed')!.addEventListener('click', () => {
   audio.unlock();
   engine.loadWorld(Math.floor(Math.random() * 9999999));
 });
+
+renderClassPicker();
 
 // Close Shop
 document.getElementById('btn-shop-close')!.addEventListener('click', () => {
@@ -382,6 +387,7 @@ optAutoAim.addEventListener('change', () => {
 
 const optFps = document.getElementById('opt-fps') as HTMLInputElement;
 optFps.addEventListener('change', () => {
+  showFpsOpt = optFps.checked;
   engine.showFps = optFps.checked;
   engine.pushHud();
 });

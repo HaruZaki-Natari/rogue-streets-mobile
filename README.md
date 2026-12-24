@@ -26,7 +26,7 @@ npm run cap:sync  # Build + Sync เข้าโปรเจกต์ Android
 
 ## การสร้าง Release APK ใหม่อัตโนมัติ
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v2.0.1
+git push origin v2.0.1
 ```
 GitHub Actions จะ Build APK และเปิด Release ให้ดาวน์โหลดอัตโนมัติ

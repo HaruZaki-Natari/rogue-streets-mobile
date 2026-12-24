@@ -19,7 +19,7 @@ export const WORLD_W = 128;
 export const WORLD_H = 128;
 export const MAX_ACTIVE_NPCS = 68;
 export const MAX_PARTICLES = 150;
-export const GAME_VERSION = 'v4.1';
+export const GAME_VERSION = 'v5.0';
 
 export const PROP_META: Record<
   PropType,
@@ -64,6 +64,13 @@ export const PROP_META: Record<
   bench: { hp: 32, material: 'wood', solid: true, dropScrap: 2 },
   barricade: { hp: 140, material: 'wood', solid: true, dropScrap: 3 },
   campfire: { hp: 40, material: 'wood', solid: false },
+  traffic_light: { hp: 75, material: 'steel', solid: true, dropScrap: 4 },
+  bus_stop: { hp: 90, material: 'glass', solid: true, dropScrap: 5 },
+  jersey_barrier: { hp: 210, material: 'stone', solid: true, dropScrap: 4 },
+  mailbox: { hp: 42, material: 'steel', solid: true, dropCash: 16, dropScrap: 2 },
+  palm: { hp: 75, material: 'flora', solid: true, dropScrap: 3 },
+  birch: { hp: 76, material: 'flora', solid: true, dropScrap: 4 },
+  autumn_tree: { hp: 80, material: 'flora', solid: true, dropScrap: 4 },
 };
 
 export const MATERIAL_COLORS: Record<MaterialType, string[]> = {
@@ -172,28 +179,48 @@ export const VEHICLE_SPECS: Record<
     label: 'SEDAN', maxSpeed: 325, accel: 355, turnRate: 3.0, hp: 180, width: 30, length: 52, ramPower: 1.2,
     colors: ['#3b82c4', '#d9534f', '#e6a82e', '#4aa372', '#d9dde6', '#6b7280'],
   },
+  taxi: {
+    label: 'CITY TAXI', maxSpeed: 335, accel: 365, turnRate: 3.1, hp: 175, width: 30, length: 52, ramPower: 1.2,
+    colors: ['#facc15'],
+  },
   cop: {
-    label: 'CRUISER', maxSpeed: 365, accel: 435, turnRate: 3.2, hp: 225, width: 30, length: 54, ramPower: 1.5,
+    label: 'CRUISER', maxSpeed: 370, accel: 440, turnRate: 3.2, hp: 230, width: 30, length: 54, ramPower: 1.5,
     colors: ['#1e2736'],
   },
+  swat_van: {
+    label: 'SWAT VAN', maxSpeed: 295, accel: 305, turnRate: 2.25, hp: 440, width: 38, length: 64, ramPower: 3.2,
+    colors: ['#1e293b'],
+  },
+  armored_van: {
+    label: 'ARMORED VAN', maxSpeed: 270, accel: 270, turnRate: 2.15, hp: 480, width: 38, length: 66, ramPower: 3.5,
+    colors: ['#64748b'],
+  },
   ambulance: {
-    label: 'AMBULANCE', maxSpeed: 310, accel: 335, turnRate: 2.65, hp: 275, width: 34, length: 60, ramPower: 1.8,
+    label: 'AMBULANCE', maxSpeed: 315, accel: 335, turnRate: 2.65, hp: 275, width: 34, length: 60, ramPower: 1.8,
     colors: ['#f1f5f9'],
   },
+  firetruck: {
+    label: 'FIRE TRUCK', maxSpeed: 285, accel: 280, turnRate: 2.1, hp: 460, width: 40, length: 72, ramPower: 3.9,
+    colors: ['#dc2626'],
+  },
   truck: {
-    label: 'PICKUP', maxSpeed: 280, accel: 295, turnRate: 2.4, hp: 310, width: 34, length: 60, ramPower: 2.4,
+    label: 'PICKUP', maxSpeed: 285, accel: 295, turnRate: 2.4, hp: 310, width: 34, length: 60, ramPower: 2.4,
     colors: ['#d9822b', '#4d613c', '#8c3b32', '#334155'],
   },
   garbage: {
-    label: 'TRASH TRUCK', maxSpeed: 220, accel: 230, turnRate: 1.9, hp: 460, width: 40, length: 70, ramPower: 3.8,
+    label: 'TRASH TRUCK', maxSpeed: 225, accel: 230, turnRate: 1.9, hp: 460, width: 40, length: 70, ramPower: 3.8,
     colors: ['#3a6b48', '#2c5364'],
   },
+  icecream: {
+    label: 'ICE CREAM', maxSpeed: 265, accel: 260, turnRate: 2.5, hp: 210, width: 32, length: 56, ramPower: 1.4,
+    colors: ['#fbcfe8'],
+  },
   muscle: {
-    label: 'MUSCLE GT', maxSpeed: 420, accel: 500, turnRate: 3.45, hp: 165, width: 30, length: 54, ramPower: 1.4,
+    label: 'MUSCLE GT', maxSpeed: 425, accel: 510, turnRate: 3.45, hp: 165, width: 30, length: 54, ramPower: 1.4,
     colors: ['#e8483c', '#f5a623', '#1d8a99', '#a855f7'],
   },
   bike: {
-    label: 'MOTORBIKE', maxSpeed: 435, accel: 580, turnRate: 4.1, hp: 95, width: 16, length: 34, ramPower: 0.7,
+    label: 'MOTORBIKE', maxSpeed: 440, accel: 590, turnRate: 4.1, hp: 95, width: 16, length: 34, ramPower: 0.7,
     colors: ['#ef4444', '#facc15', '#38bdf8', '#f8fafc'],
   },
 };

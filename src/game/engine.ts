@@ -135,6 +135,7 @@ export class GameEngine {
 
   private mainQuest: Quest | null = null;
   private sideQuests: Quest[] = [];
+  private availableContracts: Quest[] = [];
   private activeShopStation: Station['type'] | null = null;
   private activeTalkNpcId: number | null = null;
 
@@ -328,6 +329,176 @@ export class GameEngine {
         completed: false,
       },
     ];
+    this.refreshContracts(true);
+  }
+
+  public refreshContracts(silent = false) {
+    const out: Quest[] = [];
+    const safeBld = this.buildings.find((b) => {
+      for (let ty = b.ty; ty < b.ty + b.th; ty++) {
+        for (let tx = b.tx; tx < b.tx + b.tw; tx++) {
+          if (this.tiles[ty]?.[tx]?.prop === 'safe') return true;
+        }
+      }
+      return false;
+    }) || this.buildings[1];
+    const atmSt = this.stations.find((s) => s.type === 'black_market') || this.stations[0];
+
+    // Pick a bounty coordinate away from player
+    const bX = Math.max(220, Math.min((WORLD_W - 8) * TILE_SIZE, this.player.x + (Math.random() < 0.5 ? 1 : -1) * (320 + Math.random() * 480)));
+    const bY = Math.max(220, Math.min(104 * TILE_SIZE, this.player.y + (Math.random() < 0.5 ? 1 : -1) * (260 + Math.random() * 420)));
+    const bountyName = this.pickRandom(['VEX', 'ROOK', 'VIPER', 'KRAKEN', 'DUKE', 'RAZOR', 'JAX', 'NOVA']);
+
+    const pool: Quest[] = [
+      {
+        id: `c_bounty_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+        kind: 'side',
+        title: `Bounty: ${bountyName}`,
+        desc: 'Locate and neutralize the marked target on radar.',
+        type: 'bounty',
+        progress: 0,
+        target: 1,
+        rewardCash: 240,
+        rewardRep: 18,
+        targetX: bX,
+        targetY: bY,
+        completed: false,
+      },
+      {
+        id: `c_turf_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+        kind: 'side',
+        title: 'Turf Clearance',
+        desc: 'Eliminate 3 hostile gang raiders.',
+        type: 'kill_gang',
+        progress: 0,
+        target: 3,
+        rewardCash: 195,
+        rewardRep: 15,
+        completed: false,
+      },
+      {
+        id: `c_safe_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+        kind: 'side',
+        title: 'Vault Heist',
+        desc: safeBld ? `Crack a safe inside ${safeBld.name}.` : 'Crack any building safe.',
+        type: 'loot_safe',
+        progress: 0,
+        target: 1,
+        rewardCash: 210,
+        rewardRep: 14,
+        targetX: safeBld ? (safeBld.tx + safeBld.tw / 2) * TILE_SIZE : undefined,
+        targetY: safeBld ? (safeBld.ty + safeBld.th / 2) * TILE_SIZE : undefined,
+        completed: false,
+      },
+      {
+        id: `c_atm_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+        kind: 'side',
+        title: 'ATM Breacher',
+        desc: 'Smash or crack open an ATM terminal.',
+        type: 'atm_heist',
+        progress: 0,
+        target: 1,
+        rewardCash: 175,
+        rewardRep: 10,
+        targetX: atmSt ? atmSt.x + 64 : undefined,
+        targetY: atmSt ? atmSt.y : undefined,
+        completed: false,
+      },
+      {
+        id: `c_smash_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+        kind: 'side',
+        title: 'Wrecking Crew',
+        desc: 'Smash 10 crates, fences, or street props.',
+        type: 'smash_props',
+        progress: 0,
+        target: 10,
+        rewardCash: 140,
+        rewardRep: 9,
+        completed: false,
+      },
+      {
+        id: `c_earn_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+        kind: 'side',
+        title: 'Quick Score',
+        desc: 'Collect $320 from loot, safes, or contracts.',
+        type: 'earn',
+        progress: 0,
+        target: 320,
+        rewardCash: 165,
+        rewardRep: 12,
+        completed: false,
+      },
+    ];
+
+    // Pick 4 distinct contracts
+    const shuffled = pool.sort(() => Math.random() - 0.5);
+    for (let i = 0; i < 4 && i < shuffled.length; i++) out.push(shuffled[i]);
+    this.availableContracts = out;
+    if (!silent) {
+      this.floatText(this.player.x, this.player.y - 26, 'CONTRACTS REFRESHED', '#facc15');
+      this.pushHud();
+    }
+  }
+
+  public acceptContract(id: string) {
+    const idx = this.availableContracts.findIndex((q) => q.id === id);
+    if (idx === -1) return;
+    if (this.sideQuests.filter((q) => !q.completed).length >= 5) {
+      this.banner('MAX 5 ACTIVE CONTRACTS — FINISH ONE FIRST', 2.6);
+      return;
+    }
+    const q = this.availableContracts.splice(idx, 1)[0];
+    if (q.type === 'bounty') {
+      const bx = q.targetX ?? this.player.x + 360;
+      const by = q.targetY ?? this.player.y + 240;
+      const bountyActor: Actor = {
+        id: this.nextActorId++,
+        x: bx,
+        y: by,
+        vx: 0,
+        vy: 0,
+        radius: 12,
+        angle: 0,
+        hp: 155,
+        maxHp: 155,
+        armor: 25,
+        speed: 118,
+        faction: 'gang',
+        role: 'gang',
+        isPlayer: false,
+        isBounty: true,
+        name: q.title.replace('Bounty: ', ''),
+        personality: 'brave',
+        bodyColor: '#e0ac69',
+        shirtColor: '#7f1d1d',
+        hatColor: '#facc15',
+        hairColor: '#111827',
+        walkPhase: 0,
+        swingTimer: 0,
+        hurtTimer: 0,
+        fireCooldown: 0.65,
+        meleeCooldown: 0,
+        dashTimer: 0,
+        dashCooldown: 0,
+        aiState: 'wander',
+        aiTimer: 2,
+        homeX: bx,
+        homeY: by,
+        workX: bx,
+        workY: by,
+        hostileToPlayer: false,
+        weapon: 'smg',
+        vehicleId: null,
+        dead: false,
+      };
+      this.actors.push(bountyActor);
+      q.targetActorId = bountyActor.id;
+    }
+    this.sideQuests.push(q);
+    this.banner(`CONTRACT ACCEPTED: ${q.title.toUpperCase()}`, 3.4);
+    audio.pickup(true);
+    if (this.availableContracts.length === 0) this.refreshContracts(true);
+    this.pushHud();
   }
 
   public setAppearance(app: CharacterAppearance) {
@@ -345,7 +516,7 @@ export class GameEngine {
     this.seed = Math.floor(Math.random() * 899999) + 100000;
     this.loadWorld(this.seed);
     this.mode = 'playing';
-    this.banner('WELCOME TO BAYSHORE — v4.0 OPEN WORLD');
+    this.banner('WELCOME TO BAYSHORE — v5.0 OPEN WORLD');
     this.saveToSlot(slot);
     this.pushHud();
   }
@@ -966,6 +1137,14 @@ export class GameEngine {
         this.floatText(wx, wy - 12, `+$${meta.dropCash || 180} SAFE!`, '#facc15');
         audio.pickup(true);
         if (byPlayer) this.reportCrime(wx, wy, 2);
+      } else if (prop === 'atm') {
+        const cashOut = meta.dropCash || 110;
+        this.cash += cashOut;
+        this.advanceQuest('earn', cashOut);
+        this.advanceQuest('atm_heist', 1);
+        this.floatText(wx, wy - 12, `+$${cashOut} ATM!`, '#22c55e');
+        audio.pickup(true);
+        if (byPlayer) this.reportCrime(wx, wy, 2);
       } else if (meta.dropCash || meta.dropScrap) {
         if (meta.dropCash) {
           this.pickups.push({
@@ -1024,13 +1203,35 @@ export class GameEngine {
       if (d <= radius + 24) {
         v.hp -= dmg * 1.1;
         if (v.hp <= 0) {
-          v.destroyed = true;
-          v.speed = 0;
-          if (v.driverId === this.player.id) this.exitVehicle(this.player, v);
+          this.wreckVehicle(v);
         }
       }
     }
     if (owner?.isPlayer) this.reportCrime(x, y, 3);
+  }
+
+  private wreckVehicle(v: Vehicle) {
+    if (v.destroyed) return;
+    v.destroyed = true;
+    v.speed = 0;
+    if (v.driverId === this.player.id) this.exitVehicle(this.player, v);
+    this.spawnParticles(v.x, v.y, '#fb923c', 12, 160);
+    if (v.isArmoredLoot) {
+      for (let i = 0; i < 3; i++) {
+        this.pickups.push({
+          id: this.nextPickupId++,
+          x: v.x + (Math.random() - 0.5) * 44,
+          y: v.y + (Math.random() - 0.5) * 44,
+          kind: 'cash',
+          amount: 95 + Math.floor(Math.random() * 40),
+          bobPhase: i,
+        });
+      }
+      this.pickups.push({ id: this.nextPickupId++, x: v.x + 14, y: v.y - 16, kind: 'scrap', amount: 8, bobPhase: 2 });
+      this.banner('ARMORED VAN CRACKED! GRAB THE LOOT!', 4.2);
+      audio.pickup(true);
+      this.reportCrime(v.x, v.y, 2);
+    }
   }
 
   private damageActor(target: Actor, dmg: number, attacker?: Actor) {
@@ -1069,10 +1270,14 @@ export class GameEngine {
       }
       if (attacker?.isPlayer) {
         this.kills++;
-        this.gainXp(target.isBoss ? 180 : 28);
-        if (target.faction === 'gang' || target.isBoss) this.reputation += 3;
+        this.gainXp(target.isBoss ? 180 : target.isBounty ? 85 : 28);
+        if (target.faction === 'gang' || target.isBoss || target.isBounty) this.reputation += target.isBounty ? 8 : 3;
         else if (target.faction === 'citizen' || target.faction === 'cop') this.reputation -= 5;
         this.advanceQuest('kill_gang', target.faction === 'gang' ? 1 : 0);
+        if (target.isBounty) {
+          this.advanceQuest('bounty', 1);
+          this.floatText(target.x, target.y - 24, 'BOUNTY CLAIMED!', '#facc15');
+        }
       }
       this.pickups.push({
         id: this.nextPickupId++,
@@ -1138,6 +1343,20 @@ export class GameEngine {
             this.damageActor(a, pr.damage, owner);
             if (pr.stun) a.stunTimer = pr.stun;
             if (pr.isFlame || pr.isMolotov) a.burnTimer = 3.5;
+            remove = true;
+            break;
+          }
+        }
+      }
+
+      if (!remove) {
+        for (const v of this.vehicles) {
+          if (v.destroyed || v.driverId === pr.ownerId) continue;
+          if (!v.isArmoredLoot && pr.ownerFaction !== 'player') continue;
+          if (Math.hypot(v.x - pr.x, v.y - pr.y) <= v.width * 0.62 + pr.radius) {
+            v.hp -= pr.damage * (v.isArmoredLoot ? 0.9 : 0.6);
+            this.spawnParticles(pr.x, pr.y, '#fbbf24', 3, 70);
+            if (v.hp <= 0) this.wreckVehicle(v);
             remove = true;
             break;
           }
@@ -1345,7 +1564,29 @@ export class GameEngine {
     audio.carToggle();
   }
 
+  private hasLineOfSight(x1: number, y1: number, x2: number, y2: number): boolean {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    if (dist < 28) return true;
+    const steps = Math.ceil(dist / 16);
+    const sx = Math.floor(x1 / TILE_SIZE);
+    const sy = Math.floor(y1 / TILE_SIZE);
+    const ex = Math.floor(x2 / TILE_SIZE);
+    const ey = Math.floor(y2 / TILE_SIZE);
+    for (let i = 1; i < steps; i++) {
+      const f = i / steps;
+      const tx = Math.floor((x1 + (x2 - x1) * f) / TILE_SIZE);
+      const ty = Math.floor((y1 + (y2 - y1) * f) / TILE_SIZE);
+      if ((tx === sx && ty === sy) || (tx === ex && ty === ey)) continue;
+      const t = this.tiles[ty]?.[tx];
+      if (t && t.solid) return false;
+    }
+    return true;
+  }
+
   private updateActors(dt: number) {
+    const playerTile = this.tileAtWorld(this.player.x, this.player.y);
+    const playerBldId = this.player.vehicleId === null ? playerTile?.buildingId ?? -1 : -1;
+
     for (const a of this.actors) {
       if (a.isPlayer || a.dead || a.vehicleId !== null) continue;
       if (a.hurtTimer > 0) a.hurtTimer -= dt;
@@ -1386,22 +1627,53 @@ export class GameEngine {
         continue;
       }
 
-      // Police AI responding to wanted level
+      // Realistic Guard & Mayor trespass warning inside City Hall (no unprovoked shooting on the street!)
+      if ((a.role === 'guard' || a.role === 'mayor') && !a.hostileToPlayer) {
+        const inRestricted = playerBldId === 1 && dPlayer < 210 && this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y);
+        if (inRestricted) {
+          a.angle = Math.atan2(this.player.y - a.y, this.player.x - a.x);
+          if (!a.warnedPlayer) {
+            a.warnedPlayer = true;
+            a.aiTimer = 3.2;
+            this.addSpeech(a, a.role === 'mayor' ? 'Security! Intruder!' : 'Restricted! Leave now!', '!', 3.2);
+          } else {
+            a.aiTimer -= dt;
+            if (a.aiTimer <= 0) {
+              a.hostileToPlayer = true;
+              a.aiState = 'attack';
+              this.addSpeech(a, 'You asked for it!', 'angry', 2.4);
+            }
+          }
+          continue;
+        } else if (a.warnedPlayer && playerBldId !== 1) {
+          a.warnedPlayer = false;
+        }
+      }
+
+      // Mad maniac only aggros when player gets very close or hits him
+      if (a.role === 'maniac' && !a.hostileToPlayer && dPlayer < 115 && this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y)) {
+        a.hostileToPlayer = true;
+        a.aiState = 'attack';
+        this.addSpeech(a, 'STAY BACK!', 'angry', 2.0);
+      }
+
+      // Police AI responding to wanted level (checks line of sight before shooting!)
       if (a.faction === 'cop' && this.wanted > 0 && this.wantedPhase === 'active') {
+        const los = this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y);
         const ang = Math.atan2(this.player.y - a.y, this.player.x - a.x);
         a.angle = ang;
-        if (dPlayer < 420) {
+        if (dPlayer < 420 && los) {
           this.lastKnownX = this.player.x;
           this.lastKnownY = this.player.y;
           this.searchTimer = 11;
         }
-        if (dPlayer > 170) {
+        if (dPlayer > 170 || !los) {
           a.vx = Math.cos(ang) * a.speed * 1.2;
           a.vy = Math.sin(ang) * a.speed * 1.2;
           this.moveActorWithCollision(a, dt);
           a.walkPhase += dt * 12;
         }
-        if (dPlayer < 320 && a.fireCooldown <= 0) {
+        if (dPlayer < 320 && los && a.fireCooldown <= 0) {
           this.fireWeapon(a, a.weapon);
         }
         continue;
@@ -1419,8 +1691,43 @@ export class GameEngine {
         continue;
       }
 
+      // Faction-vs-faction street skirmishes (gangs fight cops during Turf War / Riot!)
+      if (!a.hostileToPlayer && (a.faction === 'gang' || a.faction === 'cop')) {
+        const rival = this.actors.find(
+          (o) =>
+            !o.dead && !o.isPlayer && o.vehicleId === null &&
+            ((a.faction === 'gang' && o.faction === 'cop') || (a.faction === 'cop' && o.faction === 'gang')) &&
+            Math.hypot(o.x - a.x, o.y - a.y) < 300
+        );
+        if (rival && this.hasLineOfSight(a.x, a.y, rival.x, rival.y)) {
+          const dR = Math.hypot(rival.x - a.x, rival.y - a.y);
+          const ang = Math.atan2(rival.y - a.y, rival.x - a.x);
+          a.angle = ang;
+          if (WEAPONS[a.weapon].speed === 0) {
+            if (dR > 34) {
+              a.vx = Math.cos(ang) * a.speed;
+              a.vy = Math.sin(ang) * a.speed;
+              this.moveActorWithCollision(a, dt);
+              a.walkPhase += dt * 11;
+            } else {
+              this.performMelee(a, a.weapon);
+            }
+          } else {
+            if (dR > 190) {
+              a.vx = Math.cos(ang) * a.speed * 0.9;
+              a.vy = Math.sin(ang) * a.speed * 0.9;
+              this.moveActorWithCollision(a, dt);
+              a.walkPhase += dt * 9.5;
+            }
+            if (a.fireCooldown <= 0) this.fireWeapon(a, a.weapon);
+          }
+          continue;
+        }
+      }
+
       if (a.hostileToPlayer || a.aiState === 'attack') {
         if (dPlayer < 440) {
+          const los = this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y);
           const ang = Math.atan2(this.player.y - a.y, this.player.x - a.x);
           a.angle = ang;
           if (WEAPONS[a.weapon].speed === 0) {
@@ -1433,13 +1740,13 @@ export class GameEngine {
               this.performMelee(a, a.weapon);
             }
           } else {
-            if (dPlayer > 220) {
+            if (dPlayer > 220 || !los) {
               a.vx = Math.cos(ang) * a.speed;
               a.vy = Math.sin(ang) * a.speed;
               this.moveActorWithCollision(a, dt);
               a.walkPhase += dt * 10;
             }
-            if (dPlayer < 360 && a.fireCooldown <= 0) {
+            if (dPlayer < 360 && los && a.fireCooldown <= 0) {
               this.fireWeapon(a, a.weapon);
             }
           }
@@ -1648,49 +1955,113 @@ export class GameEngine {
           kind: Math.random() < 0.5 ? 'soda' : 'medkit', amount: 1, bobPhase: i,
         });
       }
+    } else if (picked === 'ARMORED VAN') {
+      const spec = VEHICLE_SPECS.armored_van;
+      this.vehicles.push({
+        id: this.nextVehicleId++,
+        type: 'armored_van',
+        x: ex,
+        y: ey,
+        angle: Math.random() < 0.5 ? 0 : Math.PI / 2,
+        speed: 0,
+        maxSpeed: spec.maxSpeed,
+        accel: spec.accel,
+        turnRate: spec.turnRate,
+        width: spec.width,
+        length: spec.length,
+        hp: spec.hp,
+        maxHp: spec.hp,
+        color: spec.colors[0],
+        ramPower: spec.ramPower,
+        driverId: null,
+        aiDriver: false,
+        sirenPhase: 0,
+        smokeTimer: 0,
+        destroyed: false,
+        isArmoredLoot: true,
+      });
+      this.pickups.push({ id: this.nextPickupId++, x: ex + 36, y: ey + 14, kind: 'cash', amount: 110, bobPhase: 0 });
+      this.pickups.push({ id: this.nextPickupId++, x: ex - 34, y: ey - 10, kind: 'scrap', amount: 5, bobPhase: 1 });
+      this.floatText(ex, ey - 32, 'ARMORED VAN!', '#22c55e');
     } else if (picked === 'BUILDING FIRE') {
       const t = this.tileAtWorld(ex, ey);
       if (t) t.burning = 14;
       this.spawnParticles(ex, ey, '#fb923c', 16, 120, true);
-    } else if (picked === 'TURF WAR' || picked === 'RIOT PROTEST' || picked === 'MAD MANIAC') {
-      const n = picked === 'MAD MANIAC' ? 1 : 3;
-      for (let i = 0; i < n; i++) {
+    } else if (picked === 'TURF WAR' || picked === 'RIOT PROTEST') {
+      // Spawn rival gang vs cops fighting EACH OTHER — neutral to peaceful players!
+      for (let i = 0; i < 4; i++) {
         if (this.actors.filter((a) => !a.dead).length >= MAX_ACTIVE_NPCS) break;
+        const isCop = i >= 2;
         this.actors.push({
           id: this.nextActorId++,
-          x: ex + (Math.random() - 0.5) * 70,
-          y: ey + (Math.random() - 0.5) * 70,
+          x: ex + (isCop ? 75 : -75) + (Math.random() - 0.5) * 32,
+          y: ey + (Math.random() - 0.5) * 48,
           vx: 0,
           vy: 0,
           radius: 11,
-          angle: 0,
-          hp: picked === 'MAD MANIAC' ? 160 : 82,
-          maxHp: picked === 'MAD MANIAC' ? 160 : 82,
-          armor: 0,
-          speed: 118,
-          faction: 'gang',
-          role: picked === 'MAD MANIAC' ? 'maniac' : 'gang',
+          angle: isCop ? Math.PI : 0,
+          hp: isCop ? 105 : 88,
+          maxHp: isCop ? 105 : 88,
+          armor: isCop ? 20 : 0,
+          speed: 115,
+          faction: isCop ? 'cop' : 'gang',
+          role: isCop ? 'cop' : 'gang',
           isPlayer: false,
-          name: picked === 'MAD MANIAC' ? 'MANIAC' : 'RAIDER',
+          name: isCop ? 'PATROL' : 'RAIDER',
           bodyColor: '#f1c27d',
-          shirtColor: '#dc2626',
-          hatColor: '#450a0a',
+          shirtColor: isCop ? '#254a85' : '#dc2626',
+          hatColor: isCop ? '#152c52' : '#450a0a',
           hairColor: '#111827',
           walkPhase: 0,
           swingTimer: 0,
           hurtTimer: 0,
-          fireCooldown: 0.6,
+          fireCooldown: 0.5 + Math.random() * 0.4,
           meleeCooldown: 0,
           dashTimer: 0,
           dashCooldown: 0,
-          aiState: 'attack',
-          aiTimer: 12,
-          hostileToPlayer: true,
-          weapon: picked === 'MAD MANIAC' ? 'katana' : 'pistol',
+          aiState: 'wander',
+          aiTimer: 8,
+          hostileToPlayer: false,
+          weapon: 'pistol',
           vehicleId: null,
           dead: false,
         });
       }
+    } else if (picked === 'MAD MANIAC') {
+      this.actors.push({
+        id: this.nextActorId++,
+        x: ex,
+        y: ey,
+        vx: 0,
+        vy: 0,
+        radius: 11,
+        angle: 0,
+        hp: 155,
+        maxHp: 155,
+        armor: 0,
+        speed: 120,
+        faction: 'gang',
+        role: 'maniac',
+        isPlayer: false,
+        name: 'MANIAC',
+        bodyColor: '#f1c27d',
+        shirtColor: '#991b1b',
+        hatColor: '#1f2937',
+        hairColor: '#111827',
+        walkPhase: 0,
+        swingTimer: 0,
+        hurtTimer: 0,
+        fireCooldown: 0.6,
+        meleeCooldown: 0,
+        dashTimer: 0,
+        dashCooldown: 0,
+        aiState: 'wander',
+        aiTimer: 10,
+        hostileToPlayer: false,
+        weapon: 'katana',
+        vehicleId: null,
+        dead: false,
+      });
     }
   }
 
@@ -1918,6 +2289,7 @@ export class GameEngine {
   private openStation(st: Station) {
     this.activeShopStation = st.type;
     if (st.type === 'work_board') {
+      if (this.availableContracts.length === 0) this.refreshContracts(true);
       this.mode = 'quests';
       this.pushHud();
       return;
@@ -2379,21 +2751,43 @@ export class GameEngine {
     return 0;
   }
 
-  public renderMinimap(canvas: HTMLCanvasElement) {
+  public renderMinimap(canvas: HTMLCanvasElement, circular = false) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const w = canvas.width;
     const h = canvas.height;
-    ctx.fillStyle = '#1e293b';
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+
+    if (circular) {
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, Math.min(w, h) / 2 - 1, 0, Math.PI * 2);
+      ctx.clip();
+    }
+
+    ctx.fillStyle = '#18202c';
     ctx.fillRect(0, 0, w, h);
 
+    // Coastal water rim tint on bottom edge
     const sx = w / WORLD_W;
     const sy = h / WORLD_H;
+    ctx.fillStyle = '#1e3a5f';
+    ctx.fillRect(0, 114 * sy, w, h - 114 * sy);
 
     // Roads
     ctx.fillStyle = '#475569';
-    for (const r of H_ROADS) ctx.fillRect(0, (r - 1) * sy, w, 3 * sy);
-    for (const r of V_ROADS) ctx.fillRect((r - 1) * sx, 0, 3 * sx, h);
+    for (const r of H_ROADS) ctx.fillRect(0, (r - 1) * sy, w, Math.max(2, 3 * sy));
+    for (const r of V_ROADS) ctx.fillRect((r - 1) * sx, 0, Math.max(2, 3 * sx), h);
+
+    // Subtle radar grid rings in circular mode
+    if (circular) {
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, w * 0.24, 0, Math.PI * 2);
+      ctx.arc(w / 2, h / 2, w * 0.41, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Buildings
     ctx.fillStyle = '#94a3b8';
@@ -2401,12 +2795,21 @@ export class GameEngine {
       ctx.fillRect(b.tx * sx, b.ty * sy, Math.max(2, b.tw * sx), Math.max(2, b.th * sy));
     }
 
+    // Armored loot vans (bright emerald diamond)
+    for (const v of this.vehicles) {
+      if (v.destroyed || !v.isArmoredLoot) continue;
+      const vx = (v.x / TILE_SIZE) * sx;
+      const vy = (v.y / TILE_SIZE) * sy;
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(vx - 2.5, vy - 2.5, 5, 5);
+    }
+
     // Search radius when police are searching
     if (this.wanted > 0 && this.wantedPhase === 'searching') {
-      ctx.strokeStyle = 'rgba(239,68,68,0.85)';
+      ctx.strokeStyle = 'rgba(239,68,68,0.9)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc((this.lastKnownX / TILE_SIZE) * sx, (this.lastKnownY / TILE_SIZE) * sy, 14, 0, Math.PI * 2);
+      ctx.arc((this.lastKnownX / TILE_SIZE) * sx, (this.lastKnownY / TILE_SIZE) * sy, 13, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -2416,11 +2819,54 @@ export class GameEngine {
       ctx.fillRect((st.x / TILE_SIZE) * sx - 1.5, (st.y / TILE_SIZE) * sy - 1.5, 3, 3);
     }
 
-    // Player dot
+    // Active contract & bounty target waypoints (pulsing ring)
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 7);
+    for (const q of this.sideQuests) {
+      if (q.completed) continue;
+      let tx = q.targetX;
+      let ty = q.targetY;
+      if (q.targetActorId !== undefined) {
+        const tgt = this.actors.find((a) => a.id === q.targetActorId && !a.dead);
+        if (tgt) {
+          tx = tgt.x;
+          ty = tgt.y;
+        }
+      }
+      if (tx !== undefined && ty !== undefined) {
+        const qx = (tx / TILE_SIZE) * sx;
+        const qy = (ty / TILE_SIZE) * sy;
+        ctx.strokeStyle = q.type === 'bounty' ? `rgba(239,68,68,${0.6 + pulse * 0.4})` : `rgba(250,204,21,${0.6 + pulse * 0.4})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(qx, qy, 3.5 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = q.type === 'bounty' ? '#ef4444' : '#facc15';
+        ctx.beginPath();
+        ctx.arc(qx, qy, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Player directional chevron
+    const px = (this.player.x / TILE_SIZE) * sx;
+    const py = (this.player.y / TILE_SIZE) * sy;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(this.player.angle);
     ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc((this.player.x / TILE_SIZE) * sx, (this.player.y / TILE_SIZE) * sy, 3.2, 0, Math.PI * 2);
+    ctx.moveTo(5.2, 0);
+    ctx.lineTo(-3.6, -3.2);
+    ctx.lineTo(-1.8, 0);
+    ctx.lineTo(-3.6, 3.2);
+    ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
   }
 
   private pushHud() {
@@ -2473,6 +2919,7 @@ export class GameEngine {
       followers: this.actors.filter((a) => !a.dead && a.isFollower).length,
       mainQuest: this.mainQuest ? { ...this.mainQuest } : null,
       sideQuests: this.sideQuests.map((q) => ({ ...q })),
+      availableContracts: this.availableContracts.map((q) => ({ ...q })),
       eventBanner: this.eventBanner,
       contextAction: { ...this.currentContext },
       muted: audio.muted,

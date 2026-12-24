@@ -697,6 +697,108 @@ export function drawProp(
       ctx.fill();
       break;
     }
+    case 'traffic_light': {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(x + 14, y - 10, 4, 38);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(x + 10, y - 16, 12, 22);
+      const cyc = Math.floor(time * 0.5) % 3;
+      ctx.fillStyle = cyc === 0 ? '#ef4444' : '#450a0a';
+      ctx.fillRect(x + 13, y - 13, 6, 4);
+      ctx.fillStyle = cyc === 1 ? '#facc15' : '#422006';
+      ctx.fillRect(x + 13, y - 7, 6, 4);
+      ctx.fillStyle = cyc === 2 ? '#22c55e' : '#052e16';
+      ctx.fillRect(x + 13, y - 1, 6, 4);
+      break;
+    }
+    case 'bus_stop':
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(x + 2, y + 4, 28, 22);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(x + 4, y + 6, 24, 14);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(x + 6, y + 8, 5, 10);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x + 6, y + 20, 20, 4);
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(x, y + 1, 32, 4);
+      break;
+    case 'jersey_barrier':
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(x + 2, y + 14, 28, 12);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(x + 4, y + 10, 24, 8);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(x + 7, y + 12, 5, 5);
+      ctx.fillRect(x + 19, y + 12, 5, 5);
+      break;
+    case 'mailbox':
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(x + 10, y + 8, 12, 18);
+      ctx.fillStyle = '#3b82f6';
+      ctx.fillRect(x + 11, y + 7, 10, 6);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(x + 12, y + 13, 8, 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(x + 22, y + 10, 3, 6);
+      break;
+    case 'palm': {
+      const sway = Math.sin(time * 1.8 + tx * 0.7) * 2.2;
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x + 13, y + 4, 6, 26);
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(x + 14, y + 8, 4, 3);
+      ctx.fillRect(x + 14, y + 16, 4, 3);
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.ellipse(x + 16 + sway, y + 2, 17, 5, 0.35, 0, Math.PI * 2);
+      ctx.ellipse(x + 16 + sway, y + 2, 17, 5, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.ellipse(x + 16 + sway, y, 11, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'birch': {
+      const sway = Math.sin(time * 1.5 + tx) * 1.4;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(x + 13, y + 15, 6, 15);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(x + 14, y + 19, 3, 2);
+      ctx.fillRect(x + 15, y + 24, 3, 2);
+      ctx.fillStyle = '#4d7c0f';
+      ctx.beginPath();
+      ctx.arc(x + 16 + sway, y + 7, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#84cc16';
+      ctx.beginPath();
+      ctx.arc(x + 14 + sway, y + 4, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#bef264';
+      ctx.beginPath();
+      ctx.arc(x + 11 + sway, y + 2, 6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'autumn_tree': {
+      const sway = Math.sin(time * 1.3 + tx * 0.8) * 1.6;
+      ctx.fillStyle = '#5c3a21';
+      ctx.fillRect(x + 12, y + 16, 8, 14);
+      ctx.fillStyle = '#9a3412';
+      ctx.beginPath();
+      ctx.arc(x + 16 + sway, y + 8, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.arc(x + 14 + sway, y + 5, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(x + 11 + sway, y + 2, 6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
   }
 
   // Damage cracks on hurt props
@@ -1480,6 +1582,46 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: num
       ctx.fillRect(-l / 2 + 3, -w / 2 + 3, l * 0.44, w - 6);
       ctx.fillStyle = '#52525b';
       ctx.fillRect(-l / 2 + 5, -w / 2 + 4, l * 0.38, 2);
+    } else if (v.type === 'taxi') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-6, -4, 12, 8);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-4, -3, 8, 6);
+    } else if (v.type === 'swat_van' || v.type === 'armored_van') {
+      ctx.fillStyle = v.type === 'armored_van' ? '#cbd5e1' : '#334155';
+      ctx.fillRect(-l / 2 + 6, -w / 2 + 5, l - 22, w - 10);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-8, -w / 2 + 7, 14, 3);
+      ctx.fillRect(-8, w / 2 - 10, 14, 3);
+      if (v.type === 'swat_van') {
+        const flash = Math.sin(time * 16 + v.sirenPhase) > 0;
+        ctx.drawImage(getGlowSprite(flash ? 'rgba(59,130,246,0.36)' : 'rgba(239,68,68,0.36)', 28), -28, -28);
+      } else {
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(-l / 2 + 10, -4, 10, 8);
+      }
+    } else if (v.type === 'firetruck') {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-l / 2 + 6, -w / 2 + 2, l - 24, 3);
+      ctx.fillRect(-l / 2 + 6, w / 2 - 5, l - 24, 3);
+      // Ladder on roof
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(-l / 2 + 8, -4, l - 28, 8);
+      ctx.fillStyle = '#475569';
+      for (let lx = -l / 2 + 12; lx < l / 2 - 22; lx += 6) ctx.fillRect(lx, -3, 2, 6);
+      const flash = Math.sin(time * 15 + v.sirenPhase) > 0;
+      ctx.drawImage(getGlowSprite(flash ? 'rgba(239,68,68,0.4)' : 'rgba(254,240,138,0.32)', 30), -30, -30);
+    } else if (v.type === 'icecream') {
+      ctx.fillStyle = '#f472b6';
+      ctx.fillRect(-l / 2 + 4, -w / 2 + 4, l - 18, w - 8);
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(-6, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ec4899';
+      ctx.beginPath();
+      ctx.arc(-6, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
     } else if (v.type === 'ambulance') {
       ctx.fillStyle = '#ef4444';
       ctx.fillRect(-10, -3, 12, 6);

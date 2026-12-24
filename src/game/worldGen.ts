@@ -159,7 +159,7 @@ function makeNpc(
     speed = 108;
     weapon = rng.next() < 0.5 ? 'shotgun' : 'pistol';
     armor = 35;
-    hostile = true;
+    hostile = false;
   } else if (role === 'mayor') {
     shirt = '#7c2d12';
     hat = '#facc15';
@@ -167,7 +167,7 @@ function makeNpc(
     speed = 106;
     weapon = 'shotgun';
     armor = 120;
-    hostile = true;
+    hostile = false;
   } else if (role === 'medic') {
     shirt = '#e2e8f0';
     hat = '#dc2626';
@@ -740,19 +740,32 @@ export function generateWorld(seed: number): GeneratedWorld {
         const t = tiles[side][tx];
         if (t.buildingId || t.prop !== 'none') continue;
         const roll = rng.next();
-        if (roll < 0.28) setProp(tiles, tx, side, 'street_lamp');
-        else if (roll < 0.42) setProp(tiles, tx, side, 'utility_pole');
-        else if (roll < 0.54) setProp(tiles, tx, side, 'hydrant');
-        else if (roll < 0.66) setProp(tiles, tx, side, 'trashcan');
-        else if (roll < 0.74 && t.district !== 'rich_hills') setProp(tiles, tx, side, 'dumpster');
-        else if (roll < 0.80) setProp(tiles, tx, side, 'phone_booth');
-        else if (roll < 0.88) setProp(tiles, tx, side, 'bench');
-        else if (roll < 0.94) setProp(tiles, tx, side, 'traffic_cone');
+        if (roll < 0.22) setProp(tiles, tx, side, 'street_lamp');
+        else if (roll < 0.34) setProp(tiles, tx, side, 'utility_pole');
+        else if (roll < 0.44) setProp(tiles, tx, side, 'hydrant');
+        else if (roll < 0.54) setProp(tiles, tx, side, 'trashcan');
+        else if (roll < 0.62 && t.district !== 'rich_hills') setProp(tiles, tx, side, 'dumpster');
+        else if (roll < 0.70) setProp(tiles, tx, side, 'phone_booth');
+        else if (roll < 0.78) setProp(tiles, tx, side, 'bench');
+        else if (roll < 0.85) setProp(tiles, tx, side, 'mailbox');
+        else if (roll < 0.91 && t.district === 'downtown') setProp(tiles, tx, side, 'bus_stop');
+        else if (roll < 0.96) setProp(tiles, tx, side, 'traffic_cone');
       }
     }
   }
 
-  // ATM machines & vending machines near downtown/slum blocks
+  // Traffic lights at main road intersections
+  for (const hr of H_ROADS) {
+    for (const vr of V_ROADS) {
+      const lx = vr + 2;
+      const ly = hr - 2;
+      if (tiles[ly]?.[lx] && !tiles[ly][lx].buildingId && tiles[ly][lx].prop === 'none') {
+        setProp(tiles, lx, ly, 'traffic_light');
+      }
+    }
+  }
+
+  // ATM machines, vending machines & coastal palms
   const streetExtras: Array<[number, number, PropType]> = [
     [37, 36, 'atm'], [49, 36, 'vending'], [56, 46, 'atm'], [64, 66, 'vending'],
     [38, 65, 'dumpster'], [48, 65, 'dumpster'], [15, 62, 'dumpster'], [15, 72, 'dumpster'],
@@ -760,33 +773,42 @@ export function generateWorld(seed: number): GeneratedWorld {
     [99, 64, 'barrel_explosive'], [98, 65, 'crate'], [100, 62, 'generator'],
     [60, 44, 'statue'], [72, 44, 'statue'], [66, 46, 'atm'],
     [13, 39, 'campfire'], [60, 116, 'campfire'], [46, 116, 'campfire'],
+    [83, 62, 'jersey_barrier'], [83, 63, 'jersey_barrier'], [83, 86, 'jersey_barrier'],
+    [47, 50, 'bus_stop'],
   ];
   for (const [x, y, p] of streetExtras) {
-    if (!tiles[y][x].buildingId && tiles[y][x].prop === 'none') setProp(tiles, x, y, p);
+    if (!tiles[y]?.[x]?.buildingId && tiles[y]?.[x]?.prop === 'none') setProp(tiles, x, y, p);
   }
 
-  // 7. Natural scatter (trees in forest/park/hills, rocks, crates, explosives in industrial)
-  for (let ty = 3; ty < 113; ty++) {
+  // 7. Natural scatter (rich tree variety: oak, pine, birch, autumn, palm on beach!)
+  for (let ty = 3; ty < 119; ty++) {
     for (let tx = 3; tx < WORLD_W - 3; tx++) {
       const t = tiles[ty][tx];
       if (t.buildingId || t.prop !== 'none' || isRoadTile(tx, ty)) continue;
+      if (t.ground === 'sand' && ty <= 118) {
+        if (rng.next() < 0.032) setProp(tiles, tx, ty, 'palm');
+        continue;
+      }
+      if (ty >= 113) continue;
       if (t.ground === 'sidewalk') {
         if (rng.next() < 0.008) setProp(tiles, tx, ty, 'crate');
         continue;
       }
       if (t.district === 'forest') {
         const r = rng.next();
-        if (r < 0.14) setProp(tiles, tx, ty, rng.next() < 0.55 ? 'pine' : 'tree');
-        else if (r < 0.165) setProp(tiles, tx, ty, 'rock');
+        if (r < 0.145) {
+          const pick = rng.next();
+          setProp(tiles, tx, ty, pick < 0.42 ? 'pine' : pick < 0.72 ? 'tree' : pick < 0.88 ? 'birch' : 'autumn_tree');
+        } else if (r < 0.165) setProp(tiles, tx, ty, 'rock');
       } else if (t.district === 'rich_hills') {
         const r = rng.next();
         if (r < 0.055) setProp(tiles, tx, ty, 'hedge');
-        else if (r < 0.085) setProp(tiles, tx, ty, 'tree');
+        else if (r < 0.09) setProp(tiles, tx, ty, rng.next() < 0.35 ? 'palm' : rng.next() < 0.5 ? 'birch' : 'autumn_tree');
       } else if (t.district === 'industrial') {
         const r = rng.next();
-        if (r < 0.025) setProp(tiles, tx, ty, 'crate');
-        else if (r < 0.036) setProp(tiles, tx, ty, 'barrel_explosive');
-        else if (r < 0.044) setProp(tiles, tx, ty, 'barricade');
+        if (r < 0.024) setProp(tiles, tx, ty, 'crate');
+        else if (r < 0.035) setProp(tiles, tx, ty, 'barrel_explosive');
+        else if (r < 0.046) setProp(tiles, tx, ty, 'jersey_barrier');
       } else if (t.district === 'slums') {
         const r = rng.next();
         if (r < 0.018) setProp(tiles, tx, ty, 'crate');
@@ -847,11 +869,18 @@ export function generateWorld(seed: number): GeneratedWorld {
   // Starter parked vehicles right near spawn so driving & carjacking are immediately fun
   spawnVehicle('muscle', 48, 50, 'h', 1, false);
   spawnVehicle('bike', 56, 50, 'h', -1, false);
+  spawnVehicle('taxi', 44, 53, 'h', 1, false);
   spawnVehicle('cop', 62, 66, 'h', 1, false);
+  spawnVehicle('swat_van', 68, 66, 'h', 1, false);
+  spawnVehicle('firetruck', 38, 50, 'h', 1, false);
+  spawnVehicle('icecream', 56, 108, 'h', -1, false);
   spawnVehicle('garbage', 91, 69, 'h', 1, false);
 
-  // Moving lane-based traffic
-  const trafficPool: VehicleType[] = ['sedan', 'sedan', 'sedan', 'truck', 'muscle', 'ambulance', 'garbage', 'bike', 'cop'];
+  // Moving lane-based traffic (all 12 vehicle types!)
+  const trafficPool: VehicleType[] = [
+    'sedan', 'sedan', 'taxi', 'taxi', 'truck', 'muscle', 'ambulance',
+    'garbage', 'bike', 'cop', 'firetruck', 'icecream', 'armored_van',
+  ];
   for (const r of H_ROADS) {
     for (let i = 0; i < 3; i++) {
       const tx = 14 + i * 36 + rng.int(-4, 4);

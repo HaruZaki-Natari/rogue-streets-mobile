@@ -53,7 +53,14 @@ export type PropType =
   | 'campfire'
   | 'utility_pole'
   | 'phone_booth'
-  | 'traffic_cone';
+  | 'traffic_cone'
+  | 'traffic_light'
+  | 'bus_stop'
+  | 'jersey_barrier'
+  | 'mailbox'
+  | 'palm'
+  | 'birch'
+  | 'autumn_tree';
 
 export type MaterialType = 'flora' | 'wood' | 'glass' | 'brick' | 'steel' | 'explosive' | 'stone';
 export type WeatherType = 'clear' | 'rain' | 'storm' | 'fog';
@@ -260,9 +267,22 @@ export interface Actor {
   vehicleId: number | null;
   dead: boolean;
   buildingId?: number;
+  warnedPlayer?: boolean;
 }
 
-export type VehicleType = 'sedan' | 'cop' | 'truck' | 'muscle' | 'ambulance' | 'garbage' | 'bike';
+export type VehicleType =
+  | 'sedan'
+  | 'taxi'
+  | 'cop'
+  | 'swat_van'
+  | 'armored_van'
+  | 'truck'
+  | 'muscle'
+  | 'ambulance'
+  | 'firetruck'
+  | 'garbage'
+  | 'icecream'
+  | 'bike';
 
 export interface Vehicle {
   id: number;
@@ -291,6 +311,7 @@ export interface Vehicle {
   sirenPhase: number;
   smokeTimer: number;
   destroyed: boolean;
+  isArmoredLoot?: boolean;
 }
 
 export interface Projectile {
@@ -537,6 +558,7 @@ export interface HudSnapshot {
   followers: number;
   mainQuest: Quest | null;
   sideQuests: Quest[];
+  availableContracts: Quest[];
   eventBanner: string | null;
   contextAction: ContextAction;
   muted: boolean;

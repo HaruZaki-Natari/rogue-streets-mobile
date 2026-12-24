@@ -14,7 +14,7 @@ import {
 import { GameEngine } from './game/engine';
 import { InputManager } from './game/input';
 import { drawLayeredCharacter } from './game/sprites';
-import { CharacterAppearance, HudSnapshot, ShopItem, TalkOption } from './game/types';
+import { CharacterAppearance, HudSnapshot, ShopItem, TalkOption, WeaponId } from './game/types';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -29,6 +29,46 @@ input.bindTouchControls();
 let showFps = false;
 let draftAppearance: CharacterAppearance = { ...DEFAULT_APPEARANCE };
 let latestHud: HudSnapshot | null = null;
+let lastHotbarKey = '';
+
+// Inline SVG pixel weapon silhouettes for crisp square weapon slots
+function weaponSvg(id: WeaponId): string {
+  switch (id) {
+    case 'fists':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="6" y="7" width="12" height="10" rx="2" fill="#e5b887" stroke="#0c0a08" stroke-width="1.5"/><path d="M9 7v4M12 7v4M15 7v4" stroke="#7c5230" stroke-width="1.5"/></svg>`;
+    case 'pipe':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 19L17 6l2 2L6 21z" fill="#94a3b8" stroke="#0c0a08" stroke-width="1.5"/><rect x="15" y="4" width="5" height="5" fill="#cbd5e1"/></svg>`;
+    case 'bat':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 19l11-13 3 3-11 11z" fill="#d97706" stroke="#0c0a08" stroke-width="1.5"/><path d="M4 18l3 3-2 1-2-2z" fill="#451a03"/></svg>`;
+    case 'katana':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 16L19 3l1 2L9.5 17.5z" fill="#e2e8f0" stroke="#0c0a08" stroke-width="1.2"/><path d="M6 14l4 4-1.5 1.5-4-4z" fill="#facc15"/><path d="M3.5 20.5l3-3 1.5 1.5-3 3z" fill="#dc2626"/></svg>`;
+    case 'taser':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="4" y="8" width="13" height="6" rx="1" fill="#38bdf8" stroke="#0c0a08" stroke-width="1.5"/><rect x="6" y="13" width="4" height="6" fill="#0f172a"/><path d="M18 9l3-2-1 4 2 1-4 3" stroke="#fde047" stroke-width="1.6" fill="none"/></svg>`;
+    case 'pistol':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="4" y="7" width="15" height="5" fill="#cbd5e1" stroke="#0c0a08" stroke-width="1.5"/><rect x="6" y="11" width="5" height="8" transform="rotate(-10 6 11)" fill="#475569" stroke="#0c0a08" stroke-width="1.4"/></svg>`;
+    case 'shotgun':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="9" width="20" height="4" fill="#64748b" stroke="#0c0a08" stroke-width="1.4"/><rect x="8" y="12" width="6" height="3" fill="#92400e"/><path d="M2 10h5v6H3l-1-2z" fill="#78350f"/></svg>`;
+    case 'smg':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="4" y="7" width="15" height="5" fill="#475569" stroke="#0c0a08" stroke-width="1.4"/><rect x="11" y="12" width="3" height="7" fill="#1e293b"/><rect x="6" y="12" width="3" height="5" fill="#1e293b"/><rect x="18" y="8.5" width="3" height="2" fill="#94a3b8"/></svg>`;
+    case 'rifle':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="9" width="20" height="4" fill="#334155" stroke="#0c0a08" stroke-width="1.4"/><rect x="11" y="13" width="3" height="6" transform="rotate(14 11 13)" fill="#92400e"/><rect x="2" y="10" width="5" height="4" fill="#78350f"/><rect x="8" y="6" width="5" height="2.5" fill="#0f172a"/></svg>`;
+    case 'flame':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="10" width="13" height="5" fill="#dc2626" stroke="#0c0a08" stroke-width="1.4"/><rect x="14" y="11" width="5" height="3" fill="#64748b"/><path d="M19 10c2-2 4 0 3 3-1 2-3 2-3 0z" fill="#facc15"/></svg>`;
+    case 'molotov':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="8" y="9" width="8" height="11" rx="2" fill="#f97316" stroke="#0c0a08" stroke-width="1.4"/><rect x="10" y="5" width="4" height="4" fill="#cbd5e1"/><path d="M12 1c2 2 2 4 0 5-2-1-2-3 0-5z" fill="#fde047"/></svg>`;
+    case 'rocket':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="8" width="18" height="6" fill="#4d7c0f" stroke="#0c0a08" stroke-width="1.5"/><path d="M20 8l3 3-3 3V8z" fill="#ef4444"/><rect x="7" y="14" width="4" height="4" fill="#1e293b"/></svg>`;
+  }
+}
+
+function wantedStarsSvg(count: number): string {
+  let out = '';
+  for (let i = 0; i < 5; i++) {
+    const fill = i < count ? '#facc15' : '#450a0a';
+    out += `<svg viewBox="0 0 16 16" width="13" height="13"><path fill="${fill}" stroke="#0c0a08" stroke-width="1" d="M8 1l2.1 4.3 4.7.7-3.4 3.3.8 4.7L8 11.7 3.8 14l.8-4.7L1.2 6l4.7-.7L8 1z"/></svg>`;
+  }
+  return out;
+}
 
 // Modals
 const hud = el('hud');
@@ -75,6 +115,7 @@ function updateHud(s: HudSnapshot) {
   el('lv-txt').textContent = `LV ${s.level}`;
   el('district-txt').textContent = s.district;
   el('clock-txt').textContent = `DAY ${s.dayNumber} · ${s.dayClock}`;
+  el('title-slot-badge').textContent = `SLOT ${s.activeSlot}`;
 
   const fpsEl = el('fps-txt');
   fpsEl.classList.toggle('hidden', !showFps);
@@ -83,13 +124,13 @@ function updateHud(s: HudSnapshot) {
   const wBox = el('wanted-box');
   if (s.wanted > 0 || s.wantedPhase === 'witnessed') {
     wBox.classList.remove('hidden');
-    el('wanted-stars').textContent = s.wanted > 0 ? '★'.repeat(s.wanted) : 'EYE';
+    el('wanted-stars').innerHTML = s.wanted > 0 ? wantedStarsSvg(s.wanted) : 'EYE';
     el('wanted-state').textContent =
       s.wantedPhase === 'witnessed'
         ? 'WITNESS!'
         : s.wantedPhase === 'searching'
-          ? `SEARCH ${s.searchTimer}s`
-          : 'ACTIVE';
+          ? `${s.searchTimer}s`
+          : 'WANTED';
   } else {
     wBox.classList.add('hidden');
   }
@@ -110,7 +151,7 @@ function updateHud(s: HudSnapshot) {
     bannerEl.classList.add('hidden');
   }
 
-  // Context-sensitive action button (hidden when idle!)
+  // Context-sensitive action button adjacent to left joystick
   const ctxBtn = el('tbtn-use');
   if (s.contextAction.kind !== 'none' && s.vehicleName === null) {
     ctxBtn.classList.remove('hidden');
@@ -128,18 +169,23 @@ function updateHud(s: HudSnapshot) {
     el('veh-speed-txt').textContent = `${s.vehicleName} · ${s.vehicleSpeed} MPH`;
   }
 
-  // Hotbar
-  const hb = el('hotbar');
-  hb.innerHTML = '';
-  s.ownedWeapons.forEach((wid) => {
-    const w = WEAPONS[wid];
-    const btn = document.createElement('button');
-    btn.className = `slot${wid === s.activeWeapon ? ' active' : ''}`;
-    const ammoTxt = w.ammoCost > 0 ? String(s.ammo[wid] ?? 0) : 'INF';
-    btn.innerHTML = `<span>${w.icon} ${w.name}</span><small>${ammoTxt}</small>`;
-    btn.onclick = () => engine.selectWeapon(wid);
-    hb.appendChild(btn);
-  });
+  // Rebuild hotbar only when weapon/ammo/selection changes (saves DOM churn)
+  const hbKey = `${s.activeWeapon}|${s.ownedWeapons.join(',')}|${s.ownedWeapons.map((w) => s.ammo[w] ?? 0).join(',')}`;
+  if (hbKey !== lastHotbarKey) {
+    lastHotbarKey = hbKey;
+    const hb = el('hotbar');
+    hb.innerHTML = '';
+    s.ownedWeapons.forEach((wid) => {
+      const w = WEAPONS[wid];
+      const btn = document.createElement('button');
+      btn.className = `slot${wid === s.activeWeapon ? ' active' : ''}`;
+      btn.title = w.name;
+      const ammoTxt = w.ammoCost > 0 ? String(s.ammo[wid] ?? 0) : 'INF';
+      btn.innerHTML = `${weaponSvg(wid)}<span class="ammo">${ammoTxt}</span>`;
+      btn.onclick = () => engine.selectWeapon(wid);
+      hb.appendChild(btn);
+    });
+  }
 
   if (s.mode === 'gameover') {
     el('gameover-summary').textContent = `Day ${s.dayNumber} · Kills ${s.kills} · Cash $${s.cash}`;
@@ -207,12 +253,49 @@ function renderTalk(name: string, options: TalkOption[]) {
 function renderQuests(s: HudSnapshot) {
   const list = el('quests-list');
   list.innerHTML = '';
-  const all = [s.mainQuest, ...s.sideQuests].filter(Boolean);
-  for (const q of all) {
+
+  const mainHdr = document.createElement('div');
+  mainHdr.className = 'section-hdr';
+  mainHdr.textContent = 'ACTIVE OBJECTIVES';
+  list.appendChild(mainHdr);
+
+  const active = [s.mainQuest, ...s.sideQuests].filter(Boolean);
+  for (const q of active) {
     if (!q) continue;
     const row = document.createElement('div');
-    row.className = 'item-row';
+    row.className = `item-row${q.completed ? ' done' : ''}`;
     row.innerHTML = `<div><strong>${q.title} ${q.completed ? '✓' : ''}</strong><small>${q.desc} (${q.progress}/${q.target})</small></div><span class="chip cash">$${q.rewardCash}</span>`;
+    list.appendChild(row);
+  }
+
+  const availHdr = document.createElement('div');
+  availHdr.className = 'section-hdr';
+  availHdr.textContent = 'AVAILABLE FREELANCE CONTRACTS';
+  list.appendChild(availHdr);
+
+  if (!s.availableContracts.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.textContent = 'No open contracts. Tap REFRESH for new jobs.';
+    list.appendChild(empty);
+    return;
+  }
+
+  for (const c of s.availableContracts) {
+    const row = document.createElement('div');
+    row.className = 'item-row contract';
+    row.innerHTML = `<div><strong>${c.title}</strong><small>${c.desc}</small></div>`;
+    const right = document.createElement('div');
+    right.className = 'row-right';
+    const reward = document.createElement('span');
+    reward.className = 'chip cash';
+    reward.textContent = `$${c.rewardCash}`;
+    const btn = document.createElement('button');
+    btn.className = 'btn sm primary';
+    btn.textContent = 'ACCEPT';
+    btn.onclick = () => engine.acceptContract(c.id);
+    right.append(reward, btn);
+    row.appendChild(right);
     list.appendChild(row);
   }
 }
@@ -252,8 +335,7 @@ function renderSaves() {
     } else {
       row.innerHTML = `<div><strong>SLOT ${slot.slot} · ${slot.name}</strong><small>Day ${slot.day} · $${slot.cash} · ${slot.district} · Wpn Lv.${slot.weaponLevel}</small></div>`;
       const grp = document.createElement('div');
-      grp.style.display = 'flex';
-      grp.style.gap = '6px';
+      grp.className = 'row-right';
       const loadBtn = document.createElement('button');
       loadBtn.className = 'btn sm primary';
       loadBtn.textContent = 'LOAD';
@@ -275,7 +357,7 @@ function renderSaves() {
 function drawPreview() {
   const ctx = charPreview.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = '#1e293b';
+  ctx.fillStyle = '#2b2520';
   ctx.fillRect(0, 0, charPreview.width, charPreview.height);
   drawLayeredCharacter(ctx, draftAppearance, 90, 128, { scale: 4.5, weapon: 'pistol' });
   const vibe =
@@ -379,6 +461,9 @@ el('btn-play').onclick = () => {
   if (!engine.loadFromSlot(engine.activeSlot)) engine.startNewGame(1);
 };
 el('btn-new-city').onclick = () => engine.startNewGame(engine.activeSlot);
+el('btn-settings-toggle').onclick = () => {
+  el('settings-drawer').classList.toggle('hidden');
+};
 el('btn-customizer').onclick = () => {
   draftAppearance = { ...engine.appearance };
   buildCustomizer();
@@ -428,6 +513,7 @@ el('btn-mute').onclick = () => {
 el('btn-stats').onclick = () => engine.setMode('stats');
 el('btn-stats-close').onclick = () => engine.resumeGame();
 el('btn-quests').onclick = () => engine.setMode('quests');
+el('btn-refresh-contracts').onclick = () => engine.refreshContracts(false);
 el('btn-quests-close').onclick = () => engine.resumeGame();
 el('btn-craft').onclick = () => engine.openCraft();
 el('btn-craft-close').onclick = () => engine.resumeGame();
@@ -435,7 +521,7 @@ el('btn-shop-close').onclick = () => engine.resumeGame();
 el('btn-talk-close').onclick = () => engine.resumeGame();
 el('btn-map').onclick = () => {
   engine.setMode('map');
-  engine.renderMinimap(fullmap);
+  engine.renderMinimap(fullmap, false);
 };
 el('btn-map-close').onclick = () => engine.resumeGame();
 el('btn-pause').onclick = () => engine.setMode('paused');
@@ -463,7 +549,7 @@ function loop(now: number) {
   last = now;
   engine.step(dt);
   engine.render();
-  if (engine.mode === 'playing') engine.renderMinimap(minimap);
+  if (engine.mode === 'playing') engine.renderMinimap(minimap, true);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

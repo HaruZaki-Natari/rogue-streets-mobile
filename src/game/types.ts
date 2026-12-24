@@ -137,6 +137,9 @@ export interface Tile {
   burning?: number;
   lootCooldown?: number;
   isDoorOpen?: boolean;
+  decal?: string;
+  decalTone?: number;
+  wallArt?: number;
 }
 
 export type DistrictType =

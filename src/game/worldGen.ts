@@ -9,6 +9,7 @@ import {
   WORLD_H,
   WORLD_W,
 } from './constants';
+import { decorateWorld } from './decor';
 import {
   Actor,
   Animal,
@@ -1784,6 +1785,20 @@ export function generateWorld(seed: number): WorldResult {
     tiles[152][226].prop = 'none';
     tiles[152][226].solid = false;
   }
+
+  // ชั้นตกแต่งโลก (ดู decorConfig.ts)
+  const reserved = new Set<string>();
+  const reserve = (x: number, y: number, r = 0) => {
+    const cx = Math.floor(x / TILE_SIZE), cy = Math.floor(y / TILE_SIZE);
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) reserved.add(`${cx + dx},${cy + dy}`);
+  };
+  actors.forEach((a) => reserve(a.x, a.y));
+  animals.forEach((a) => reserve(a.x, a.y));
+  pickups.forEach((p) => reserve(p.x, p.y, 1));
+  vehicles.forEach((v) => reserve(v.x, v.y, 2));
+  stations.forEach((s) => reserve(s.x, s.y, 1));
+  reserve(226 * TILE_SIZE, 152 * TILE_SIZE, 3);
+  decorateWorld(tiles, buildings, reserved, seed);
 
   void DISTRICT_NAMES;
 

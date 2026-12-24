@@ -1,3 +1,5 @@
+import { drawGroundDecal, drawWallArt, drawPowerLines } from './decor';
+import { drawBuildingExteriorAndRoof } from './buildingArt';
 import { audio } from './audio';
 import {
   DEFAULT_APPEARANCE,
@@ -21,7 +23,6 @@ import {
   drawActor,
   drawAimPreview,
   drawAnimal,
-  drawBuildingExteriorAndRoof,
   drawCorpse,
   drawMeleeChargePreview,
   drawPickup,
@@ -3890,6 +3891,7 @@ export class GameEngine {
       for (let tx = x0; tx <= x1; tx++) {
         const t = this.tiles[ty][tx];
         drawTileGroundStatic(cctx, t, tx, ty);
+        drawGroundDecal(cctx, this.tiles, tx, ty);
 
         if (isCurbedDeck(t.ground)) {
           const px = tx * TILE_SIZE;
@@ -4050,6 +4052,10 @@ export class GameEngine {
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const t = this.tiles[ty][tx];
+        if (t.wallArt !== undefined && t.prop.endsWith('_wall')) {
+          const art = t.wallArt;
+          drawQueue.push({ sortY: ty * TILE_SIZE + TILE_SIZE - 0.5, draw: () => drawWallArt(ctx, art, tx, ty) });
+        }
         if (t.prop === 'none' || t.prop === 'rug') continue;
         let mask: WallNeighborMask | undefined;
         if (isWallLike(t.prop)) {
@@ -4146,6 +4152,8 @@ export class GameEngine {
       ctx.fillRect(p.x - p.size / 2, p.y - p.z - p.size / 2, p.size, p.size);
     }
     ctx.globalAlpha = 1;
+
+    drawPowerLines(ctx, this.tiles, x0, y0, x1, y1);
 
     // 8. Cutaway Building Roofs & Upper Exterior Walls (drawn AFTER actors so closed roofs completely hide interiors!)
     for (const b of this.buildings) {

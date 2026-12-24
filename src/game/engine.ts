@@ -67,6 +67,11 @@ import { generateWorld, H_ROADS, V_ROADS } from './worldGen';
 const SAVE_PREFIX = 'rogue_streets_slot_';
 const META_PREFIX = 'rogue_streets_meta_';
 const CHUNK_TILES = 16;
+/** จำนวนภาพพื้นที่เก็บไว้สูงสุด (แผ่นละ ~1MB) */
+const MAX_CHUNKS = 36;
+/** รถที่ไกลกว่านี้ (px) อัปเดตทุก FAR_VEHICLE_STEP เฟรม */
+const FAR_VEHICLE_DIST = 1200;
+const FAR_VEHICLE_STEP = 4;
 
 export class GameEngine {
   private ctx: CanvasRenderingContext2D;
@@ -183,6 +188,7 @@ export class GameEngine {
   private currentBuildingName: string | null = null;
   private worldMapCanvas: HTMLCanvasElement | null = null;
   private terrainChunks = new Map<string, HTMLCanvasElement>();
+  private vehicleFrame = 0;
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
 
@@ -1905,8 +1911,19 @@ export class GameEngine {
   }
 
   private updateVehicles(dt: number, activePlay: boolean, inp?: ReturnType<InputManager['sample']>) {
+    this.vehicleFrame++;
+    const frameDt = dt;
     for (const v of this.vehicles) {
       if (v.destroyed) continue;
+      // รถไกลจอ: อัปเดตสลับเฟรม โดยชดเชยเวลาให้ความเร็วเท่าเดิม
+      let dt = frameDt;
+      if (
+        v.driverId !== this.player.id &&
+        (Math.abs(v.x - this.player.x) > FAR_VEHICLE_DIST || Math.abs(v.y - this.player.y) > FAR_VEHICLE_DIST)
+      ) {
+        if ((this.vehicleFrame + v.id) % FAR_VEHICLE_STEP !== 0) continue;
+        dt = frameDt * FAR_VEHICLE_STEP;
+      }
       if (v.honkCooldown && v.honkCooldown > 0) v.honkCooldown -= dt;
 
       // Player driving (supports both joystick/WASD AND dedicated mobile steering/gas/horn buttons!)
@@ -1968,6 +1985,7 @@ export class GameEngine {
 
       // Check player or NPC directly ahead
       for (const a of this.actors) {
+        if (Math.abs(a.x - v.x) > 90 || Math.abs(a.y - v.y) > 90) continue;
         if (a.dead || a.vehicleId !== null) continue;
         const dx = a.x - v.x;
         const dy = a.y - v.y;
@@ -1989,6 +2007,7 @@ export class GameEngine {
       // Check other vehicles ahead
       if (!blocked) {
         for (const o of this.vehicles) {
+          if (Math.abs(o.x - v.x) > 110 || Math.abs(o.y - v.y) > 110) continue;
           if (o.id === v.id || o.destroyed) continue;
           const dx = o.x - v.x;
           const dy = o.y - v.y;
@@ -2107,6 +2126,7 @@ export class GameEngine {
 
     // Ramming actors at speed OR gently nudging aside at low speed
     for (const a of this.actors) {
+      if (Math.abs(a.x - v.x) > 64 || Math.abs(a.y - v.y) > 64) continue;
       if (a.dead || a.vehicleId !== null || a.id === v.driverId) continue;
       if (Math.hypot(a.x - v.x, a.y - v.y) < v.width * 0.62 + a.radius) {
         if (Math.abs(v.speed) > 110) {
@@ -3864,10 +3884,29 @@ export class GameEngine {
     this.terrainChunks.delete(`${cx},${cy}`);
   }
 
+  /** เตรียมแผ่นรอบจอล่วงหน้าเฟรมละ 1 แผ่น ไม่ให้ไปกองสร้างพร้อมกันตอนข้ามเขต */
+  private prefetchChunk(cx0: number, cy0: number, cx1: number, cy1: number) {
+    const maxCx = Math.ceil(WORLD_W / CHUNK_TILES) - 1;
+    const maxCy = Math.ceil(WORLD_H / CHUNK_TILES) - 1;
+    for (let cy = Math.max(0, cy0 - 1); cy <= Math.min(maxCy, cy1 + 1); cy++) {
+      for (let cx = Math.max(0, cx0 - 1); cx <= Math.min(maxCx, cx1 + 1); cx++) {
+        if (!this.terrainChunks.has(`${cx},${cy}`)) {
+          this.getOrBuildChunk(cx, cy);
+          return;
+        }
+      }
+    }
+  }
+
   private getOrBuildChunk(cx: number, cy: number): HTMLCanvasElement {
     const key = `${cx},${cy}`;
     const hit = this.terrainChunks.get(key);
-    if (hit) return hit;
+    if (hit) {
+      // ย้ายไปท้ายคิว = เพิ่งใช้
+      this.terrainChunks.delete(key);
+      this.terrainChunks.set(key, hit);
+      return hit;
+    }
 
     const c = document.createElement('canvas');
     c.width = CHUNK_TILES * TILE_SIZE;
@@ -3931,6 +3970,9 @@ export class GameEngine {
     cctx.restore();
 
     this.terrainChunks.set(key, c);
+    while (this.terrainChunks.size > MAX_CHUNKS) {
+      this.terrainChunks.delete(this.terrainChunks.keys().next().value as string);
+    }
     return c;
   }
 
@@ -3967,6 +4009,7 @@ export class GameEngine {
         ctx.drawImage(chunk, cx * CHUNK_TILES * TILE_SIZE, cy * CHUNK_TILES * TILE_SIZE);
       }
     }
+    this.prefetchChunk(cx0, cy0, cx1, cy1);
 
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {

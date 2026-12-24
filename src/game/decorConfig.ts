@@ -36,6 +36,9 @@ export const DISTRICT_DECOR: Record<DistrictType, DistrictDecor> = {
   airport: { decalRate: 0.08, decals: ['tyre', 'oil', 'drain', 'crack'], clusterRate: 0.003, clusterSize: [3, 4], plants: ['traffic_cone', 'crate'], streetSpacing: 9, street: ['street_lamp', 'traffic_cone'] },
 };
 
+/** ตัวคูณความหนาแน่นรวม: ลดถ้ารู้สึกรก */
+export const DECAL_DENSITY = 0.6;
+export const CLUSTER_DENSITY = 0.7;
 /** ขนาดหย่อมพื้น (tile) — ใช้แทนลายหมากรุกแบบเดิม */
 export const GROUND_PATCH_SIZE = 7;
 /** มุมซ้ายบนของแปลงปลูก 3x3 บนลานกลางเมือง (สมมาตรรอบจุดกลาง 235,149) */

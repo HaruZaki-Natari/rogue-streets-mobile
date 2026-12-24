@@ -158,26 +158,6 @@ export function drawBuildingExteriorAndRoof(ctx: Ctx, b: BuildingDef, time: numb
     for (let x = px + 6; x < px + pw - 12; x += 22) rect(ctx, shade(rc, 0.3), x, edge - 9, 13, 6);
     for (let y = top + 34; y < edge - 16; y += 30) rect(ctx, 'rgba(0,0,0,0.1)', px + 8, y, pw - 16, 2);
 
-    if (b.roofStyle === 'concrete' || b.roofStyle === 'brick_flat') {
-      for (let gx = px + 30, k = b.id; gx < px + pw - 70; gx += 74, k++) {
-        for (let gy = top + 44; gy < edge - 56; gy += 62, k += 3) {
-          const kind = k % 4;
-          rect(ctx, 'rgba(0,0,0,0.3)', gx + 5, gy + 6, 40, 30);
-          if (kind === 0) { // แผงโซลาร์
-            rect(ctx, '#cbd5e1', gx, gy, 44, 30); rect(ctx, '#1e3a8a', gx + 2, gy + 2, 40, 26);
-            for (let s = 12; s < 40; s += 10) rect(ctx, '#60a5fa', gx + s, gy + 2, 1.5, 26);
-            rect(ctx, '#60a5fa', gx + 2, gy + 14, 40, 1.5);
-          } else if (kind === 1) { // พัดลมระบายอากาศ
-            rect(ctx, '#64748b', gx + 4, gy, 34, 30); disc(ctx, '#1e293b', gx + 21, gy + 15, 12); disc(ctx, '#94a3b8', gx + 21, gy + 15, 4);
-          } else if (kind === 2) { // ช่องแสง
-            rect(ctx, '#e2e8f0', gx, gy, 40, 28); rect(ctx, lit(k) ? '#fcd34d' : '#38bdf8', gx + 4, gy + 4, 32, 20); rect(ctx, '#e2e8f0', gx + 19, gy + 4, 2, 20);
-          } else { // ท่อและถังเล็ก
-            rect(ctx, '#94a3b8', gx, gy + 12, 44, 6); rect(ctx, '#94a3b8', gx + 34, gy, 6, 18); disc(ctx, '#b45309', gx + 10, gy + 14, 11); disc(ctx, '#f59e0b', gx + 8, gy + 12, 5);
-          }
-        }
-      }
-    }
-
     const mx = cx, my = top + rh * 0.45, r = Math.min(pw, rh) * 0.3;
     if (b.roofStyle === 'dome') {
       disc(ctx, 'rgba(0,0,0,0.3)', mx + 7, my + 9, r + 4);
@@ -190,18 +170,31 @@ export function drawBuildingExteriorAndRoof(ctx: Ctx, b: BuildingDef, time: numb
         rect(ctx, 'rgba(255,255,255,0.45)', x + 5, top + rh * 0.3, 5, rh * 0.28);
       }
     } else {
-      // สวนบนดาดฟ้า + ร่ม
-      if (v < 3) {
-        const gx = px + pw * 0.56, gy = top + rh * 0.2;
+      // ดาดฟ้า: เลือกธีมเดียวต่อตึก ที่เหลือปล่อยโล่งให้สบายตา
+      const theme = b.id % 4;
+      if (theme === 0) { // สวนดาดฟ้า
+        const gx = px + pw * 0.56, gy = top + rh * 0.3;
         rect(ctx, '#78350f', gx, gy, pw * 0.3, 22);
         for (let k = 0; k < pw * 0.3 - 8; k += 11) disc(ctx, k % 22 ? '#22c55e' : '#16a34a', gx + 7 + k, gy + 8, 9);
         const ux = px + pw * 0.3, uy = top + rh * 0.55;
         disc(ctx, 'rgba(0,0,0,0.25)', ux + 5, uy + 7, 18);
         for (let k = 0; k < 8; k++) poly(ctx, [[ux, uy], [ux + Math.cos(k * 0.785) * 18, uy + Math.sin(k * 0.785) * 18], [ux + Math.cos((k + 1) * 0.785) * 18, uy + Math.sin((k + 1) * 0.785) * 18]], k % 2 ? '#f8fafc' : (b.awningColor ?? '#ef4444'), false);
+      } else if (theme === 1) { // แผงโซลาร์แถวเดียว
+        const n = Math.min(4, Math.floor((pw - 60) / 50));
+        for (let k = 0; k < n; k++) {
+          const x = cx - (n * 50) / 2 + k * 50 + 3, y = top + rh * 0.4;
+          rect(ctx, 'rgba(0,0,0,0.3)', x + 4, y + 5, 44, 30);
+          rect(ctx, '#cbd5e1', x, y, 44, 30); rect(ctx, '#1e3a8a', x + 2, y + 2, 40, 26);
+          for (let l = 12; l < 40; l += 10) rect(ctx, '#60a5fa', x + l, y + 2, 1.5, 26);
+          rect(ctx, '#60a5fa', x + 2, y + 14, 40, 1.5);
+        }
+      } else if (theme === 2) { // ห้องบันได + พัดลมระบายอากาศ
+        rect(ctx, OUT, px + 16, top - 14, 46, 38); rect(ctx, b.wallColor, px + 18, top - 12, 42, 34); rect(ctx, '#334155', px + 32, top, 14, 22);
+        poly(ctx, [[px + 12, top - 12], [px + 39, top - 24], [px + 66, top - 12]], shade(rc, -0.2));
+        rect(ctx, '#64748b', px + pw * 0.55, top + rh * 0.4, 34, 30); disc(ctx, '#1e293b', px + pw * 0.55 + 17, top + rh * 0.4 + 15, 12); disc(ctx, '#94a3b8', px + pw * 0.55 + 17, top + rh * 0.4 + 15, 4);
+      } else { // ช่องแสงกลางหลังคา
+        rect(ctx, '#e2e8f0', cx - 36, top + rh * 0.34, 72, 34); rect(ctx, lit(1) ? '#fcd34d' : '#38bdf8', cx - 32, top + rh * 0.34 + 4, 64, 26); rect(ctx, '#e2e8f0', cx - 1, top + rh * 0.34 + 4, 2, 26);
       }
-      // ห้องบันได
-      rect(ctx, OUT, px + 16, top - 14, 46, 38); rect(ctx, b.wallColor, px + 18, top - 12, 42, 34); rect(ctx, '#334155', px + 32, top, 14, 22);
-      poly(ctx, [[px + 12, top - 12], [px + 39, top - 24], [px + 66, top - 12]], shade(rc, -0.2));
     }
     // หน้าจั่วกลางตึก
     if (b.kind === 'bank' || b.kind === 'city_hall' || b.kind === 'clinic' || v === 3) {

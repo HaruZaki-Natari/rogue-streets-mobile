@@ -1,6 +1,6 @@
 /** ชั้นตกแต่งโลก: ใช้ hash ของตำแหน่ง จึงไม่กระทบลำดับสุ่มเดิมและเซฟเดิมยังใช้ได้ */
 import { PROP_META, TILE_SIZE } from './constants';
-import { DISTRICT_DECOR, GROUND_PATCH_SIZE, INTERIOR_FILL, WALL_ART_EVERY, WIRE_MAX_SPAN, PLAZA_BEDS, RUG_HALF, GroundDecal } from './decorConfig';
+import { DISTRICT_DECOR, GROUND_PATCH_SIZE, CLUSTER_DENSITY, DECAL_DENSITY, INTERIOR_FILL, WALL_ART_EVERY, WIRE_MAX_SPAN, PLAZA_BEDS, RUG_HALF, GroundDecal } from './decorConfig';
 import { BuildingDef, GroundType, PropType, Tile } from './types';
 
 export function hash(x: number, y: number, s = 0): number {
@@ -93,7 +93,7 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
         tryPlace(x, y, pick(cfg.street, hash(Math.floor(step / cfg.streetSpacing), alongH ? y : x, seed + 1)));
       }
 
-      if (hash(x, y, seed + 2) < cfg.decalRate) {
+      if (hash(x, y, seed + 2) < cfg.decalRate * DECAL_DENSITY) {
         const d = pick(cfg.decals, hash(x, y, seed + 3));
         if (isSoil(t.ground) || !PLANT_DECALS.includes(d)) t.decal = d;
       }
@@ -103,7 +103,7 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
         else if (r < 0.08) t.decal = 'manhole';
       }
 
-      if (hash(x, y, seed + 5) < cfg.clusterRate) {
+      if (hash(x, y, seed + 5) < cfg.clusterRate * CLUSTER_DENSITY) {
         const [lo, hi] = cfg.clusterSize;
         const n = lo + Math.floor(hash(x, y, seed + 6) * (hi - lo + 1));
         const kind = pick(cfg.plants, hash(x, y, seed + 7));
@@ -183,7 +183,11 @@ function decorateInterior(tiles: Tile[][], b: BuildingDef, reserved: Set<string>
       const wallSide = isWall(tiles[y - 1][x].prop) || isWall(tiles[y][x - 1].prop) || isWall(tiles[y][x + 1].prop);
       if (wallSide && !nearDoor && hash(x, y, seed + 21) < INTERIOR_FILL && keepsPath(tiles, x, y)) {
         const solidBefore = t.solid;
-        place(t, pick(sets[b.kind], hash(x, y, seed + 22)), hash(x, y, seed + 23));
+        const prop = pick(sets[b.kind], hash(x, y, seed + 22));
+        // ไม่วางของชนิดเดียวกันซ้ำในระยะ 2 ช่อง
+        const repeated = [[-1, 0], [-2, 0], [0, -1], [0, -2], [-1, -1], [1, -1]].some(([dx, dy]) => tiles[y + dy]?.[x + dx]?.prop === prop);
+        if (repeated) continue;
+        place(t, prop, hash(x, y, seed + 23));
         t.buildingId = b.id;
         if (solidBefore) t.solid = true;
       } else if (!wallSide && !nearDoor && Math.abs(x - (b.tx + (b.tw >> 1))) <= RUG_HALF[0] && Math.abs(y - (b.ty + (b.th >> 1))) <= RUG_HALF[1]) {

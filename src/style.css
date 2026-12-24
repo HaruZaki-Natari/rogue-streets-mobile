@@ -821,6 +821,6 @@ canvas#game {
   border: 2.5px solid var(--amber);
   border-radius: 6px;
   width: 100%;
-  max-width: 340px;
+  max-width: 400px;
   height: auto;
 }

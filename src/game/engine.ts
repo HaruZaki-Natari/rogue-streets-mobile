@@ -151,6 +151,7 @@ export class GameEngine {
 
   private currentContext: ContextAction = { kind: 'none', label: '', subLabel: '' };
   private currentBuildingName: string | null = null;
+  private worldMapCanvas: HTMLCanvasElement | null = null;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -286,6 +287,7 @@ export class GameEngine {
 
     this.camX = this.player.x - this.vw / 2;
     this.camY = this.player.y - this.vh / 2;
+    this.bakeWorldMap();
     this.initQuests();
     this.pushHud();
   }
@@ -516,7 +518,7 @@ export class GameEngine {
     this.seed = Math.floor(Math.random() * 899999) + 100000;
     this.loadWorld(this.seed);
     this.mode = 'playing';
-    this.banner('WELCOME TO BAYSHORE — v5.0 OPEN WORLD');
+    this.banner('WELCOME TO BAYSHORE — v5.1 METROPOLIS');
     this.saveToSlot(slot);
     this.pushHud();
   }
@@ -1627,15 +1629,22 @@ export class GameEngine {
         continue;
       }
 
-      // Realistic Guard & Mayor trespass warning inside City Hall (no unprovoked shooting on the street!)
-      if ((a.role === 'guard' || a.role === 'mayor') && !a.hostileToPlayer) {
-        const inRestricted = playerBldId === 1 && dPlayer < 210 && this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y);
+      // Realistic Guard & Mayor trespass warning inside City Hall or Military Red Zone (no unprovoked shooting on the street!)
+      if ((a.role === 'guard' || a.role === 'mayor' || a.role === 'swat') && !a.hostileToPlayer) {
+        const inCityHall = playerBldId === 1;
+        const inMilitary = playerTile?.district === 'military' && a.role !== 'mayor';
+        const inRestricted = (inCityHall || inMilitary) && dPlayer < 220 && this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y);
         if (inRestricted) {
           a.angle = Math.atan2(this.player.y - a.y, this.player.x - a.x);
           if (!a.warnedPlayer) {
             a.warnedPlayer = true;
             a.aiTimer = 3.2;
-            this.addSpeech(a, a.role === 'mayor' ? 'Security! Intruder!' : 'Restricted! Leave now!', '!', 3.2);
+            const msg = a.role === 'mayor'
+              ? 'Security! Intruder!'
+              : inMilitary
+                ? 'Military zone! Turn back!'
+                : 'Restricted! Leave now!';
+            this.addSpeech(a, msg, '!', 3.2);
           } else {
             a.aiTimer -= dt;
             if (a.aiTimer <= 0) {
@@ -1645,7 +1654,7 @@ export class GameEngine {
             }
           }
           continue;
-        } else if (a.warnedPlayer && playerBldId !== 1) {
+        } else if (a.warnedPlayer && !inCityHall && !inMilitary) {
           a.warnedPlayer = false;
         }
       }
@@ -2751,6 +2760,66 @@ export class GameEngine {
     return 0;
   }
 
+  private bakeWorldMap() {
+    const c = document.createElement('canvas');
+    c.width = WORLD_W;
+    c.height = WORLD_H;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+
+    const colors: Record<string, string> = {
+      water: '#1d4f73',
+      pool_water: '#38bdf8',
+      sand: '#d9c08c',
+      grass: '#467a3a',
+      grass_flower: '#558c44',
+      dirt: '#8f6b47',
+      sidewalk: '#9ca3af',
+      cobble: '#b8b2a6',
+      concrete: '#7b8491',
+      floor_concrete: '#6e7785',
+      road_h: '#39414d',
+      road_v: '#39414d',
+      road_x: '#333b46',
+      highway_h: '#b59d63',
+      highway_v: '#b59d63',
+      highway_x: '#c9b072',
+      bridge: '#8b95a5',
+      runway_h: '#2c333d',
+      runway_mark: '#e2e8f0',
+      rail_h: '#57534e',
+      rail_v: '#57534e',
+      tennis: '#2f855a',
+      wood_dock: '#9c6f44',
+    };
+
+    for (let ty = 0; ty < WORLD_H; ty++) {
+      for (let tx = 0; tx < WORLD_W; tx++) {
+        const t = this.tiles[ty]?.[tx];
+        if (!t) continue;
+        let col = colors[t.ground] ?? '#467a3a';
+        if (t.prop === 'container_red') col = '#dc2626';
+        else if (t.prop === 'container_blue') col = '#2563eb';
+        else if (t.prop === 'container_yellow') col = '#eab308';
+        else if (t.prop === 'container_green') col = '#16a34a';
+        else if (t.prop === 'tree' || t.prop === 'pine' || t.prop === 'willow') col = '#2b5e28';
+        else if (t.prop === 'autumn_tree') col = '#c2410c';
+        ctx.fillStyle = col;
+        ctx.fillRect(tx, ty, 1, 1);
+      }
+    }
+
+    // Buildings rendered in their true roof colors with subtle dark outline
+    for (const b of this.buildings) {
+      ctx.fillStyle = '#0f1419';
+      ctx.fillRect(b.tx - 0.3, b.ty - 0.3, b.tw + 0.6, b.th + 0.6);
+      ctx.fillStyle = b.roofColor;
+      ctx.fillRect(b.tx, b.ty, b.tw, b.th);
+    }
+
+    this.worldMapCanvas = c;
+  }
+
   public renderMinimap(canvas: HTMLCanvasElement, circular = false) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -2765,34 +2834,29 @@ export class GameEngine {
       ctx.clip();
     }
 
-    ctx.fillStyle = '#18202c';
-    ctx.fillRect(0, 0, w, h);
-
-    // Coastal water rim tint on bottom edge
     const sx = w / WORLD_W;
     const sy = h / WORLD_H;
-    ctx.fillStyle = '#1e3a5f';
-    ctx.fillRect(0, 114 * sy, w, h - 114 * sy);
 
-    // Roads
-    ctx.fillStyle = '#475569';
-    for (const r of H_ROADS) ctx.fillRect(0, (r - 1) * sy, w, Math.max(2, 3 * sy));
-    for (const r of V_ROADS) ctx.fillRect((r - 1) * sx, 0, Math.max(2, 3 * sx), h);
+    // Pre-baked satellite terrain map (ocean, canals, highway ring, runway, parks, containers, buildings)
+    if (this.worldMapCanvas) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this.worldMapCanvas, 0, 0, w, h);
+    } else {
+      ctx.fillStyle = '#18202c';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#475569';
+      for (const r of H_ROADS) ctx.fillRect(0, (r - 1) * sy, w, Math.max(2, 3 * sy));
+      for (const r of V_ROADS) ctx.fillRect((r - 1) * sx, 0, Math.max(2, 3 * sx), h);
+    }
 
     // Subtle radar grid rings in circular mode
     if (circular) {
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.12)';
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.16)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(w / 2, h / 2, w * 0.24, 0, Math.PI * 2);
       ctx.arc(w / 2, h / 2, w * 0.41, 0, Math.PI * 2);
       ctx.stroke();
-    }
-
-    // Buildings
-    ctx.fillStyle = '#94a3b8';
-    for (const b of this.buildings) {
-      ctx.fillRect(b.tx * sx, b.ty * sy, Math.max(2, b.tw * sx), Math.max(2, b.th * sy));
     }
 
     // Armored loot vans (bright emerald diamond)

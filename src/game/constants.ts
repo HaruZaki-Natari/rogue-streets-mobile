@@ -15,11 +15,11 @@ import {
 } from './types';
 
 export const TILE_SIZE = 32;
-export const WORLD_W = 128;
+export const WORLD_W = 160;
 export const WORLD_H = 128;
-export const MAX_ACTIVE_NPCS = 68;
+export const MAX_ACTIVE_NPCS = 72;
 export const MAX_PARTICLES = 150;
-export const GAME_VERSION = 'v5.0';
+export const GAME_VERSION = 'v5.1';
 
 export const PROP_META: Record<
   PropType,
@@ -71,6 +71,20 @@ export const PROP_META: Record<
   palm: { hp: 75, material: 'flora', solid: true, dropScrap: 3 },
   birch: { hp: 76, material: 'flora', solid: true, dropScrap: 4 },
   autumn_tree: { hp: 80, material: 'flora', solid: true, dropScrap: 4 },
+  willow: { hp: 90, material: 'flora', solid: true, dropScrap: 5 },
+  dead_tree: { hp: 55, material: 'wood', solid: true, dropScrap: 4 },
+  log: { hp: 48, material: 'wood', solid: true, dropScrap: 3 },
+  bush_flower: { hp: 24, material: 'flora', solid: false },
+  container_red: { hp: 280, material: 'steel', solid: true, dropCash: 65, dropScrap: 9 },
+  container_blue: { hp: 280, material: 'steel', solid: true, dropCash: 55, dropScrap: 9 },
+  container_yellow: { hp: 280, material: 'steel', solid: true, dropCash: 75, dropScrap: 9 },
+  container_green: { hp: 280, material: 'steel', solid: true, dropCash: 60, dropScrap: 9 },
+  crane_base: { hp: 420, material: 'steel', solid: true, dropScrap: 14 },
+  smokestack: { hp: 460, material: 'brick', solid: true, dropScrap: 12 },
+  fuel_tank: { hp: 120, material: 'explosive', solid: true },
+  watchtower: { hp: 260, material: 'steel', solid: true, dropScrap: 10 },
+  fountain: { hp: 320, material: 'stone', solid: true },
+  yacht: { hp: 380, material: 'wood', solid: true },
 };
 
 export const MATERIAL_COLORS: Record<MaterialType, string[]> = {
@@ -227,12 +241,17 @@ export const VEHICLE_SPECS: Record<
 
 export const DISTRICT_NAMES = {
   city_hall: 'CITY HALL',
-  downtown: 'DOWNTOWN',
-  slums: 'EAST SLUMS',
-  rich_hills: 'SILVER HILLS',
+  downtown: 'DOWNTOWN CORE',
+  slums: 'THE TRENCHES',
+  rich_hills: 'LUXURY HEIGHTS',
   industrial: 'IRONWORKS',
-  forest: 'PINE PARK',
-  beach: 'BAYSHORE',
+  forest: 'WILDERNESS',
+  beach: 'BAYSHORE COAST',
+  central_park: 'CENTRAL PARK',
+  military: 'RED ZONE BASE',
+  suburbs: 'SUBURBIA',
+  airport: 'SKYWAY AIRPORT',
+  port: 'PORT OF CHAOS',
 };
 
 export const SKIN_TONES = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5c3818'];

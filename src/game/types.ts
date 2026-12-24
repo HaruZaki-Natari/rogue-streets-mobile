@@ -7,6 +7,18 @@ export type GroundType =
   | 'road_h'
   | 'road_v'
   | 'road_x'
+  | 'highway_h'
+  | 'highway_v'
+  | 'highway_x'
+  | 'bridge'
+  | 'runway_h'
+  | 'runway_mark'
+  | 'rail_h'
+  | 'rail_v'
+  | 'pool_water'
+  | 'tennis'
+  | 'wood_dock'
+  | 'cobble'
   | 'sidewalk'
   | 'floor_wood'
   | 'floor_tile'
@@ -60,7 +72,21 @@ export type PropType =
   | 'mailbox'
   | 'palm'
   | 'birch'
-  | 'autumn_tree';
+  | 'autumn_tree'
+  | 'willow'
+  | 'dead_tree'
+  | 'log'
+  | 'bush_flower'
+  | 'container_red'
+  | 'container_blue'
+  | 'container_yellow'
+  | 'container_green'
+  | 'crane_base'
+  | 'smokestack'
+  | 'fuel_tank'
+  | 'watchtower'
+  | 'fountain'
+  | 'yacht';
 
 export type MaterialType = 'flora' | 'wood' | 'glass' | 'brick' | 'steel' | 'explosive' | 'stone';
 export type WeatherType = 'clear' | 'rain' | 'storm' | 'fog';
@@ -88,7 +114,12 @@ export type DistrictType =
   | 'rich_hills'
   | 'industrial'
   | 'forest'
-  | 'beach';
+  | 'beach'
+  | 'central_park'
+  | 'military'
+  | 'suburbs'
+  | 'airport'
+  | 'port';
 
 export type RoofStyle = 'tin' | 'shingle' | 'concrete' | 'brick_flat' | 'skylight';
 

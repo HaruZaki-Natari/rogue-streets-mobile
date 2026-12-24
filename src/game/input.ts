@@ -66,7 +66,7 @@ export class InputController {
       }
       if (k === 'g') this.state.bombPressed = true;
       if (k === 'f' || k === 'q') this.state.meleePressed = true;
-      if (k >= '1' && k <= '5') this.state.selectWeaponIdx = Number(k) - 1;
+      if (k >= '1' && k <= '6') this.state.selectWeaponIdx = Number(k) - 1;
       if (k === 'tab') {
         e.preventDefault();
         this.state.weaponCycle = 1;

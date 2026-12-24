@@ -608,6 +608,7 @@ body,
   padding: 18px 20px;
   text-align: center;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+  touch-action: pan-y;
 }
 
 .compact-card {

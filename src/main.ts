@@ -55,6 +55,7 @@ const mapSeedText = document.getElementById('map-seed-text')!;
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
 let lastHud: HudSnapshot | null = null;
+let showFps = false;
 
 function resize() {
   // Cap DPR to 1.5 for ultra-smooth 60fps on high-DPI Android WebView while keeping crisp pixels!
@@ -141,7 +142,7 @@ function updateHud(s: HudSnapshot) {
     wantedText.classList.add('hidden');
   }
 
-  if (engine.showFps) {
+  if (showFps) {
     fpsText.classList.remove('hidden');
     fpsText.textContent = `${s.fps} FPS`;
   } else {
@@ -382,7 +383,8 @@ optAutoAim.addEventListener('change', () => {
 
 const optFps = document.getElementById('opt-fps') as HTMLInputElement;
 optFps.addEventListener('change', () => {
-  engine.showFps = optFps.checked;
+  showFps = optFps.checked;
+  engine.showFps = showFps;
   engine.pushHud();
 });
 

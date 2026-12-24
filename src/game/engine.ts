@@ -55,6 +55,7 @@ import {
   Station,
   TalkOption,
   Tile,
+  TireTrack,
   Vehicle,
   WantedPhase,
   WeaponId,
@@ -86,6 +87,7 @@ export class GameEngine {
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
   private decals: Decal[] = [];
+  private tireTracks: TireTrack[] = [];
   private floatTexts: FloatingText[] = [];
   private raindrops: RainDrop[] = [];
   private activeEncounters: { x: number; y: number; label: string; timer: number; color: string }[] = [];
@@ -180,6 +182,8 @@ export class GameEngine {
   private currentBuildingName: string | null = null;
   private worldMapCanvas: HTMLCanvasElement | null = null;
   private terrainChunks = new Map<string, HTMLCanvasElement>();
+  private lightCanvas: HTMLCanvasElement;
+  private lightCtx: CanvasRenderingContext2D;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -193,6 +197,8 @@ export class GameEngine {
     }
   ) {
     this.ctx = canvas.getContext('2d')!;
+    this.lightCanvas = document.createElement('canvas');
+    this.lightCtx = this.lightCanvas.getContext('2d')!;
     this.input = input;
     this.onHud = callbacks.onHud;
     this.onTalkOpen = callbacks.onTalkOpen;
@@ -228,6 +234,8 @@ export class GameEngine {
     this.canvas.style.height = `${this.vh}px`;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.ctx.imageSmoothingEnabled = false;
+    this.lightCanvas.width = Math.max(1, Math.ceil(this.vw * 0.5));
+    this.lightCanvas.height = Math.max(1, Math.ceil(this.vh * 0.5));
   }
 
   public loadWorld(seed: number, preservePlayer = false) {
@@ -250,6 +258,7 @@ export class GameEngine {
     this.projectiles = [];
     this.particles = [];
     this.decals = [];
+    this.tireTracks = [];
     this.floatTexts = [];
     this.nextActorId = w.nextActorId;
     this.nextAnimalId = w.nextAnimalId;
@@ -2013,9 +2022,24 @@ export class GameEngine {
         v.y = 5 * TILE_SIZE;
       }
     }
+
+    // Gradually fade older tire tracks so donuts & drift marks linger ~35s cleanly
+    for (let i = this.tireTracks.length - 1; i >= 0; i--) {
+      this.tireTracks[i].alpha -= dt * 0.014;
+      if (this.tireTracks[i].alpha <= 0.025) {
+        this.tireTracks.splice(i, 1);
+      }
+    }
   }
 
   private moveVehicle(v: Vehicle, dt: number) {
+    const prevX = v.x;
+    const prevY = v.y;
+    const prevAngle = v.angle;
+    v.prevX = prevX;
+    v.prevY = prevY;
+    v.prevAngle = prevAngle;
+
     const nx = v.x + Math.cos(v.angle) * v.speed * dt;
     const ny = v.y + Math.sin(v.angle) * v.speed * dt;
     const cos = Math.cos(v.angle);
@@ -2077,19 +2101,8 @@ export class GameEngine {
       }
     }
 
-    // Tire skid decals when braking hard at high speed
-    if (v.braking && Math.abs(v.speed) > 95 && Math.random() < dt * 24) {
-      this.decals.push({
-        x: v.x - cos * (v.length * 0.34),
-        y: v.y - sin * (v.length * 0.34),
-        w: 10,
-        h: Math.max(4, v.width * 0.55),
-        angle: v.angle,
-        color: '#0b0f14',
-        alpha: 0.34,
-      });
-      if (this.decals.length > 200) this.decals.shift();
-    }
+    // Wheel-aligned realistic drift, braking & burnout tire tracks for all 14 vehicles
+    this.emitVehicleTireTracks(v, dt, prevX, prevY, prevAngle);
 
     // Ramming actors at speed OR gently nudging aside at low speed
     for (const a of this.actors) {
@@ -2102,6 +2115,120 @@ export class GameEngine {
         a.x += Math.cos(pushAng) * 16;
         a.y += Math.sin(pushAng) * 16;
       }
+    }
+  }
+
+  private emitVehicleTireTracks(v: Vehicle, dt: number, prevX: number, prevY: number, prevAngle: number) {
+    const distMoved = Math.hypot(v.x - prevX, v.y - prevY);
+    if (distMoved < 0.75 || distMoved > 96) {
+      v.driftSlip = 0;
+      return;
+    }
+
+    const absSpd = Math.abs(v.speed);
+    const steerMag = Math.abs(v.steerAngle ?? 0);
+    const ground = this.tileAtWorld(v.x, v.y)?.ground ?? 'road_h';
+    const isLooseGround = ground === 'dirt' || ground === 'grass' || ground === 'grass_flower' || ground === 'sand' || ground === 'rubble';
+    const isWet = this.weather === 'rain' || this.weather === 'storm';
+
+    const brakeSlip = v.braking && absSpd > 68 ? Math.min(1, (absSpd - 52) / 130) : 0;
+    const cornerThreshold = isLooseGround || isWet ? 105 : 138;
+    const cornerSlip =
+      steerMag > 0.14 && absSpd > cornerThreshold
+        ? Math.min(1, ((absSpd - cornerThreshold + 24) / 120) * (steerMag / 0.34))
+        : 0;
+    const boostSlip = v.speed > v.maxSpeed * 1.03 ? Math.min(1, (v.speed - v.maxSpeed * 0.94) / 68) : 0;
+    const looseSpin = isLooseGround && absSpd > 88 ? 0.34 : 0;
+
+    const slipTarget = Math.min(1, Math.max(brakeSlip, cornerSlip * 0.96, boostSlip, looseSpin));
+    v.driftSlip = (v.driftSlip ?? 0) + (slipTarget - (v.driftSlip ?? 0)) * Math.min(1, dt * 11);
+
+    if (v.driftSlip < 0.24 || distMoved < 1.1) return;
+
+    const halfL = v.length * 0.5;
+    const halfW = v.width * 0.5;
+    const wheels: { lx: number; ly: number; w: number; rear: boolean }[] = [];
+
+    if (v.type === 'bike') {
+      wheels.push({ lx: -halfL + 4, ly: 0, w: 3.8, rear: true });
+      if (brakeSlip > 0.44) {
+        wheels.push({ lx: halfL - 5, ly: 0, w: 3.0, rear: false });
+      }
+    } else if (v.type === 'tuktuk') {
+      const trackY = halfW + 0.5;
+      wheels.push({ lx: -halfL + 6, ly: -trackY, w: 3.2, rear: true });
+      wheels.push({ lx: -halfL + 6, ly: trackY, w: 3.2, rear: true });
+      if (brakeSlip > 0.48) {
+        wheels.push({ lx: halfL - 5, ly: 0, w: 2.8, rear: false });
+      }
+    } else {
+      const isHeavy =
+        v.type === 'bus' ||
+        v.type === 'firetruck' ||
+        v.type === 'garbage' ||
+        v.type === 'swat_van' ||
+        v.type === 'armored_van';
+      const isMedium = v.type === 'truck' || v.type === 'ambulance';
+      const tread = isHeavy ? 5.0 : isMedium ? 4.2 : 3.6;
+      const rearX = -(halfL - 11);
+      const frontX = halfL - 11;
+      const trackY = halfW + 0.5;
+
+      wheels.push({ lx: rearX, ly: -trackY, w: tread, rear: true });
+      wheels.push({ lx: rearX, ly: trackY, w: tread, rear: true });
+
+      if (brakeSlip > 0.42) {
+        wheels.push({ lx: frontX, ly: -trackY, w: tread * 0.85, rear: false });
+        wheels.push({ lx: frontX, ly: trackY, w: tread * 0.85, rear: false });
+      } else if (cornerSlip > 0.46) {
+        const outerY = (v.steerAngle ?? 0) >= 0 ? -trackY : trackY;
+        wheels.push({ lx: frontX, ly: outerY, w: tread * 0.8, rear: false });
+      }
+    }
+
+    let trackColor = '#090d14';
+    let baseAlpha = isWet ? 0.34 : 0.48;
+    if (ground === 'dirt' || ground === 'grass' || ground === 'grass_flower' || ground === 'rubble') {
+      trackColor = '#463321';
+      baseAlpha = 0.44;
+    } else if (ground === 'sand') {
+      trackColor = '#9b7f52';
+      baseAlpha = 0.42;
+    } else if (ground === 'sidewalk' || ground === 'cobble' || ground === 'floor_concrete') {
+      trackColor = '#111827';
+      baseAlpha = 0.4;
+    }
+
+    const c1 = Math.cos(prevAngle);
+    const s1 = Math.sin(prevAngle);
+    const c2 = Math.cos(v.angle);
+    const s2 = Math.sin(v.angle);
+    const trackAlpha = Math.min(0.6, baseAlpha * (0.45 + v.driftSlip * 0.72));
+
+    for (const wh of wheels) {
+      const x1 = prevX + wh.lx * c1 - wh.ly * s1;
+      const y1 = prevY + wh.lx * s1 + wh.ly * c1;
+      const x2 = v.x + wh.lx * c2 - wh.ly * s2;
+      const y2 = v.y + wh.lx * s2 + wh.ly * c2;
+      this.tireTracks.push({
+        x1,
+        y1,
+        x2,
+        y2,
+        width: wh.w,
+        alpha: wh.rear ? trackAlpha : trackAlpha * 0.78,
+        color: trackColor,
+      });
+
+      // Wispy tire drift smoke / dust off slipping rear wheels
+      if (wh.rear && v.driftSlip > 0.42 && Math.random() < dt * 20) {
+        const smokeColor = isLooseGround ? '#b89f78' : isWet ? '#cbd5e1' : '#e2e8f0';
+        this.spawnParticles(x2, y2, smokeColor, 1, 22, true);
+      }
+    }
+
+    if (this.tireTracks.length > 720) {
+      this.tireTracks.splice(0, this.tireTracks.length - 720);
     }
   }
 
@@ -3815,7 +3942,8 @@ export class GameEngine {
     const camX = Math.floor(this.camX + sx);
     const camY = Math.floor(this.camY + sy);
 
-    const nightAlpha = this.computeNightAlpha();
+    const sun = this.computeSunState();
+    const { nightAlpha, sunDx, sunDy } = sun;
     const isWet = this.weather === 'rain' || this.weather === 'storm';
 
     ctx.save();
@@ -3852,7 +3980,38 @@ export class GameEngine {
       }
     }
 
-    // 2. Scorch & blood decals + persistent lying corpses
+    // 2. Smooth wheel-aligned tire drift / skid marks
+    if (this.tireTracks.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const tr of this.tireTracks) {
+        if (
+          Math.max(tr.x1, tr.x2) < camX - 24 ||
+          Math.min(tr.x1, tr.x2) > camX + this.vw + 24 ||
+          Math.max(tr.y1, tr.y2) < camY - 24 ||
+          Math.min(tr.y1, tr.y2) > camY + this.vh + 24
+        ) {
+          continue;
+        }
+        ctx.strokeStyle = tr.color;
+        ctx.globalAlpha = tr.alpha * 0.34;
+        ctx.lineWidth = tr.width * 1.48;
+        ctx.beginPath();
+        ctx.moveTo(tr.x1, tr.y1);
+        ctx.lineTo(tr.x2, tr.y2);
+        ctx.stroke();
+
+        ctx.globalAlpha = tr.alpha;
+        ctx.lineWidth = tr.width;
+        ctx.beginPath();
+        ctx.moveTo(tr.x1, tr.y1);
+        ctx.lineTo(tr.x2, tr.y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3. Scorch & blood decals + persistent lying corpses
     for (const d of this.decals) {
       ctx.save();
       ctx.translate(d.x, d.y);
@@ -3867,7 +4026,7 @@ export class GameEngine {
       drawCorpse(ctx, c);
     }
 
-    // 3. Flat interior floor rugs before unified Y-sort pass
+    // 4. Flat interior floor rugs before unified Y-sort pass
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const t = this.tiles[ty][tx];
@@ -3877,7 +4036,7 @@ export class GameEngine {
       }
     }
 
-    // 4. Unified Y-Sorted 2.5D Painter's Queue (walls, furniture, trees, pickups, vehicles, animals, actors!)
+    // 5. Unified Y-Sorted 2.5D Painter's Queue (walls, furniture, trees, pickups, vehicles, animals, actors!)
     const isWallLike = (p?: string) =>
       p === 'brick_wall' ||
       p === 'wood_wall' ||
@@ -3926,7 +4085,11 @@ export class GameEngine {
 
     for (const v of this.vehicles) {
       if (v.x < camX - 90 || v.x > camX + this.vw + 90 || v.y < camY - 90 || v.y > camY + this.vh + 90) continue;
-      drawQueue.push({ sortY: v.y + Math.max(8, v.width * 0.28), draw: () => drawVehicle(ctx, v, this.time, nightAlpha) });
+      const driver = v.driverId !== null ? this.actors.find((a) => a.id === v.driverId) : undefined;
+      drawQueue.push({
+        sortY: v.y + Math.max(8, v.width * 0.28),
+        draw: () => drawVehicle(ctx, v, this.time, nightAlpha, driver, sunDx, sunDy),
+      });
     }
 
     for (const an of this.animals) {
@@ -3945,7 +4108,7 @@ export class GameEngine {
       drawQueue[i].draw();
     }
 
-    // 5. Melee charge lunge preview & gun aim preview sightline
+    // 6. Melee charge lunge preview & gun aim preview sightline
     if (this.mode === 'playing' && this.player.vehicleId === null && this.meleeCharge > 0.05) {
       const w = WEAPONS[this.activeWeapon];
       drawMeleeChargePreview(ctx, this.player.x, this.player.y, this.player.angle, this.meleeCharge, w.range);
@@ -3960,7 +4123,7 @@ export class GameEngine {
       }
     }
 
-    // 9. Projectiles (with crisp tracer streaks) & Particles
+    // 7. Projectiles (with crisp tracer streaks) & Particles
     for (const pr of this.projectiles) {
       if (!pr.isFlame && !pr.isGrenade) {
         const len = Math.min(20, Math.hypot(pr.vx, pr.vy) * 0.032);
@@ -3984,32 +4147,24 @@ export class GameEngine {
     }
     ctx.globalAlpha = 1;
 
-    // 10. Cutaway Building Roofs & Upper Exterior Walls (drawn AFTER actors so closed roofs completely hide interiors!)
+    // 8. Cutaway Building Roofs & Upper Exterior Walls (drawn AFTER actors so closed roofs completely hide interiors!)
     for (const b of this.buildings) {
       const bx = b.tx * TILE_SIZE;
       const by = b.ty * TILE_SIZE;
       const bw = b.tw * TILE_SIZE;
       const bh = b.th * TILE_SIZE;
       if (bx + bw < camX - 40 || bx > camX + this.vw + 40 || by + bh < camY - 40 || by > camY + this.vh + 40) continue;
-      drawBuildingExteriorAndRoof(ctx, b, this.time, nightAlpha);
+      drawBuildingExteriorAndRoof(ctx, b, this.time, nightAlpha, sunDx, sunDy);
     }
 
-    // 11. Warm lamp, campfire & burning tile glow bloom
-    const lampGlow = getGlowSprite('rgba(254,240,138,0.32)', 82);
-    const fireGlow = getGlowSprite('rgba(251,146,60,0.38)', 64);
-    for (let ty = y0; ty <= y1; ty++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        const t = this.tiles[ty][tx];
-        if (nightAlpha > 0.18 && t.prop === 'street_lamp') {
-          ctx.drawImage(lampGlow, tx * TILE_SIZE - 66, ty * TILE_SIZE - 82);
-        }
-        if (t.prop === 'campfire' || (t.burning && t.burning > 0)) {
-          ctx.drawImage(fireGlow, tx * TILE_SIZE - 48, ty * TILE_SIZE - 48);
-        }
-      }
-    }
+    ctx.restore();
 
-    // 12. Floating world texts
+    // 9. Shader-Style Offscreen Lightmap, Additive Emissive Bloom, Wet Specular Reflections & Atmospheric Grading
+    this.renderLightingAndAtmosphere(ctx, camX, camY, x0, y0, x1, y1, sun, isWet);
+
+    // 10. Floating world texts drawn crisp above atmospheric tint so numbers/dialogue remain legible
+    ctx.save();
+    ctx.translate(-camX, -camY);
     ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'center';
     for (const f of this.floatTexts) {
@@ -4020,44 +4175,216 @@ export class GameEngine {
       ctx.fillText(f.text, f.x, f.y);
     }
     ctx.globalAlpha = 1;
-
     ctx.restore();
+  }
 
-    // Screen-space atmospheric tint (dawn / golden hour / sunset / night)
-    if (nightAlpha > 0.02) {
-      ctx.fillStyle = `rgba(10, 16, 40, ${nightAlpha * 0.52})`;
-      ctx.fillRect(0, 0, this.vw, this.vh);
-    } else if (this.dayTime > 0.70 && this.dayTime < 0.82) {
-      ctx.fillStyle = 'rgba(234, 88, 12, 0.16)';
-      ctx.fillRect(0, 0, this.vw, this.vh);
-    } else if (this.dayTime >= 0.22 && this.dayTime < 0.36) {
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.06)';
-      ctx.fillRect(0, 0, this.vw, this.vh);
+  private renderLightingAndAtmosphere(
+    ctx: CanvasRenderingContext2D,
+    camX: number,
+    camY: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    sun: { nightAlpha: number; goldenFactor: number; dawnFactor: number; sunDx: number; sunDy: number; ambientR: number; ambientG: number; ambientB: number },
+    isWet: boolean
+  ) {
+    const { nightAlpha, goldenFactor, dawnFactor } = sun;
+    const lightStrength = Math.max(
+      nightAlpha,
+      goldenFactor * 0.65,
+      dawnFactor * 0.45,
+      this.weather === 'storm' ? 0.58 : this.weather === 'rain' ? 0.36 : 0
+    );
+
+    const lx0 = Math.max(0, x0 - 3);
+    const ly0 = Math.max(0, y0 - 3);
+    const lx1 = Math.min(WORLD_W - 1, x1 + 3);
+    const ly1 = Math.min(WORLD_H - 1, y1 + 3);
+
+    // Cached radial light sprites for blazing 60fps lightmap & bloom compositing
+    const lampPool = getGlowSprite('rgba(255, 224, 152, 0.85)', 124);
+    const firePool = getGlowSprite('rgba(255, 148, 56, 0.90)', 104);
+    const neonPool = getGlowSprite('rgba(96, 198, 255, 0.66)', 76);
+    const windowPool = getGlowSprite('rgba(255, 206, 128, 0.48)', 58);
+    const playerAura = getGlowSprite('rgba(196, 218, 255, 0.50)', 136);
+    const redGlow = getGlowSprite('rgba(248, 68, 68, 0.72)', 72);
+    const blueGlow = getGlowSprite('rgba(56, 138, 255, 0.72)', 72);
+    const tailGlow = getGlowSprite('rgba(248, 46, 46, 0.62)', 38);
+
+    // A. Offscreen Half-Res Multiplicative Lightmap Pass
+    const lctx = this.lightCtx;
+    const lw = this.lightCanvas.width;
+    const lh = this.lightCanvas.height;
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.globalCompositeOperation = 'source-over';
+    lctx.globalAlpha = 1;
+    lctx.fillStyle = `rgb(${Math.round(sun.ambientR)}, ${Math.round(sun.ambientG)}, ${Math.round(sun.ambientB)})`;
+    lctx.fillRect(0, 0, lw, lh);
+
+    lctx.save();
+    lctx.scale(0.5, 0.5);
+    lctx.translate(-camX, -camY);
+    lctx.globalCompositeOperation = 'lighter';
+
+    // Subtle close-range player clarity aura at night
+    if (nightAlpha > 0.12 && this.player && !this.player.dead) {
+      lctx.globalAlpha = nightAlpha * 0.72;
+      lctx.drawImage(playerAura, this.player.x - 136, this.player.y - 136);
     }
 
-    // Subtle diagonal warm sunlight shafts during bright daytime
-    if (nightAlpha < 0.15 && this.weather === 'clear') {
+    // World tile light sources (lamps, fires, neon machines, lit doorways/windows)
+    for (let ty = ly0; ty <= ly1; ty++) {
+      for (let tx = lx0; tx <= lx1; tx++) {
+        const t = this.tiles[ty][tx];
+        const wx = tx * TILE_SIZE + 16;
+        const wy = ty * TILE_SIZE + 16;
+        if (lightStrength > 0.14 && t.prop === 'street_lamp') {
+          lctx.globalAlpha = Math.min(1, lightStrength * 1.05);
+          lctx.drawImage(lampPool, wx - 124, wy - 132);
+        } else if (t.prop === 'campfire' || t.prop === 'fire_barrel' || (t.burning && t.burning > 0)) {
+          const pulse = 0.85 + Math.sin(this.time * 13 + tx * 2.1 + ty) * 0.15;
+          lctx.globalAlpha = Math.min(1, pulse * (0.45 + lightStrength * 0.55));
+          lctx.drawImage(firePool, wx - 104 * pulse, wy - 104 * pulse, 208 * pulse, 208 * pulse);
+        } else if (lightStrength > 0.2 && (t.prop === 'atm' || t.prop === 'vending' || t.prop === 'metro_kiosk')) {
+          lctx.globalAlpha = Math.min(0.9, lightStrength * 0.85);
+          lctx.drawImage(neonPool, wx - 76, wy - 76);
+        } else if (nightAlpha > 0.25 && (t.prop === 'door' || t.prop === 'glass_window')) {
+          lctx.globalAlpha = nightAlpha * 0.75;
+          lctx.drawImage(windowPool, wx - 58, wy - 58);
+        }
+      }
+    }
+
+    // Vehicle volumetric headlight cones, tail/brake halos, and red/blue siren sweeps
+    for (const v of this.vehicles) {
+      if (v.destroyed) continue;
+      if (v.x < camX - 240 || v.x > camX + this.vw + 240 || v.y < camY - 240 || v.y > camY + this.vh + 240) continue;
+      const isLit = v.driverId !== null || v.aiDriver;
+      if (!isLit) continue;
+
+      const cos = Math.cos(v.angle);
+      const sin = Math.sin(v.angle);
+
+      if (lightStrength > 0.1) {
+        this.drawHeadlightCones(lctx, v, lightStrength * 0.95);
+        const rx = v.x - cos * (v.length * 0.48);
+        const ry = v.y - sin * (v.length * 0.48);
+        lctx.globalAlpha = v.braking ? 0.95 : Math.min(0.65, lightStrength * 0.65);
+        lctx.drawImage(tailGlow, rx - 38, ry - 38);
+      }
+
+      if (v.type === 'cop' || v.type === 'swat_van' || v.type === 'ambulance' || v.type === 'firetruck') {
+        const flashA = Math.sin(this.time * 13 + v.id) > 0;
+        lctx.globalAlpha = 0.42 + lightStrength * 0.52;
+        lctx.drawImage(flashA ? redGlow : blueGlow, v.x - 72, v.y - 72);
+      }
+    }
+
+    // Active bright projectiles (flames, rockets, grenades)
+    for (const pr of this.projectiles) {
+      if (pr.isFlame || pr.isMolotov || pr.explosive > 0) {
+        lctx.globalAlpha = 0.78;
+        lctx.drawImage(firePool, pr.x - 64, pr.y - 64, 128, 128);
+      }
+    }
+    lctx.restore();
+
+    // Composite lightmap onto main frame via multiplicative shading
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.lightCanvas, 0, 0, this.vw, this.vh);
+    ctx.restore();
+
+    // B. Additive Emissive Bloom & Wet-Asphalt Reflections Pass
+    if (lightStrength > 0.08 || isWet) {
       ctx.save();
-      ctx.fillStyle = 'rgba(254, 249, 195, 0.045)';
+      ctx.translate(-camX, -camY);
+      ctx.globalCompositeOperation = 'lighter';
+
+      for (let ty = ly0; ty <= ly1; ty++) {
+        for (let tx = lx0; tx <= lx1; tx++) {
+          const t = this.tiles[ty][tx];
+          const wx = tx * TILE_SIZE + 16;
+          const wy = ty * TILE_SIZE + 16;
+          if (lightStrength > 0.16 && t.prop === 'street_lamp') {
+            ctx.globalAlpha = lightStrength * 0.24;
+            ctx.drawImage(lampPool, wx - 84, wy - 96, 168, 168);
+            if (isWet) {
+              ctx.globalAlpha = 0.14 + nightAlpha * 0.16;
+              ctx.fillStyle = '#fde68a';
+              ctx.fillRect(wx - 12, wy + 12, 24, 3);
+              ctx.fillRect(wx - 7, wy + 18, 14, 2);
+            }
+          } else if (t.prop === 'campfire' || t.prop === 'fire_barrel' || (t.burning && t.burning > 0)) {
+            ctx.globalAlpha = 0.28 + Math.sin(this.time * 16 + tx) * 0.06;
+            ctx.drawImage(firePool, wx - 72, wy - 72, 144, 144);
+          } else if (lightStrength > 0.25 && (t.prop === 'atm' || t.prop === 'vending' || t.prop === 'metro_kiosk')) {
+            ctx.globalAlpha = lightStrength * 0.18;
+            ctx.drawImage(neonPool, wx - 50, wy - 50, 100, 100);
+            if (isWet) {
+              ctx.globalAlpha = 0.14;
+              ctx.fillStyle = '#7dd3fc';
+              ctx.fillRect(wx - 10, wy + 14, 20, 2.5);
+            }
+          }
+        }
+      }
+
+      for (const v of this.vehicles) {
+        if (v.destroyed) continue;
+        if (v.x < camX - 240 || v.x > camX + this.vw + 240 || v.y < camY - 240 || v.y > camY + this.vh + 240) continue;
+        if (v.driverId === null && !v.aiDriver) continue;
+
+        if (lightStrength > 0.12) {
+          this.drawHeadlightCones(ctx, v, lightStrength * 0.28);
+          if (v.braking) {
+            const rx = v.x - Math.cos(v.angle) * (v.length * 0.48);
+            const ry = v.y - Math.sin(v.angle) * (v.length * 0.48);
+            ctx.globalAlpha = 0.34;
+            ctx.drawImage(tailGlow, rx - 26, ry - 26, 52, 52);
+          }
+        }
+        if (v.type === 'cop' || v.type === 'swat_van' || v.type === 'ambulance' || v.type === 'firetruck') {
+          const flashA = Math.sin(this.time * 13 + v.id) > 0;
+          ctx.globalAlpha = 0.24 + nightAlpha * 0.16;
+          ctx.drawImage(flashA ? redGlow : blueGlow, v.x - 52, v.y - 52, 104, 104);
+          if (isWet) {
+            ctx.globalAlpha = 0.18;
+            ctx.fillStyle = flashA ? '#fca5a5' : '#93c5fd';
+            ctx.fillRect(v.x - 16, v.y + 10, 32, 3);
+          }
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // C. Subtle diagonal warm sunlight shafts during daytime / golden hour
+    if (nightAlpha < 0.22 && this.weather === 'clear') {
+      ctx.save();
+      ctx.fillStyle = goldenFactor > 0.2 ? 'rgba(255, 208, 128, 0.065)' : 'rgba(254, 249, 195, 0.042)';
+      const slope = sun.sunDx * 260;
       for (let i = -1; i < 4; i++) {
-        const bx = ((i * 360 + this.time * 8) % (this.vw + 500)) - 120;
+        const bx = ((i * 360 + this.time * 8) % (this.vw + 520)) - 140;
         ctx.beginPath();
         ctx.moveTo(bx, 0);
-        ctx.lineTo(bx + 120, 0);
-        ctx.lineTo(bx - 160, this.vh);
-        ctx.lineTo(bx - 280, this.vh);
+        ctx.lineTo(bx + 125, 0);
+        ctx.lineTo(bx + 125 + slope, this.vh);
+        ctx.lineTo(bx + slope, this.vh);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // Fog / Rain / Thunder overlay
+    // D. Weather (Fog / Rain / Thunder Flash)
     if (this.weather === 'fog') {
-      ctx.fillStyle = 'rgba(203, 213, 225, 0.18)';
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.20)';
       ctx.fillRect(0, 0, this.vw, this.vh);
     }
-    if (this.weather === 'rain' || this.weather === 'storm') {
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.46)';
+    if (isWet) {
+      ctx.strokeStyle = nightAlpha > 0.4 ? 'rgba(147, 197, 253, 0.42)' : 'rgba(186, 230, 253, 0.46)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (const r of this.raindrops) {
@@ -4073,19 +4400,122 @@ export class GameEngine {
       ctx.stroke();
     }
     if (this.thunderFlash > 0) {
-      ctx.fillStyle = `rgba(255,255,255,${this.thunderFlash * 0.45})`;
+      ctx.fillStyle = `rgba(235, 245, 255, ${this.thunderFlash * 0.48})`;
       ctx.fillRect(0, 0, this.vw, this.vh);
     }
 
-    // Crisp cinematic vignette framing
+    // E. Crisp cinematic vignette framing
     const vig = ctx.createRadialGradient(
       this.vw / 2, this.vh / 2, Math.min(this.vw, this.vh) * 0.36,
       this.vw / 2, this.vh / 2, Math.max(this.vw, this.vh) * 0.78
     );
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(6,10,20,0.34)');
+    vig.addColorStop(1, `rgba(6, 10, 20, ${0.30 + nightAlpha * 0.14})`);
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, this.vw, this.vh);
+  }
+
+  private drawHeadlightCones(targetCtx: CanvasRenderingContext2D, v: Vehicle, intensity: number) {
+    targetCtx.save();
+    targetCtx.translate(v.x, v.y);
+    targetCtx.rotate(v.angle);
+    targetCtx.globalAlpha = Math.min(1, intensity);
+
+    const beamLen = v.type === 'bike' || v.type === 'tuktuk' ? 185 : 210;
+    const grad = targetCtx.createLinearGradient(v.length * 0.45, 0, v.length * 0.45 + beamLen, 0);
+    grad.addColorStop(0, 'rgba(255, 248, 214, 0.92)');
+    grad.addColorStop(0.45, 'rgba(255, 234, 168, 0.38)');
+    grad.addColorStop(1, 'rgba(255, 224, 140, 0)');
+    targetCtx.fillStyle = grad;
+
+    const frontX = v.length * 0.46;
+    if (v.type === 'bike' || v.type === 'tuktuk') {
+      targetCtx.beginPath();
+      targetCtx.moveTo(frontX, -3);
+      targetCtx.lineTo(frontX + beamLen, -40);
+      targetCtx.lineTo(frontX + beamLen, 40);
+      targetCtx.lineTo(frontX, 3);
+      targetCtx.closePath();
+      targetCtx.fill();
+    } else {
+      const spreadY = v.width * 0.27;
+      for (const side of [-1, 1]) {
+        const oy = side * spreadY;
+        targetCtx.beginPath();
+        targetCtx.moveTo(frontX, oy - 3);
+        targetCtx.lineTo(frontX + beamLen, oy - 34);
+        targetCtx.lineTo(frontX + beamLen, oy + 34);
+        targetCtx.lineTo(frontX, oy + 3);
+        targetCtx.closePath();
+        targetCtx.fill();
+      }
+    }
+    targetCtx.restore();
+  }
+
+  private computeSunState() {
+    const nightAlpha = this.computeNightAlpha();
+    const dayFrac = Math.max(0, Math.min(1, (this.dayTime - 0.22) / 0.56));
+    const sunDx = nightAlpha > 0.5 ? 0.38 : -0.9 + dayFrac * 1.88;
+    const sunDy = nightAlpha > 0.5 ? 0.36 : 0.36 + Math.abs(dayFrac - 0.5) * 0.52;
+
+    const dawnFactor =
+      this.dayTime >= 0.20 && this.dayTime < 0.36
+        ? Math.sin(((this.dayTime - 0.20) / 0.16) * Math.PI)
+        : 0;
+    const goldenFactor =
+      this.dayTime >= 0.64 && this.dayTime <= 0.80
+        ? Math.sin(((this.dayTime - 0.64) / 0.16) * Math.PI)
+        : 0;
+
+    // Interpolate RGB ambient color across Night -> Dawn -> Crisp Day -> Golden Hour -> Night
+    let r = 255 * (1 - nightAlpha) + 70 * nightAlpha;
+    let g = 252 * (1 - nightAlpha) + 88 * nightAlpha;
+    let b = 246 * (1 - nightAlpha) + 148 * nightAlpha;
+
+    if (dawnFactor > 0) {
+      r = r * (1 - dawnFactor * 0.45) + 255 * dawnFactor * 0.45;
+      g = g * (1 - dawnFactor * 0.45) + 206 * dawnFactor * 0.45;
+      b = b * (1 - dawnFactor * 0.45) + 172 * dawnFactor * 0.45;
+    }
+    if (goldenFactor > 0) {
+      r = r * (1 - goldenFactor * 0.52) + 255 * goldenFactor * 0.52;
+      g = g * (1 - goldenFactor * 0.52) + 174 * goldenFactor * 0.52;
+      b = b * (1 - goldenFactor * 0.52) + 112 * goldenFactor * 0.52;
+    }
+
+    // Overcast & storm atmospheric grading
+    if (this.weather === 'rain') {
+      r *= 0.80;
+      g *= 0.85;
+      b *= 0.93;
+    } else if (this.weather === 'storm') {
+      r *= 0.64;
+      g *= 0.70;
+      b *= 0.82;
+    } else if (this.weather === 'fog') {
+      r *= 0.88;
+      g *= 0.90;
+      b *= 0.95;
+    }
+
+    if (this.thunderFlash > 0) {
+      const f = Math.min(1, this.thunderFlash * 0.75);
+      r = r + (245 - r) * f;
+      g = g + (250 - g) * f;
+      b = b + (255 - b) * f;
+    }
+
+    return {
+      nightAlpha,
+      goldenFactor,
+      dawnFactor,
+      sunDx,
+      sunDy,
+      ambientR: Math.max(48, Math.min(255, r)),
+      ambientG: Math.max(58, Math.min(255, g)),
+      ambientB: Math.max(96, Math.min(255, b)),
+    };
   }
 
   private computeNightAlpha(): number {

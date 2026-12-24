@@ -1933,7 +1933,9 @@ export function drawBuildingExteriorAndRoof(
   ctx: CanvasRenderingContext2D,
   b: BuildingDef,
   time: number,
-  nightAlpha: number
+  nightAlpha: number,
+  sunDx = 0.58,
+  sunDy = 0.4
 ) {
   if (b.roofAlpha <= 0.02) return;
 
@@ -1948,16 +1950,25 @@ export function drawBuildingExteriorAndRoof(
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, b.roofAlpha));
 
-  const shX = Math.round(roofLift * 0.58);
-  const shY = Math.round(roofLift * 0.4);
-  ctx.fillStyle = 'rgba(6, 9, 18, 0.34)';
+  const shX = Math.round(roofLift * sunDx);
+  const shY = Math.round(roofLift * sunDy);
+  ctx.fillStyle = `rgba(6, 9, 20, ${0.36 - nightAlpha * 0.14})`;
   ctx.beginPath();
-  ctx.moveTo(px + pw, py - roofLift + 12);
-  ctx.lineTo(px + pw + shX, py - roofLift + 12 + shY);
-  ctx.lineTo(px + pw + shX, py + ph + shY);
-  ctx.lineTo(px + shX, py + ph + shY);
-  ctx.lineTo(px, py + ph);
-  ctx.lineTo(px + pw, py + ph);
+  if (shX >= 0) {
+    ctx.moveTo(px + pw, py - roofLift + 12);
+    ctx.lineTo(px + pw + shX, py - roofLift + 12 + shY);
+    ctx.lineTo(px + pw + shX, py + ph + shY);
+    ctx.lineTo(px + shX, py + ph + shY);
+    ctx.lineTo(px, py + ph);
+    ctx.lineTo(px + pw, py + ph);
+  } else {
+    ctx.moveTo(px, py - roofLift + 12);
+    ctx.lineTo(px + shX, py - roofLift + 12 + shY);
+    ctx.lineTo(px + shX, py + ph + shY);
+    ctx.lineTo(px + pw + shX, py + ph + shY);
+    ctx.lineTo(px + pw, py + ph);
+    ctx.lineTo(px, py + ph);
+  }
   ctx.closePath();
   ctx.fill();
 
@@ -2770,7 +2781,189 @@ function fillRoundBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
   ctx.fill();
 }
 
-export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: number, nightAlpha: number) {
+function resolveVehicleRider(v: Vehicle, driver?: Actor): CharacterAppearance | null {
+  if (driver) {
+    if (driver.appearance) return driver.appearance;
+    return {
+      name: driver.name || 'RIDER',
+      skinColor: driver.bodyColor || '#f1c27d',
+      hairStyle: 'short',
+      hairColor: driver.hairColor || '#1f1612',
+      beard: 'none',
+      expression: 'calm',
+      hat: driver.role === 'cop' || driver.role === 'swat' ? 'cop_hat' : 'none',
+      hatColor: driver.hatColor || '#1e3a8a',
+      mask: 'none',
+      glasses: 'shades',
+      top: 'jacket',
+      topColor: driver.shirtColor || '#3b82c4',
+      armor: driver.role === 'cop' ? 'vest' : 'none',
+      pantsColor: '#1e293b',
+      shoesColor: '#0f172a',
+      hasBackpack: false,
+      scar: false,
+    };
+  }
+  if (!v.aiDriver) return null;
+  const skins = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642'];
+  const jackets = ['#1e293b', '#991b1b', '#0f766e', '#78350f', '#334155'];
+  const helmets = ['#0f172a', '#dc2626', '#facc15', '#38bdf8', '#f8fafc'];
+  return {
+    name: 'RIDER',
+    skinColor: skins[v.id % skins.length],
+    hairStyle: 'short',
+    hairColor: '#1f1612',
+    beard: 'none',
+    expression: 'calm',
+    hat: 'helmet',
+    hatColor: helmets[v.id % helmets.length],
+    mask: 'none',
+    glasses: 'visor',
+    top: 'jacket',
+    topColor: jackets[v.id % jackets.length],
+    armor: 'none',
+    pantsColor: '#1e293b',
+    shoesColor: '#0f172a',
+    hasBackpack: v.id % 3 === 0,
+    scar: false,
+  };
+}
+
+function drawSeatedBikeRider(
+  ctx: CanvasRenderingContext2D,
+  app: CharacterAppearance,
+  bikeLength: number,
+  bikeWidth: number,
+  steer: number,
+  lean: number,
+  worldAngle: number,
+  bounce: number,
+  isBike: boolean
+) {
+  const cos = Math.cos(worldAngle);
+  const sin = Math.sin(worldAngle);
+  // Rider sits slightly aft of handlebars in rotated vehicle space (front = +X)
+  const seatX = isBike ? -2 : 4;
+  const gripX = isBike ? bikeLength / 2 - 10 : bikeLength / 2 - 8;
+  const gripY = isBike ? bikeWidth / 2 + 0.5 : 6.5;
+
+  // Seated legs & riding boots straddling the frame (in vehicle space)
+  if (isBike) {
+    ctx.fillStyle = '#0c0f14';
+    ctx.fillRect(seatX - 2, -6.8 + lean * 0.4, 8, 3.6);
+    ctx.fillRect(seatX - 2, 3.2 + lean * 0.4, 8, 3.6);
+    ctx.fillStyle = app.pantsColor;
+    ctx.fillRect(seatX - 1, -6.2 + lean * 0.4, 6.5, 2.5);
+    ctx.fillRect(seatX - 1, 3.7 + lean * 0.4, 6.5, 2.5);
+    ctx.fillStyle = app.shoesColor;
+    ctx.fillRect(seatX + 3.5, -6.4 + lean * 0.4, 3, 2.8);
+    ctx.fillRect(seatX + 3.5, 3.6 + lean * 0.4, 3, 2.8);
+  }
+
+  // Arms reaching forward onto turning handlebars
+  const barSin = Math.sin(steer * 0.65) * 2.2;
+  ctx.strokeStyle = '#0c0f14';
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(seatX, -4.5 + lean * 0.7);
+  ctx.lineTo(gripX - barSin, -gripY + lean * 0.3);
+  ctx.moveTo(seatX, 4.5 + lean * 0.7);
+  ctx.lineTo(gripX + barSin, gripY + lean * 0.3);
+  ctx.stroke();
+
+  ctx.strokeStyle = app.top === 'tank' ? app.skinColor : app.topColor;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(seatX, -4.5 + lean * 0.7);
+  ctx.lineTo(gripX - barSin, -gripY + lean * 0.3);
+  ctx.moveTo(seatX, 4.5 + lean * 0.7);
+  ctx.lineTo(gripX + barSin, gripY + lean * 0.3);
+  ctx.stroke();
+
+  // Gloves / hands on grips
+  ctx.fillStyle = app.skinColor;
+  ctx.fillRect(gripX - barSin - 1.5, -gripY + lean * 0.3 - 1.5, 3, 3);
+  ctx.fillRect(gripX + barSin - 1.5, gripY + lean * 0.3 - 1.5, 3, 3);
+
+  // Backpack & leaning torso
+  if (app.hasBackpack) {
+    ctx.fillStyle = '#0c0f14';
+    fillRoundBox(ctx, seatX - 7.5, -4.5 + lean * 0.7, 5, 9, 2);
+    ctx.fillStyle = '#334155';
+    fillRoundBox(ctx, seatX - 6.8, -3.8 + lean * 0.7, 3.8, 7.6, 1.5);
+  }
+  ctx.fillStyle = '#0c0f14';
+  fillRoundBox(ctx, seatX - 4.5, -6 + lean * 0.8, 9.5, 12, 3.5);
+  ctx.fillStyle = shadeHex(app.topColor, -20);
+  fillRoundBox(ctx, seatX - 3.6, -5 + lean * 0.8, 7.8, 10, 2.8);
+  ctx.fillStyle = app.topColor;
+  fillRoundBox(ctx, seatX - 2.6, -4.5 + lean * 0.8, 6.2, 9, 2.2);
+
+  // Head / Helmet / Hair upright in 2.5D world-projected offset above bike!
+  const worldHeadX = seatX + 1.5;
+  const worldHeadY = lean;
+  ctx.save();
+  ctx.translate(worldHeadX, worldHeadY);
+  // Undo bike rotation briefly so head draws vertically upright in 2.5D oblique projection!
+  ctx.rotate(-worldAngle);
+  const hx = cos * 1.2;
+  const hy = -9.5 - bounce * 0.3 + sin * 0.8;
+
+  ctx.fillStyle = '#0c0f14';
+  ctx.beginPath();
+  ctx.arc(hx, hy, 5.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = app.skinColor;
+  ctx.beginPath();
+  ctx.arc(hx, hy, 4.7, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (app.hat === 'helmet' || app.hat === 'cop_hat') {
+    ctx.fillStyle = app.hat === 'cop_hat' ? '#1e3a8a' : app.hatColor;
+    ctx.beginPath();
+    ctx.arc(hx, hy - 0.5, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(hx - 2.5, hy - 4, 4, 1.8);
+    // Visor / brim pointing toward riding direction
+    if (sin > -0.65) {
+      ctx.fillStyle = app.hat === 'helmet' ? '#38bdf8' : '#0f172a';
+      ctx.fillRect(hx + cos * 1.5 - 3, hy + sin * 1.4 - 0.5, 6, 2.4);
+    }
+  } else {
+    ctx.fillStyle = app.hairStyle === 'bald' ? app.skinColor : app.hairColor;
+    ctx.fillRect(hx - 4.5, hy - 5, 9, sin < -0.5 ? 9 : 4);
+    if (app.hat === 'cap' || app.hat === 'beanie' || app.hat === 'crown') {
+      ctx.fillStyle = app.hat === 'crown' ? '#facc15' : app.hatColor;
+      ctx.fillRect(hx - 4.5, hy - 5.8, 9, 4.2);
+      if (app.hat === 'cap') {
+        ctx.fillRect(hx + cos * 2.5 - 3.5, hy - 2.5 + sin * 1.4, 7, 2.2);
+      }
+    }
+    if (sin > -0.5) {
+      if (app.glasses !== 'none') {
+        ctx.fillStyle = app.glasses === 'visor' ? '#38bdf8' : '#0f172a';
+        ctx.fillRect(hx + cos * 2.2 - 3.5, hy - 0.8 + sin * 1.2, 7, 2.2);
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(hx + cos * 2.2 - 2.2, hy - 0.5 + sin * 1.2, 1.6, 1.6);
+        ctx.fillRect(hx + cos * 2.2 + 0.8, hy - 0.5 + sin * 1.2, 1.6, 1.6);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+export function drawVehicle(
+  ctx: CanvasRenderingContext2D,
+  v: Vehicle,
+  time: number,
+  nightAlpha: number,
+  driver?: Actor,
+  sunDx = 0.58,
+  sunDy = 0.4
+) {
   const l = v.length;
   const w = v.width;
   const moving = Math.abs(v.speed) > 12;
@@ -2785,6 +2978,8 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: num
   const darkCol = shadeHex(baseCol, -36);
   const topCol = shadeHex(baseCol, 22);
   const damaged = !v.destroyed && v.hp < v.maxHp * 0.55;
+  const shOffX = sunDx * 5.5;
+  const shOffY = sunDy * 5.5 + 2;
 
   // World-space Z-stacked extrusion helper: shifts each layer straight UP (-z) BEFORE rotation!
   const slice = (z: number, fn: () => void) => {
@@ -2805,28 +3000,56 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: num
   };
 
   if (v.type === 'bike') {
+    const lean = Math.max(-1, Math.min(1, steer * 2.2)) * Math.min(1, Math.abs(v.speed) / 210) * 3.2;
+    const riderApp = resolveVehicleRider(v, driver);
+    ctx.save();
+    ctx.translate(v.x + shOffX, v.y + shOffY);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = `rgba(0,0,0,${0.4 - nightAlpha * 0.14})`;
+    fillRoundBox(ctx, -l / 2, -w / 2, l, w, 4);
+    ctx.restore();
+
     slice(0, () => {
-      ctx.fillStyle = 'rgba(0,0,0,0.42)';
-      fillRoundBox(ctx, -l / 2 + 2, -w / 2 + 3, l, w, 4);
-      drawTurningTire(-l / 2 + 4, 0, 10, 7, 0);
-      drawTurningTire(l / 2 - 5, 0, 10, 7, steer * 0.7);
+      drawTurningTire(-l / 2 + 4, 0, 10, 6.5, 0);
+      drawTurningTire(l / 2 - 5, 0, 10, 6.5, steer * 0.7);
     });
     slice(3, () => {
-      ctx.fillStyle = '#090d12'; fillRoundBox(ctx, -l / 2 + 3, -w / 2 + 1, l - 6, w - 2, 4);
-      ctx.fillStyle = baseCol; fillRoundBox(ctx, -l / 2 + 4, -w / 2 + 2, l - 8, w - 4, 3);
+      // Chrome twin exhaust & chassis
+      ctx.fillStyle = '#94a3b8'; ctx.fillRect(-l / 2 + 1, -w / 2 + 1.5, 11, 2);
+      ctx.fillStyle = '#090d12'; fillRoundBox(ctx, -l / 2 + 3, -w / 2 + 1 + lean * 0.25, l - 6, w - 2, 4);
+      ctx.fillStyle = baseCol; fillRoundBox(ctx, -l / 2 + 4, -w / 2 + 2 + lean * 0.25, l - 8, w - 4, 3);
     });
     slice(6, () => {
-      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(l / 2 - 11, -w / 2 - 2, 3, w + 4);
-      ctx.fillStyle = '#111827'; ctx.fillRect(-6, -3.5, 8, 7);
-      ctx.fillStyle = '#38bdf8'; ctx.fillRect(l / 2 - 10, -2.5, 3, 5);
+      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(l / 2 - 11, -w / 2 - 2 + lean * 0.35, 3, w + 4);
+      ctx.fillStyle = '#111827'; ctx.fillRect(-7, -3.5 + lean * 0.3, 9, 7);
+      ctx.fillStyle = '#38bdf8'; ctx.fillRect(l / 2 - 10, -2.5 + lean * 0.35, 3, 5);
+      // Single motorcycle headlight & brake taillight
+      if (!v.destroyed) {
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(l / 2 - 2, -2 + lean * 0.35, 2.5, 4);
+        const braking = Boolean(v.braking || v.speed < -5);
+        ctx.fillStyle = braking ? '#ff4444' : '#991b1b';
+        ctx.fillRect(-l / 2, -2 + lean * 0.25, 2, 4);
+        if (braking) ctx.drawImage(getGlowSprite('rgba(239, 68, 68, 0.34)', 14), -l / 2 - 14, -14);
+      }
     });
+    if (riderApp && !v.destroyed) {
+      slice(7, () => {
+        drawSeatedBikeRider(ctx, riderApp, l, w, steer, lean, v.angle, bounce, true);
+      });
+    }
     return;
   }
 
   if (v.type === 'tuktuk') {
+    const riderApp = resolveVehicleRider(v, driver);
+    ctx.save();
+    ctx.translate(v.x + shOffX, v.y + shOffY);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = `rgba(0,0,0,${0.4 - nightAlpha * 0.14})`;
+    fillRoundBox(ctx, -l / 2, -w / 2, l, w, 5);
+    ctx.restore();
+
     slice(0, () => {
-      ctx.fillStyle = 'rgba(0,0,0,0.42)';
-      fillRoundBox(ctx, -l / 2 + 2, -w / 2 + 4, l, w, 5);
       drawTurningTire(-l / 2 + 6, -w / 2 - 1, 9, 4, 0);
       drawTurningTire(-l / 2 + 6, w / 2 + 1, 9, 4, 0);
       drawTurningTire(l / 2 - 5, 0, 9, 4.5, steer);
@@ -2837,22 +3060,38 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: num
     });
     slice(7, () => {
       ctx.fillStyle = baseCol; fillRoundBox(ctx, -l / 2, -w / 2, l, w, 5);
-      ctx.fillStyle = '#38bdf8'; ctx.fillRect(4, -w / 2 + 4, 6, w - 8);
-      ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(l / 2 - 1, 0, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#38bdf8'; ctx.fillRect(6, -w / 2 + 4, 5, w - 8);
+      if (!v.destroyed) {
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(l / 2 - 1, 0, 3, 0, Math.PI * 2); ctx.fill();
+        const braking = Boolean(v.braking || v.speed < -5);
+        ctx.fillStyle = braking ? '#ff4444' : '#991b1b';
+        ctx.fillRect(-l / 2 - 1, -w / 2 + 3, 2, 4);
+        ctx.fillRect(-l / 2 - 1, w / 2 - 7, 2, 4);
+      }
     });
-    slice(11, () => {
-      ctx.fillStyle = '#f8fafc'; fillRoundBox(ctx, -l / 2 + 2, -w / 2 + 2, l * 0.65, w - 4, 3);
+    if (riderApp && !v.destroyed) {
+      slice(8, () => {
+        drawSeatedBikeRider(ctx, riderApp, l, w, steer, 0, v.angle, bounce, false);
+      });
+    }
+    slice(11.5, () => {
+      ctx.fillStyle = '#f8fafc'; fillRoundBox(ctx, -l / 2 + 2, -w / 2 + 2, l * 0.56, w - 4, 3);
       ctx.fillStyle = baseCol;
-      ctx.fillRect(-l / 2 + 4, -w / 2 + 2, l * 0.58, 3);
-      ctx.fillRect(-l / 2 + 4, w / 2 - 5, l * 0.58, 3);
+      ctx.fillRect(-l / 2 + 4, -w / 2 + 2, l * 0.5, 3);
+      ctx.fillRect(-l / 2 + 4, w / 2 - 5, l * 0.5, 3);
     });
     return;
   }
 
-  // Z=0: Crisp shadow + 4 turning wheels
+  // Z=0: Dynamic sun shadow + 4 turning wheels
+  ctx.save();
+  ctx.translate(v.x + shOffX, v.y + shOffY);
+  ctx.rotate(v.angle);
+  ctx.fillStyle = `rgba(0,0,0,${0.44 - nightAlpha * 0.14})`;
+  fillRoundBox(ctx, -l / 2, -w / 2, l + 1, w + 1, corner);
+  ctx.restore();
+
   slice(0, () => {
-    ctx.fillStyle = 'rgba(0,0,0,0.44)';
-    fillRoundBox(ctx, -l / 2 + 3, -w / 2 + 4, l + 1, w + 1, corner);
     const wheelOff = l / 2 - 11;
     drawTurningTire(-wheelOff, -w / 2 - 1, 11, 4.5, 0);
     drawTurningTire(-wheelOff, w / 2 + 1, 11, 4.5, 0);
@@ -2871,7 +3110,7 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: num
     ctx.fillRect(-l / 2, -w / 2 + 3, 2.5, w - 6);
   });
 
-  // Z=4.5: Shaded lower door body + headlights + taillights
+  // Z=4.5: Shaded lower door body + headlights + taillights (volumetric cones handled by engine lighting shader!)
   slice(4.5, () => {
     ctx.fillStyle = '#0b0f14';
     ctx.fillRect(6, -w / 2 - 3, 4, 3);
@@ -2889,12 +3128,6 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, v: Vehicle, time: num
     ctx.fillRect(-l / 2 - 1, w / 2 - 8.5, 2.5, 5);
     if (braking && !v.destroyed) {
       ctx.drawImage(getGlowSprite('rgba(239, 68, 68, 0.35)', 16), -l / 2 - 16, -16);
-    }
-    if (nightAlpha > 0.16 && !v.destroyed) {
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.16)';
-      ctx.beginPath();
-      ctx.moveTo(l / 2, -w / 2 + 4); ctx.lineTo(l / 2 + 140, -44); ctx.lineTo(l / 2 + 140, 44); ctx.lineTo(l / 2, w / 2 - 4);
-      ctx.fill();
     }
   });
 

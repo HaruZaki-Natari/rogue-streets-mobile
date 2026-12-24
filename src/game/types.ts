@@ -432,6 +432,10 @@ export interface Vehicle {
   smokeTimer: number;
   destroyed: boolean;
   isArmoredLoot?: boolean;
+  prevX?: number;
+  prevY?: number;
+  prevAngle?: number;
+  driftSlip?: number;
 }
 
 export interface Projectile {
@@ -480,6 +484,16 @@ export interface Decal {
   angle: number;
   color: string;
   alpha: number;
+}
+
+export interface TireTrack {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  width: number;
+  alpha: number;
+  color: string;
 }
 
 export interface FloatingText {

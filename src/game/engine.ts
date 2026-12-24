@@ -423,10 +423,23 @@ export class GameEngine {
       return false;
     }) || this.buildings[1];
     const atmSt = this.stations.find((s) => s.type === 'black_market') || this.stations[0];
+    const chopSt = this.stations.find((s) => s.type === 'chop_shop');
+    const foundryBld = this.buildings.find((b) => b.name.includes('FOUNDRY')) || this.buildings.find((b) => b.kind === 'warehouse');
+    let timberTx = 34;
+    let timberTy = 65;
+    for (let y = 0; y < WORLD_H; y++) {
+      for (let x = 0; x < WORLD_W; x++) {
+        if (this.tiles[y]?.[x]?.prop === 'timber_pile' && y < WORLD_H * 0.5) {
+          timberTx = x;
+          timberTy = y;
+          break;
+        }
+      }
+    }
     const courierTarget = this.pickRandom(this.buildings.filter((b) => b.kind !== 'warehouse')) || this.buildings[0];
 
-    const bX = Math.max(220, Math.min((WORLD_W - 8) * TILE_SIZE, this.player.x + (Math.random() < 0.5 ? 1 : -1) * (320 + Math.random() * 480)));
-    const bY = Math.max(220, Math.min(138 * TILE_SIZE, this.player.y + (Math.random() < 0.5 ? 1 : -1) * (260 + Math.random() * 420)));
+    const bX = Math.max(220, Math.min((WORLD_W - 8) * TILE_SIZE, this.player.x + (Math.random() < 0.5 ? 1 : -1) * (320 + Math.random() * 540)));
+    const bY = Math.max(220, Math.min(Math.floor(WORLD_H * 0.72) * TILE_SIZE, this.player.y + (Math.random() < 0.5 ? 1 : -1) * (280 + Math.random() * 460)));
     const bountyName = this.pickRandom(['VEX', 'ROOK', 'VIPER', 'KRAKEN', 'DUKE', 'RAZOR', 'JAX', 'NOVA']);
     const uid = () => `${Date.now()}_${Math.floor(Math.random() * 9999)}`;
 
@@ -442,8 +455,8 @@ export class GameEngine {
         target: 4,
         rewardCash: 195,
         rewardRep: 12,
-        targetX: 25 * TILE_SIZE + 16,
-        targetY: 47 * TILE_SIZE + 16,
+        targetX: timberTx * TILE_SIZE + 16,
+        targetY: timberTy * TILE_SIZE + 16,
         completed: false,
       },
       {
@@ -457,8 +470,8 @@ export class GameEngine {
         target: 1,
         rewardCash: 175,
         rewardRep: 10,
-        targetX: 220 * TILE_SIZE + 16,
-        targetY: 145 * TILE_SIZE + 16,
+        targetX: foundryBld ? (foundryBld.tx + foundryBld.tw / 2) * TILE_SIZE : 323 * TILE_SIZE + 16,
+        targetY: foundryBld ? (foundryBld.ty + foundryBld.th / 2) * TILE_SIZE : 209 * TILE_SIZE + 16,
         completed: false,
       },
       {
@@ -472,8 +485,8 @@ export class GameEngine {
         target: 1,
         rewardCash: 160,
         rewardRep: 10,
-        targetX: courierTarget ? courierTarget.doorTx * TILE_SIZE + 16 : 148 * TILE_SIZE,
-        targetY: courierTarget ? (courierTarget.doorTy + 1) * TILE_SIZE + 16 : 102 * TILE_SIZE,
+        targetX: courierTarget ? courierTarget.doorTx * TILE_SIZE + 16 : Math.floor(WORLD_W * 0.47) * TILE_SIZE,
+        targetY: courierTarget ? (courierTarget.doorTy + 1) * TILE_SIZE + 16 : Math.floor(WORLD_H * 0.475) * TILE_SIZE,
         completed: false,
       },
       {
@@ -503,8 +516,8 @@ export class GameEngine {
         target: 1,
         rewardCash: 270,
         rewardRep: -6,
-        targetX: 107 * TILE_SIZE + 16,
-        targetY: 151 * TILE_SIZE + 16,
+        targetX: atmSt ? atmSt.x : 140 * TILE_SIZE + 16,
+        targetY: atmSt ? atmSt.y : 210 * TILE_SIZE + 16,
         completed: false,
       },
       {
@@ -518,8 +531,8 @@ export class GameEngine {
         target: 1,
         rewardCash: 290,
         rewardRep: -8,
-        targetX: 88 * TILE_SIZE + 16,
-        targetY: 154 * TILE_SIZE + 16,
+        targetX: chopSt ? chopSt.x : 122 * TILE_SIZE + 16,
+        targetY: chopSt ? chopSt.y : 210 * TILE_SIZE + 16,
         completed: false,
       },
       {
@@ -1234,7 +1247,7 @@ export class GameEngine {
           target.knockVx = Math.cos(kbAng) * kbPower;
           target.knockVy = Math.sin(kbAng) * kbPower;
           target.knockTimer = 0.42;
-          target.knockWallBreak = true;
+          target.knockWallBreak = (p.lungeWallBreak ?? false) || (p.chargeRatio ?? 0) >= 0.48;
           this.trainStat('str', 0.2);
           if (target.faction === 'citizen' || target.faction === 'cop') {
             this.reportCrime(target.x, target.y, target.faction === 'cop' ? 2 : 1);
@@ -1252,10 +1265,10 @@ export class GameEngine {
     // Streets of Rogue 1 & 2 Authentic Melee Hold -> Drag Aim -> Release Strike!
     if (holdingMelee) {
       this.aimLockTimer = 0.28;
-      this.meleeCharge = Math.min(1, this.meleeCharge + dt * 1.45);
+      this.meleeCharge = Math.min(1, this.meleeCharge + dt * 1.25);
     } else if (this.wasChargeHeld) {
       this.aimLockTimer = 0.36;
-      const releaseCharge = this.meleeCharge >= 0.22 ? this.meleeCharge : 0;
+      const releaseCharge = this.meleeCharge >= 0.24 ? this.meleeCharge : 0;
       this.performMelee(p, meleeId, releaseCharge);
       this.meleeCharge = 0;
     } else {
@@ -1282,11 +1295,20 @@ export class GameEngine {
   }
 
   private performMelee(a: Actor, weaponId: WeaponId, charge = 0) {
-    if (a.meleeCooldown > 0 && charge < 0.22) return;
+    if (a.meleeCooldown > 0 && charge < 0.24) return;
     const w = WEAPONS[weaponId];
-    const isPowerSmash = charge >= 0.22;
-    a.meleeCooldown = isPowerSmash ? 0.3 : 1 / w.fireRate;
-    a.swingTimer = isPowerSmash ? 0.25 : 0.14;
+    const wantsCharge = charge >= 0.24;
+    const hasStamina = !a.isPlayer || this.energy >= 12;
+    const isPowerSmash = wantsCharge && hasStamina;
+    if (a.isPlayer && isPowerSmash) {
+      const staminaCost = Math.min(this.energy, 10 + Math.round(charge * 16));
+      this.energy = Math.max(0, this.energy - staminaCost);
+    } else if (a.isPlayer && wantsCharge && !hasStamina) {
+      this.floatText(a.x, a.y - 20, 'LOW STAMINA', '#94a3b8');
+    }
+
+    a.meleeCooldown = isPowerSmash ? 0.36 : 1 / w.fireRate;
+    a.swingTimer = isPowerSmash ? 0.26 : 0.14;
     if (weaponId === 'fists') {
       if (a.isPlayer) {
         a.punchHand = this.punchHand;
@@ -1300,23 +1322,32 @@ export class GameEngine {
 
     const strMult = a.isPlayer ? 1 + (this.stats.str - 5) * 0.06 : 1;
     const lvMult = a.isPlayer ? 1 + (this.weaponLevel - 1) * 0.16 : 1;
-    const chargeMult = isPowerSmash ? 1.35 + charge * 1.4 : 1;
+    const chargeMult = isPowerSmash ? 1.25 + charge * 1.15 : wantsCharge ? 1.12 : 1;
     const dmg = w.damage * strMult * lvMult * chargeMult;
-    const reach = w.range + (isPowerSmash ? 24 : 0);
+    const reach = w.range + (isPowerSmash ? (weaponId === 'katana' ? 30 : 22) : 0);
     const hx = a.x + Math.cos(a.angle) * (reach * 0.65);
     const hy = a.y + Math.sin(a.angle) * (reach * 0.65);
 
+    const canWallBreak =
+      isPowerSmash &&
+      (weaponId === 'pipe' || weaponId === 'bat'
+        ? charge >= 0.35
+        : weaponId === 'katana'
+          ? charge >= 0.55
+          : charge >= 0.68 || (a.isPlayer && this.stats.str >= 7));
+
     if (isPowerSmash && a.isPlayer) {
       // Forward physics dash-lunge along aimed vector!
-      const lungeSpeed = 280 + charge * 320;
+      const baseLunge = weaponId === 'katana' ? 330 : 270;
+      const lungeSpeed = baseLunge + charge * 300;
       a.lungeVx = Math.cos(a.angle) * lungeSpeed;
       a.lungeVy = Math.sin(a.angle) * lungeSpeed;
-      a.lungeTimer = 0.15;
+      a.lungeTimer = weaponId === 'katana' ? 0.17 : 0.15;
       a.lungeDmg = dmg;
       a.lungeReach = reach;
-      a.lungeWallBreak = true;
+      a.lungeWallBreak = canWallBreak;
       a.lungeHitSet = new Set<number>();
-      this.shake = Math.min(14, this.shake + 6.5);
+      this.shake = Math.min(14, this.shake + (charge >= 0.8 ? 7 : 5));
       this.spawnParticles(a.x, a.y, '#facc15', 10, 150);
       this.floatText(hx, hy - 18, charge >= 0.85 ? 'MAX LUNGE!' : 'POWER LUNGE!', '#facc15');
     }
@@ -1341,11 +1372,11 @@ export class GameEngine {
         a.lungeHitSet?.add(target.id);
         this.damageActor(target, dmg, a);
         const kbAng = Math.atan2(target.y - a.y, target.x - a.x);
-        const kbPower = isPowerSmash ? 340 + charge * 260 : 120;
+        const kbPower = isPowerSmash ? 320 + charge * 250 : 120;
         target.knockVx = Math.cos(kbAng) * kbPower;
         target.knockVy = Math.sin(kbAng) * kbPower;
-        target.knockTimer = isPowerSmash ? 0.42 : 0.14;
-        target.knockWallBreak = isPowerSmash;
+        target.knockTimer = isPowerSmash ? 0.4 : 0.14;
+        target.knockWallBreak = isPowerSmash && (charge >= 0.45 || weaponId === 'bat' || weaponId === 'pipe');
         if (a.isPlayer) {
           this.trainStat('str', isPowerSmash ? 0.2 : 0.12);
           if (target.faction === 'citizen' || target.faction === 'cop') {
@@ -1977,8 +2008,8 @@ export class GameEngine {
         v.x = 6 * TILE_SIZE;
       }
       if (v.y < 96) {
-        v.y = 176 * TILE_SIZE;
-      } else if (v.y > 177 * TILE_SIZE) {
+        v.y = (WORLD_H - 64) * TILE_SIZE;
+      } else if (v.y > (WORLD_H - 62) * TILE_SIZE) {
         v.y = 5 * TILE_SIZE;
       }
     }
@@ -2910,10 +2941,11 @@ export class GameEngine {
       }
     }
 
-    // Chop Shop vehicle selloff when player drives a stolen vehicle into Rusty Chop Shop bay (tx 88, ty 154)
+    // Chop Shop vehicle selloff when player drives a stolen vehicle into Rusty Chop Shop bay
     if (this.player.vehicleId !== null) {
+      const chopSt = this.stations.find((s) => s.type === 'chop_shop');
       const v = this.vehicles.find((veh) => veh.id === this.player.vehicleId);
-      if (v && Math.hypot(v.x - 88 * TILE_SIZE, v.y - 154 * TILE_SIZE) < 88 && Math.abs(v.speed) < 55) {
+      if (v && chopSt && Math.hypot(v.x - chopSt.x, v.y - chopSt.y) < 110 && Math.abs(v.speed) < 55) {
         const hasChopQuest = this.sideQuests.some((q) => !q.completed && q.type === 'chop_car');
         if (v.stolen || hasChopQuest) {
           this.exitVehicle(this.player, v);

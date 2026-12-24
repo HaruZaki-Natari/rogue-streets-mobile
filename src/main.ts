@@ -34,7 +34,16 @@ let showFps = false;
 let draftAppearance: CharacterAppearance = { ...DEFAULT_APPEARANCE };
 let latestHud: HudSnapshot | null = null;
 let lastHotbarKey = '';
-const PREVIEW_ANGLES = [Math.PI / 2, 0, -Math.PI / 2, Math.PI];
+const PREVIEW_ANGLES = [
+  Math.PI / 2,
+  Math.PI * 0.25,
+  0,
+  -Math.PI * 0.25,
+  -Math.PI / 2,
+  -Math.PI * 0.75,
+  Math.PI,
+  Math.PI * 0.75,
+];
 let previewAngleIdx = 0;
 
 // Inline SVG pixel weapon silhouettes for crisp square weapon slots

@@ -30,13 +30,9 @@ import {
   WeaponId,
 } from './types';
 
-// Main arterial avenues across the unified 320x220 mega world
-export const H_ROADS = [54, 88, 138, 174];
-export const V_ROADS = [74, 140, 208, 256];
-
-// Secondary inner-city avenues
-const H_MINOR_ROADS = [114];
-const V_MINOR_ROADS = [174];
+// Main arterial avenues across the 480x320 mega world
+export const H_ROADS = [78, 130, 200, 254];
+export const V_ROADS = [110, 210, 312, 388];
 
 class PRNG {
   private s: number;
@@ -79,42 +75,42 @@ const SHIRT_COLORS = ['#e8483c', '#3b82c4', '#2ea043', '#f5a623', '#8b5cf6', '#f
 const PANTS_COLORS = ['#1e293b', '#334155', '#3f3f46', '#1e3a8a', '#422006'];
 
 function coastY(tx: number): number {
-  if (tx >= 190) {
-    // Harbor basin starts cleanly around ty = 178
-    return 178 + Math.round(Math.sin(tx * 0.14) * 1.5);
+  if (tx >= 286) {
+    // Deep cargo harbor basin along SE coast
+    return 260 + Math.round(Math.sin(tx * 0.1) * 1.5);
   }
-  // Organic undulating beach bay along south coast
-  const wave = Math.sin(tx * 0.045) * 4.5 + Math.cos(tx * 0.11) * 2.2;
-  return Math.round(189 + wave);
+  // Organic undulating Sunset Bayshore along south coast
+  const wave = Math.sin(tx * 0.032) * 5.2 + Math.cos(tx * 0.09) * 2.4;
+  return Math.round(274 + wave);
 }
 
 function westCoastX(ty: number): number {
-  if (ty < 64) return 0;
-  return Math.max(0, Math.round(9 + Math.sin(ty * 0.08) * 3.5 + Math.cos(ty * 0.17) * 1.8));
+  if (ty < 92) return 0;
+  return Math.max(0, Math.round(14 + Math.sin(ty * 0.06) * 4.2 + Math.cos(ty * 0.13) * 2.0));
 }
 
 function riverCenterX(ty: number): number {
-  // Scenic winding river flowing south from Timberwood Lake (34, 30) to Sunset Bayshore (~66, 188)
-  return Math.round(52 + Math.sin(ty * 0.065) * 9 + Math.cos(ty * 0.13) * 4);
+  // Scenic winding river from Timberwood Forest Lake (~48, 34) down to Sunset Bayshore (~54, 274)
+  return Math.round(52 + Math.sin(ty * 0.048) * 8 + Math.cos(ty * 0.11) * 3);
 }
 
 function districtFor(tx: number, ty: number): DistrictType {
-  if (ty >= 180) {
-    return tx >= 186 ? 'port' : 'beach';
+  if (ty >= 262) {
+    return tx >= 284 ? 'port' : 'beach';
   }
-  if (ty >= 138) {
-    return tx >= 186 ? (ty >= 158 ? 'port' : 'industrial') : 'slums';
+  if (ty >= 200) {
+    return tx >= 284 ? (ty >= 230 ? 'port' : 'industrial') : 'slums';
   }
-  if (ty <= 53) {
-    if (tx <= 73) return 'forest';
-    if (tx <= 139) return 'central_park';
-    if (tx <= 198) return 'military';
+  if (ty <= 77) {
+    if (tx <= 109) return 'forest';
+    if (tx <= 209) return 'central_park';
+    if (tx <= 311) return 'military';
     return 'suburbs';
   }
-  // Middle band: ty 54..137
-  if (tx <= 73) return 'rich_hills';
-  if (tx >= 209) return 'airport';
-  if (tx >= 142 && tx <= 172 && ty >= 60 && ty <= 86) return 'city_hall';
+  // Middle band: ty 78..199
+  if (tx <= 109) return 'rich_hills';
+  if (tx >= 314) return 'airport';
+  if (tx >= 214 && tx <= 260 && ty >= 82 && ty <= 128) return 'city_hall';
   return 'downtown';
 }
 
@@ -133,16 +129,16 @@ function isMainRoadV(tx: number): boolean {
 }
 
 function isMinorRoadH(ty: number, tx: number): boolean {
-  for (const r of H_MINOR_ROADS) {
-    if ((ty === r || ty === r + 1) && tx >= 76 && tx <= 207) return true;
-  }
+  if ((ty === 164 || ty === 165) && tx >= 112 && tx <= 311) return true; // Downtown mid-street
+  if ((ty === 226 || ty === 227) && tx >= 112 && tx <= 282) return true; // Trenches inner alley
+  if ((ty === 40 || ty === 41) && tx >= 314 && tx <= 474) return true; // Suburbs northern street
   return false;
 }
 
 function isMinorRoadV(tx: number, ty: number): boolean {
-  for (const r of V_MINOR_ROADS) {
-    if ((tx === r || tx === r + 1) && ty >= 56 && ty <= 137) return true;
-  }
+  if ((tx === 160 || tx === 161) && ty >= 80 && ty <= 199) return true; // Downtown West avenue
+  if ((tx === 262 || tx === 263) && ty >= 80 && ty <= 199) return true; // Downtown East avenue
+  if ((tx === 428 || tx === 429) && ty >= 8 && ty <= 77) return true; // Suburbs East street
   return false;
 }
 
@@ -237,7 +233,7 @@ export function generateWorld(seed: number): WorldResult {
     t.isDoorOpen = false;
   };
 
-  // 1. BASE TERRAIN & BIOMES (320 x 220)
+  // 1. BASE TERRAIN & BIOMES (480 x 320)
   for (let ty = 0; ty < WORLD_H; ty++) {
     const row: Tile[] = [];
     for (let tx = 0; tx < WORLD_W; tx++) {
@@ -264,7 +260,7 @@ export function generateWorld(seed: number): WorldResult {
       } else if (dist === 'port') {
         ground = 'floor_concrete';
       } else if (dist === 'beach') {
-        ground = ty >= 178 ? 'sand' : 'grass';
+        ground = ty >= 260 ? 'sand' : 'grass';
       }
 
       // Ocean coastlines
@@ -272,14 +268,14 @@ export function generateWorld(seed: number): WorldResult {
       const wx = westCoastX(ty);
       if (ty >= cy || tx < wx) {
         ground = 'water';
-      } else if (ty >= cy - 5 && tx < 188) {
+      } else if (ty >= cy - 6 && tx < 284) {
         ground = 'sand';
-      } else if (tx >= wx && tx <= wx + 3 && ty >= 64) {
+      } else if (tx >= wx && tx <= wx + 3 && ty >= 92) {
         ground = 'sand';
       }
 
       // Organic scenic river from north forest lake down into bay
-      if (ty >= 24 && ty < cy - 1 && tx >= 20 && tx <= 82) {
+      if (ty >= 34 && ty < cy - 1 && tx >= 34 && tx <= 74) {
         const rcx = riverCenterX(ty);
         if (Math.abs(tx - rcx) <= 2) {
           ground = 'water';
@@ -288,13 +284,18 @@ export function generateWorld(seed: number): WorldResult {
         }
       }
 
-      // Timberwood Forest Lake (tx: 24..38, ty: 20..30)
-      if (Math.hypot((tx - 31) / 8, (ty - 25) / 5.5) <= 1.0) {
+      // Timberwood Forest Lake (tx: 37..59, ty: 27..41)
+      if (Math.hypot((tx - 48) / 11, (ty - 34) / 7) <= 1.0) {
         ground = 'water';
       }
 
-      // Botanical Central Park Duck Pond (tx: 94..116, ty: 20..32)
-      if (Math.hypot((tx - 105) / 11, (ty - 26) / 6.2) <= 1.0) {
+      // Botanical Central Park Swan Lake (tx: 142..174, ty: 29..47)
+      if (Math.hypot((tx - 158) / 16, (ty - 38) / 9) <= 1.0) {
+        ground = 'water';
+      }
+
+      // Maplewood Suburbs Reflection Pond (tx: 351..365, ty: 54..62)
+      if (Math.hypot((tx - 358) / 7, (ty - 58) / 4.2) <= 1.0) {
         ground = 'water';
       }
 
@@ -312,7 +313,7 @@ export function generateWorld(seed: number): WorldResult {
     tiles.push(row);
   }
 
-  // 2. ARTERIAL HIGHWAYS, STREETS, BRIDGES, RUNWAY & FREIGHT RAIL
+  // 2. ARTERIAL HIGHWAYS, STREETS, BRIDGES, TWIN RUNWAYS & FREIGHT RAIL
   for (let ty = 0; ty < WORLD_H; ty++) {
     for (let tx = 0; tx < WORLD_W; tx++) {
       const cy = coastY(tx);
@@ -327,13 +328,13 @@ export function generateWorld(seed: number): WorldResult {
           tiles[ty][tx].ground = 'bridge';
           tiles[ty][tx].solid = false;
         } else if (rh && rv) {
-          const isHwy = ty === 54 || ty === 55 || ty === 138 || ty === 139 || tx === 74 || tx === 75 || tx === 208 || tx === 209;
+          const isHwy = ty === 78 || ty === 79 || ty === 200 || ty === 201 || tx === 110 || tx === 111 || tx === 312 || tx === 313;
           tiles[ty][tx].ground = isHwy ? 'highway_x' : 'road_x';
         } else if (rh) {
-          const isHwy = ty === 54 || ty === 55 || ty === 138 || ty === 139;
+          const isHwy = ty === 78 || ty === 79 || ty === 200 || ty === 201;
           tiles[ty][tx].ground = isHwy ? 'highway_h' : 'road_h';
         } else {
-          const isHwy = tx === 74 || tx === 75 || tx === 208 || tx === 209;
+          const isHwy = tx === 110 || tx === 111 || tx === 312 || tx === 313;
           tiles[ty][tx].ground = isHwy ? 'highway_v' : 'road_v';
         }
         tiles[ty][tx].solid = false;
@@ -360,65 +361,68 @@ export function generateWorld(seed: number): WorldResult {
   }
 
   // Winding park cobble path & forest dirt hiking trail
-  for (let tx = 78; tx <= 136; tx++) {
-    const py = Math.round(37 + Math.sin(tx * 0.14) * 3.5);
+  for (let tx = 116; tx <= 204; tx++) {
+    const py = Math.round(54 + Math.sin(tx * 0.11) * 4.2);
     for (let dy = 0; dy <= 1; dy++) {
       if (tiles[py + dy]?.[tx] && tiles[py + dy][tx].ground !== 'water') {
         tiles[py + dy][tx].ground = 'cobble';
       }
     }
   }
-  for (let tx = 14; tx <= 70; tx++) {
-    const py = Math.round(38 + Math.cos(tx * 0.11) * 4.2);
+  for (let tx = 16; tx <= 104; tx++) {
+    const py = Math.round(58 + Math.cos(tx * 0.085) * 4.8);
     if (tiles[py]?.[tx] && tiles[py][tx].ground !== 'water') {
       tiles[py][tx].ground = 'dirt';
     }
   }
 
-  // Skyway Airfield Runway (tx: 218..310, ty: 78..85)
-  for (let ty = 78; ty <= 85; ty++) {
-    for (let tx = 218; tx <= 310; tx++) {
-      if (tiles[ty]?.[tx]) {
-        const isCenter = ty === 81 || ty === 82;
-        tiles[ty][tx].ground = isCenter && tx % 4 < 2 ? 'runway_mark' : 'runway_h';
-        tiles[ty][tx].solid = false;
+  // Skyway Airfield Twin Runways (preserve E-W crossing at V_388)
+  for (const [ry1, ry2, rx1, rx2] of [[112, 119, 324, 470], [150, 157, 330, 466]] as const) {
+    const midY = Math.floor((ry1 + ry2) / 2);
+    for (let ty = ry1; ty <= ry2; ty++) {
+      for (let tx = rx1; tx <= rx2; tx++) {
+        if (tiles[ty]?.[tx] && !isMainRoadV(tx)) {
+          const isCenter = ty === midY || ty === midY + 1;
+          tiles[ty][tx].ground = isCenter && tx % 4 < 2 ? 'runway_mark' : 'runway_h';
+          tiles[ty][tx].solid = false;
+        }
       }
     }
   }
-  occupiedRects.push({ x1: 216, y1: 75, x2: 312, y2: 87 });
+  occupiedRects.push({ x1: 322, y1: 110, x2: 472, y2: 121 });
+  occupiedRects.push({ x1: 328, y1: 148, x2: 468, y2: 159 });
 
-  // Industrial & Port Freight Rail Line (ty: 152..153, tx: 186..314)
-  for (let tx = 186; tx <= 314; tx++) {
-    for (let ty = 152; ty <= 153; ty++) {
+  // Industrial & Port Freight Rail Line (ty: 222..223, tx: 284..475)
+  for (let tx = 284; tx <= 475; tx++) {
+    for (let ty = 222; ty <= 223; ty++) {
       if (tiles[ty]?.[tx] && !isMainRoadV(tx)) {
         tiles[ty][tx].ground = 'rail_h';
         tiles[ty][tx].solid = false;
       }
     }
   }
-  occupiedRects.push({ x1: 186, y1: 150, x2: 315, y2: 155 });
+  occupiedRects.push({ x1: 284, y1: 220, x2: 476, y2: 225 });
 
-  // Downtown Central Grand Brick Plaza (tx: 144..164, ty: 94..111)
-  for (let ty = 94; ty <= 111; ty++) {
-    for (let tx = 144; tx <= 164; tx++) {
+  // Downtown Central Grand Brick Plaza (tx: 218..252, ty: 138..160)
+  for (let ty = 138; ty <= 160; ty++) {
+    for (let tx = 218; tx <= 252; tx++) {
       if (tiles[ty]?.[tx] && !isAnyRoad(tx, ty)) {
         tiles[ty][tx].ground = 'brick_plaza';
         tiles[ty][tx].solid = false;
       }
     }
   }
-  // Reserve plaza core around spawn (148, 106) and downtown metro (148, 100)
-  occupiedRects.push({ x1: 144, y1: 94, x2: 164, y2: 111 });
+  occupiedRects.push({ x1: 217, y1: 137, x2: 253, y2: 161 });
 
-  // Sunset Bayshore Boardwalk Pier & West Coast Yacht Piers
-  for (let tx = 96; tx <= 160; tx++) {
-    if (tiles[185]?.[tx] && tiles[185][tx].ground !== 'water') {
-      tiles[185][tx].ground = 'wood_dock';
-      tiles[186][tx].ground = 'wood_dock';
+  // Sunset Bayshore Boardwalk & 3 Ocean Piers + Cliffside Heights West Coast Piers
+  for (let tx = 132; tx <= 246; tx++) {
+    if (tiles[268]?.[tx] && tiles[268][tx].ground !== 'water') {
+      tiles[268][tx].ground = 'wood_dock';
+      tiles[269][tx].ground = 'wood_dock';
     }
   }
-  for (const px of [108, 146]) {
-    for (let py = 187; py <= 203; py++) {
+  for (const px of [148, 194, 232]) {
+    for (let py = 270; py <= 294; py++) {
       for (let dx = 0; dx <= 2; dx++) {
         if (tiles[py]?.[px + dx]) {
           tiles[py][px + dx].ground = 'wood_dock';
@@ -427,10 +431,9 @@ export function generateWorld(seed: number): WorldResult {
       }
     }
   }
-  // Cliffside Heights western ocean piers
-  for (const py of [82, 118]) {
+  for (const py of [98, 136, 174]) {
     const startX = Math.max(4, westCoastX(py) - 1);
-    for (let px = Math.max(2, startX - 9); px <= startX + 3; px++) {
+    for (let px = Math.max(2, startX - 10); px <= startX + 3; px++) {
       for (let dy = 0; dy <= 1; dy++) {
         if (tiles[py + dy]?.[px]) {
           tiles[py + dy][px].ground = 'wood_dock';
@@ -440,17 +443,18 @@ export function generateWorld(seed: number): WorldResult {
     }
   }
 
-  // Harbor shipping piers protruding into Mega Cargo Port bay (ty: 178..208)
-  for (const quayX of [200, 240, 282]) {
-    for (let py = 176; py <= 206; py++) {
-      for (let qx = quayX; qx < quayX + 12; qx++) {
+  // 4 Mega Harbor Quays protruding into Mega Cargo Port bay (ty: 258..304)
+  const harborQuays = [300, 344, 396, 442];
+  for (const quayX of harborQuays) {
+    for (let py = 257; py <= 304; py++) {
+      for (let qx = quayX; qx < quayX + 14; qx++) {
         if (tiles[py]?.[qx]) {
-          tiles[py][qx].ground = py > 202 ? 'wood_dock' : 'floor_concrete';
+          tiles[py][qx].ground = py > 299 ? 'wood_dock' : 'floor_concrete';
           tiles[py][qx].solid = false;
         }
       }
     }
-    occupiedRects.push({ x1: quayX - 1, y1: 175, x2: quayX + 13, y2: 207 });
+    occupiedRects.push({ x1: quayX - 1, y1: 256, x2: quayX + 15, y2: 305 });
   }
 
   // Helper: Spawn an Actor cleanly
@@ -483,7 +487,7 @@ export function generateWorld(seed: number): WorldResult {
     const skin = SKIN_TONES[rng.range(0, SKIN_TONES.length - 1)];
     const shirt = opts?.appearance?.topColor ?? SHIRT_COLORS[rng.range(0, SHIRT_COLORS.length - 1)];
     const hatColor = opts?.appearance?.hatColor ?? SHIRT_COLORS[rng.range(0, SHIRT_COLORS.length - 1)];
-    const baseHp = opts?.hp ?? (role === 'boss' as never || opts?.isBoss ? 520 : role === 'swat' ? 140 : role === 'cop' || role === 'guard' ? 95 : role === 'gang' ? 78 : 55);
+    const baseHp = opts?.hp ?? (role === ('boss' as never) || opts?.isBoss ? 520 : role === 'swat' ? 140 : role === 'cop' || role === 'guard' ? 95 : role === 'gang' ? 78 : 55);
 
     const a: Actor = {
       id: nextActorId++,
@@ -601,7 +605,6 @@ export function generateWorld(seed: number): WorldResult {
     const wallProp: PropType = opts.wallProp ?? (opts.kind === 'slum_shack' ? 'wood_wall' : opts.kind === 'warehouse' || opts.kind === 'police' ? 'steel_wall' : 'brick_wall');
     const baseFloor: GroundType = opts.floorGround ?? (opts.interiorPreset === 'diner' ? 'floor_diner' : opts.interiorPreset === 'house' || opts.interiorPreset === 'mansion' ? 'floor_wood' : opts.interiorPreset === 'warehouse' || opts.interiorPreset === 'chop_shop' ? 'floor_concrete' : opts.interiorPreset === 'city_hall' || opts.interiorPreset === 'bank' ? 'floor_carpet' : 'floor_tile');
 
-    // Fill exterior perimeter & interior floors
     for (let y = ty; y < ty + th; y++) {
       for (let x = tx; x < tx + tw; x++) {
         const isEdge = y === ty || y === ty + th - 1 || x === tx || x === tx + tw - 1;
@@ -618,7 +621,6 @@ export function generateWorld(seed: number): WorldResult {
       }
     }
 
-    // Ensure tile right outside door is clear sidewalk/dirt
     const outsideTy = opts.doorSide === 'north' ? doorTy - 1 : doorTy + 1;
     if (tiles[outsideTy]?.[doorTx]) {
       tiles[outsideTy][doorTx].prop = 'none';
@@ -629,12 +631,10 @@ export function generateWorld(seed: number): WorldResult {
       }
     }
 
-    // Multi-room partitions + rich interior furnishing (Streets of Rogue 2 style!)
     const splitX = tx + Math.floor(tw * 0.52);
     const splitY = ty + Math.floor(th * 0.5);
 
     if (opts.interiorPreset === 'house' || opts.interiorPreset === 'mansion') {
-      // Multi-room interior: living room + kitchen + bathroom + bedroom
       if (tw >= 9 && th >= 8) {
         for (let y = ty + 1; y < ty + th - 1; y++) {
           if (y !== ty + 2 && y !== ty + th - 3) {
@@ -643,7 +643,6 @@ export function generateWorld(seed: number): WorldResult {
             setTile(splitX, y, baseFloor, 'door', bid);
           }
         }
-        // Bathroom corner (top-right)
         for (let by = ty + 1; by < splitY; by++) {
           for (let bx = splitX + 1; bx < tx + tw - 1; bx++) {
             setTile(bx, by, 'floor_bath', 'none', bid);
@@ -655,12 +654,10 @@ export function generateWorld(seed: number): WorldResult {
         setProp(tx + tw - 2, ty + 1, 'bathtub');
         setProp(splitX + 1, ty + 1, 'toilet');
 
-        // Bedroom (bottom-right)
         setProp(tx + tw - 2, ty + th - 2, 'bed');
         setProp(splitX + 1, ty + th - 2, 'wardrobe');
         setProp(tx + tw - 3, ty + th - 2, 'rug');
 
-        // Kitchen + Living Room (left side)
         setProp(tx + 1, ty + 1, 'fridge');
         setProp(tx + 2, ty + 1, 'stove');
         setProp(tx + 3, ty + 1, 'dining_set');
@@ -673,14 +670,12 @@ export function generateWorld(seed: number): WorldResult {
         setProp(tx + 1, ty + th - 2, 'sofa');
         setProp(tx + tw - 2, ty + th - 2, 'tv_stand');
       }
-      // Exterior house accents
       if (!tiles[outsideTy]?.[tx + 1]?.solid) setProp(tx + 1, outsideTy, 'mailbox');
       if (!tiles[outsideTy]?.[tx + tw - 2]?.solid) setProp(tx + tw - 2, outsideTy, 'wheelie_bin');
       if (opts.interiorPreset === 'mansion' && !tiles[outsideTy]?.[tx]?.solid) {
         setProp(tx, outsideTy, 'hedge');
       }
     } else if (opts.interiorPreset === 'shop') {
-      // Convenience store: counter, cash register aisle, freezer_cases & shelves + shopkeeper NPC!
       setProp(tx + 1, ty + 1, 'freezer_case');
       setProp(tx + 2, ty + 1, 'freezer_case');
       setProp(tx + tw - 2, ty + 1, 'shelf');
@@ -744,7 +739,6 @@ export function generateWorld(seed: number): WorldResult {
         name: 'Coach Brick',
       });
     } else if (opts.interiorPreset === 'bank') {
-      // Vault room in back with steel wall & safe
       for (let x = tx + 1; x < tx + tw - 1; x++) {
         setTile(x, ty + 3, 'floor_concrete', x === doorTx ? 'door' : 'steel_wall', bid);
       }
@@ -755,7 +749,6 @@ export function generateWorld(seed: number): WorldResult {
       spawnActor(tx + tw - 3, ty + 2, 'guard', 'guard', 'rifle', { buildingId: bid });
       spawnActor(doorTx, ty + 4, 'guard', 'guard', 'pistol', { buildingId: bid });
     } else if (opts.interiorPreset === 'police') {
-      // Holding cell + desk + armory
       for (let x = tx + 1; x < splitX; x++) {
         setTile(x, ty + 3, 'floor_concrete', x === tx + 2 ? 'door' : 'steel_wall', bid);
       }
@@ -767,7 +760,6 @@ export function generateWorld(seed: number): WorldResult {
       spawnActor(tx + tw - 3, ty + 2, 'cop', 'cop', 'pistol', { buildingId: bid });
       spawnActor(tx + tw - 3, ty + th - 3, 'swat', 'cop', 'rifle', { buildingId: bid });
     } else if (opts.interiorPreset === 'city_hall') {
-      // Boss Chamber!
       for (let x = tx + 2; x < tx + tw - 2; x++) {
         setTile(x, ty + 4, 'floor_carpet', x === doorTx ? 'door' : 'brick_wall', bid);
       }
@@ -802,9 +794,9 @@ export function generateWorld(seed: number): WorldResult {
       if (opts.interiorPreset === 'chop_shop') {
         spawnActor(tx + 3, ty + 2, 'shopkeeper', 'shopkeeper', 'pipe', {
           buildingId: bid,
-          shopType: 'chop_shop',
+          shopType: opts.shopType ?? 'chop_shop',
           shopLabel: opts.name,
-          name: 'Grease Rat',
+          name: opts.shopType === 'scrap_yard' ? 'Scrapper Gus' : 'Grease Rat',
         });
       }
     } else if (opts.interiorPreset === 'terminal') {
@@ -842,13 +834,12 @@ export function generateWorld(seed: number): WorldResult {
     buildings.push(def);
     occupiedRects.push({ x1: tx, y1: ty, x2: tx + tw - 1, y2: ty + th - 1 });
 
-    // Optional Station record right inside doorway for map & HUD markers
     if (opts.shopType) {
       stations.push({
         id: nextStationId++,
         type: opts.shopType,
         label: opts.shopLabel ?? opts.name,
-        shortIcon: opts.shopType === 'gun_shop' ? '🔫' : opts.shopType === 'clinic' ? '🏥' : opts.shopType === 'chop_shop' ? '🔧' : opts.shopType === 'black_market' ? '🕶' : opts.shopType === 'gym' ? '🥊' : '🍔',
+        shortIcon: opts.shopType === 'gun_shop' ? '🔫' : opts.shopType === 'clinic' ? '🏥' : opts.shopType === 'chop_shop' ? '🔧' : opts.shopType === 'scrap_yard' ? '⚙️' : opts.shopType === 'black_market' ? '🕶' : opts.shopType === 'gym' ? '🥊' : '🍔',
         color: opts.awningColor ?? '#38bdf8',
         x: (tx + 2) * TILE_SIZE + 16,
         y: (ty + 2) * TILE_SIZE + 16,
@@ -860,71 +851,269 @@ export function generateWorld(seed: number): WorldResult {
   };
 
   // =========================================================================
-  // 4. HAND-CRAFTED HERO DISTRICTS & BUILDINGS (Zero overlaps!)
+  // 4. HAND-CRAFTED 480x320 HERO DISTRICTS & BUILDINGS (Zero overlaps!)
   // =========================================================================
 
-  // --- CAPITOL CITADEL & DOWNTOWN CORE (tx: 78..204, ty: 58..136) ---
+  // --- CAPITOL CITADEL & SUPREME COURT (tx: 214..260, ty: 82..128) ---
   placeBuilding({
-    name: 'CAPITOL CITADEL', kind: 'city_hall', tx: 146, ty: 64, tw: 16, th: 12,
+    name: 'CAPITOL CITADEL', kind: 'city_hall', tx: 218, ty: 86, tw: 18, th: 13,
     roofStyle: 'dome', roofColor: '#475569', wallColor: '#e2e8f0', awningColor: '#f59e0b',
     interiorPreset: 'city_hall',
   });
   placeBuilding({
-    name: '24/7 CONVENIENCE MART', kind: 'shop', tx: 112, ty: 62, tw: 11, th: 9,
-    roofStyle: 'concrete', roofColor: '#334155', wallColor: '#b5533c', awningColor: '#e11d48',
-    interiorPreset: 'shop', shopType: 'diner', shopLabel: '24/7 MART',
+    name: 'SUPREME COURTHOUSE', kind: 'bank', tx: 240, ty: 86, tw: 15, th: 11,
+    roofStyle: 'dome', roofColor: '#64748b', wallColor: '#cbd5e1', awningColor: '#eab308',
+    interiorPreset: 'bank',
   });
+  setProp(234, 105, 'fountain');
+  setProp(222, 108, 'statue');
+  setProp(246, 108, 'statue');
+  setProp(222, 102, 'planter_box');
+  setProp(246, 102, 'planter_box');
+
+  // --- DOWNTOWN CORE WEST-NORTH (tx: 114..157, ty: 82..127) ---
   placeBuilding({
-    name: 'STARLIGHT 24/7 DINER', kind: 'diner', tx: 125, ty: 62, tw: 11, th: 9,
-    roofStyle: 'concrete', roofColor: '#475569', wallColor: '#cbd5e1', awningColor: '#f97316',
-    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'STARLIGHT DINER',
-  });
-  placeBuilding({
-    name: 'CENTRAL PRECINCT', kind: 'police', tx: 86, ty: 62, tw: 13, th: 10,
+    name: 'CENTRAL PRECINCT', kind: 'police', tx: 115, ty: 84, tw: 14, th: 10,
     roofStyle: 'concrete', roofColor: '#1e293b', wallColor: '#64748b', awningColor: '#2563eb',
     interiorPreset: 'police',
   });
   placeBuilding({
-    name: 'NATIONAL RESERVE BANK', kind: 'bank', tx: 180, ty: 62, tw: 13, th: 10,
-    roofStyle: 'brick_flat', roofColor: '#3f3f46', wallColor: '#d4d4d8', awningColor: '#eab308',
+    name: '24/7 CONVENIENCE MART', kind: 'shop', tx: 132, ty: 84, tw: 11, th: 9,
+    roofStyle: 'concrete', roofColor: '#334155', wallColor: '#b5533c', awningColor: '#e11d48',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: '24/7 MART',
+  });
+  placeBuilding({
+    name: 'STARLIGHT 24/7 DINER', kind: 'diner', tx: 145, ty: 84, tw: 11, th: 9,
+    roofStyle: 'concrete', roofColor: '#475569', wallColor: '#cbd5e1', awningColor: '#f97316',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'STARLIGHT DINER',
+  });
+  placeBuilding({
+    name: 'CYBER HARDWARE', kind: 'shop', tx: 115, ty: 98, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#0f172a', wallColor: '#334155', awningColor: '#06b6d4',
+    interiorPreset: 'armory', shopType: 'gun_shop', shopLabel: 'CYBER HARDWARE',
+  });
+  placeBuilding({
+    name: 'DOWNTOWN PAWN & GOLD', kind: 'bank', tx: 131, ty: 98, tw: 11, th: 9,
+    roofStyle: 'brick_flat', roofColor: '#3f3f46', wallColor: '#b45309', awningColor: '#f59e0b',
     interiorPreset: 'bank',
   });
   placeBuilding({
-    name: 'MERCY URGENT CLINIC', kind: 'clinic', tx: 86, ty: 94, tw: 11, th: 9,
+    name: 'ESPRESSO & BAKERY', kind: 'diner', tx: 145, ty: 98, tw: 11, th: 9,
+    roofStyle: 'shingle', roofColor: '#78350f', wallColor: '#fde68a', awningColor: '#ea580c',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'ESPRESSO BAKERY',
+  });
+  placeBuilding({
+    name: 'PUBLIC LIBRARY', kind: 'house', tx: 115, ty: 112, tw: 14, th: 10,
+    roofStyle: 'shingle', roofColor: '#475569', wallColor: '#d6d3d1', awningColor: '#0284c7',
+    interiorPreset: 'mansion',
+  });
+  placeBuilding({
+    name: 'ARCADE & BOWLING', kind: 'gym', tx: 133, ty: 112, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#312e81', wallColor: '#4338ca', awningColor: '#ec4899',
+    interiorPreset: 'gym', shopType: 'gym', shopLabel: 'ARCADE CLUB',
+  });
+
+  // --- DOWNTOWN CORE CENTER-WEST NORTH (tx: 164..207, ty: 82..127) ---
+  placeBuilding({
+    name: 'MERCY URGENT CLINIC', kind: 'clinic', tx: 166, ty: 84, tw: 12, th: 9,
     roofStyle: 'concrete', roofColor: '#cbd5e1', wallColor: '#f8fafc', awningColor: '#10b981',
     interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'MERCY CLINIC',
   });
   placeBuilding({
-    name: 'TACTICAL ARMORY', kind: 'shop', tx: 101, ty: 94, tw: 11, th: 9,
+    name: 'TACTICAL ARMORY', kind: 'shop', tx: 181, ty: 84, tw: 12, th: 9,
     roofStyle: 'brick_flat', roofColor: '#27272a', wallColor: '#991b1b', awningColor: '#dc2626',
     interiorPreset: 'armory', shopType: 'gun_shop', shopLabel: 'TACTICAL ARMORY',
   });
   placeBuilding({
-    name: 'IRON FIST GYM', kind: 'gym', tx: 116, ty: 94, tw: 10, th: 9,
+    name: 'IRON FIST GYM', kind: 'gym', tx: 195, ty: 84, tw: 11, th: 9,
     roofStyle: 'tin', roofColor: '#475569', wallColor: '#7c2d12', awningColor: '#f59e0b',
     interiorPreset: 'gym', shopType: 'gym', shopLabel: 'IRON FIST GYM',
   });
   placeBuilding({
-    name: 'CITY MOTEL', kind: 'house', tx: 180, ty: 94, tw: 12, th: 9,
+    name: 'NATIONAL RESERVE BANK', kind: 'bank', tx: 166, ty: 98, tw: 14, th: 10,
+    roofStyle: 'brick_flat', roofColor: '#3f3f46', wallColor: '#d4d4d8', awningColor: '#eab308',
+    interiorPreset: 'bank',
+  });
+  placeBuilding({
+    name: 'GOLDEN DRAGON NOODLE', kind: 'diner', tx: 184, ty: 98, tw: 12, th: 9,
+    roofStyle: 'shingle', roofColor: '#991b1b', wallColor: '#fef3c7', awningColor: '#dc2626',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'GOLDEN DRAGON',
+  });
+  placeBuilding({
+    name: 'ROYAL CITY PHARMACY', kind: 'clinic', tx: 166, ty: 113, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#e2e8f0', wallColor: '#f1f5f9', awningColor: '#14b8a6',
+    interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'CITY PHARMACY',
+  });
+  placeBuilding({
+    name: 'GRAND CITY MOTEL', kind: 'house', tx: 182, ty: 113, tw: 14, th: 10,
     roofStyle: 'shingle', roofColor: '#78350f', wallColor: '#d97706', awningColor: '#38bdf8',
     interiorPreset: 'house', shopType: 'motel', shopLabel: 'CITY MOTEL ($45 Rest)',
   });
+
+  // --- DOWNTOWN MID-BAND & SOUTH-BAND ---
   placeBuilding({
-    name: 'DOWNTOWN SAFEHOUSE', kind: 'house', tx: 180, ty: 120, tw: 11, th: 9,
+    name: 'DOWNTOWN BOXING CLUB', kind: 'gym', tx: 115, ty: 135, tw: 12, th: 9,
+    roofStyle: 'tin', roofColor: '#7c2d12', wallColor: '#9a3412', awningColor: '#f97316',
+    interiorPreset: 'gym', shopType: 'gym', shopLabel: 'BOXING CLUB',
+  });
+  placeBuilding({
+    name: 'NEON NIGHTCLUB', kind: 'diner', tx: 131, ty: 135, tw: 12, th: 10,
+    roofStyle: 'concrete', roofColor: '#1e1b4b', wallColor: '#312e81', awningColor: '#ec4899',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'NEON CLUB',
+  });
+  placeBuilding({
+    name: 'MIDTOWN SUPERMARKET', kind: 'shop', tx: 145, ty: 135, tw: 12, th: 10,
+    roofStyle: 'concrete', roofColor: '#334155', wallColor: '#e2e8f0', awningColor: '#16a34a',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'SUPERMARKET',
+  });
+  placeBuilding({
+    name: 'METRO LOFTS RESIDENCE', kind: 'house', tx: 115, ty: 148, tw: 13, th: 10,
+    roofStyle: 'brick_flat', roofColor: '#44403c', wallColor: '#b5533c',
+    interiorPreset: 'mansion',
+  });
+  placeBuilding({
+    name: 'TELEGRAPH DISPATCH', kind: 'shop', tx: 132, ty: 149, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#1e3a8a', wallColor: '#cbd5e1', awningColor: '#38bdf8',
+    interiorPreset: 'terminal',
+  });
+  placeBuilding({
+    name: 'BRICKHOUSE BISTRO', kind: 'diner', tx: 166, ty: 135, tw: 11, th: 9,
+    roofStyle: 'brick_flat', roofColor: '#7f1d1d', wallColor: '#b5533c', awningColor: '#f59e0b',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'BRICK BISTRO',
+  });
+  placeBuilding({
+    name: 'SECURITY ANNEX', kind: 'police', tx: 180, ty: 135, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#1e293b', wallColor: '#475569', awningColor: '#2563eb',
+    interiorPreset: 'police',
+  });
+  placeBuilding({
+    name: 'CORNER BODEGA', kind: 'shop', tx: 195, ty: 135, tw: 11, th: 9,
+    roofStyle: 'brick_flat', roofColor: '#57534e', wallColor: '#d97706', awningColor: '#22c55e',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'CORNER BODEGA',
+  });
+  placeBuilding({
+    name: 'HIGHRISE APARTMENTS', kind: 'house', tx: 166, ty: 148, tw: 14, th: 10,
+    roofStyle: 'concrete', roofColor: '#334155', wallColor: '#94a3b8',
+    interiorPreset: 'mansion',
+  });
+  placeBuilding({
+    name: 'MIDTOWN MEDICAL LAB', kind: 'clinic', tx: 184, ty: 148, tw: 12, th: 10,
+    roofStyle: 'concrete', roofColor: '#e2e8f0', wallColor: '#f8fafc', awningColor: '#10b981',
+    interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'MEDICAL LAB',
+  });
+  placeBuilding({
+    name: 'NIGHT OWL BURGERS', kind: 'diner', tx: 115, ty: 170, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#475569', wallColor: '#fde68a', awningColor: '#f97316',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'NIGHT OWL',
+  });
+  placeBuilding({
+    name: 'BAIL BONDS & LOANS', kind: 'bank', tx: 131, ty: 170, tw: 12, th: 9,
+    roofStyle: 'brick_flat', roofColor: '#3f3f46', wallColor: '#d6d3d1', awningColor: '#eab308',
+    interiorPreset: 'bank',
+  });
+  placeBuilding({
+    name: 'UNION HARDWARE', kind: 'shop', tx: 146, ty: 170, tw: 11, th: 9,
+    roofStyle: 'tin', roofColor: '#57534e', wallColor: '#9a3412', awningColor: '#f59e0b',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'UNION MART',
+  });
+  placeBuilding({
+    name: 'GOLD VAULT EXCHANGE', kind: 'bank', tx: 166, ty: 170, tw: 14, th: 10,
+    roofStyle: 'brick_flat', roofColor: '#27272a', wallColor: '#e2e8f0', awningColor: '#facc15',
+    interiorPreset: 'bank',
+  });
+  placeBuilding({
+    name: 'DOWNTOWN SAFEHOUSE', kind: 'house', tx: 184, ty: 170, tw: 12, th: 9,
     roofStyle: 'shingle', roofColor: '#1e3a8a', wallColor: '#b5533c', awningColor: '#22c55e',
     interiorPreset: 'house', shopType: 'safehouse', shopLabel: 'SAFEHOUSE DEED',
   });
+  placeBuilding({
+    name: 'PLAZA DELI & GROCERY', kind: 'shop', tx: 216, ty: 170, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#334155', wallColor: '#b5533c', awningColor: '#22c55e',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'PLAZA DELI',
+  });
+  placeBuilding({
+    name: 'CENTRAL GUNS & AMMO', kind: 'shop', tx: 232, ty: 170, tw: 12, th: 9,
+    roofStyle: 'brick_flat', roofColor: '#27272a', wallColor: '#7f1d1d', awningColor: '#ef4444',
+    interiorPreset: 'armory', shopType: 'gun_shop', shopLabel: 'CENTRAL GUNS',
+  });
+  placeBuilding({
+    name: 'CAPITOL SUITES HOTEL', kind: 'house', tx: 247, ty: 170, tw: 12, th: 10,
+    roofStyle: 'shingle', roofColor: '#312e81', wallColor: '#e2e8f0', awningColor: '#38bdf8',
+    interiorPreset: 'mansion', shopType: 'motel', shopLabel: 'CAPITOL SUITES ($45)',
+  });
+  placeBuilding({
+    name: 'CITY PRECINCT SOUTH', kind: 'police', tx: 216, ty: 184, tw: 14, th: 10,
+    roofStyle: 'concrete', roofColor: '#1e293b', wallColor: '#64748b', awningColor: '#2563eb',
+    interiorPreset: 'police',
+  });
+  placeBuilding({
+    name: 'CIVIC URGENT CARE', kind: 'clinic', tx: 235, ty: 184, tw: 12, th: 10,
+    roofStyle: 'concrete', roofColor: '#cbd5e1', wallColor: '#f8fafc', awningColor: '#10b981',
+    interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'CIVIC CARE',
+  });
 
-  // Downtown Central Plaza Props, Fountain, Market Stalls, Work Board & Marco Quest Giver
-  setProp(154, 102, 'fountain');
-  setProp(146, 97, 'work_board');
-  setProp(150, 97, 'market_stall');
-  setProp(158, 97, 'market_stall');
-  setProp(146, 109, 'picnic_umbrella');
-  setProp(158, 109, 'picnic_umbrella');
-  setProp(145, 103, 'atm');
-  setProp(162, 103, 'vending');
-  spawnActor(146, 98, 'quest_giver', 'citizen', 'pistol', {
+  // --- DOWNTOWN EAST SIDE (tx: 266..309, ty: 82..197) ---
+  placeBuilding({
+    name: 'EASTSIDE MART', kind: 'shop', tx: 268, ty: 84, tw: 11, th: 9,
+    roofStyle: 'concrete', roofColor: '#334155', wallColor: '#cbd5e1', awningColor: '#e11d48',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'EASTSIDE MART',
+  });
+  placeBuilding({
+    name: 'TOKYO RAMEN BAR', kind: 'diner', tx: 282, ty: 84, tw: 11, th: 9,
+    roofStyle: 'shingle', roofColor: '#7f1d1d', wallColor: '#fef3c7', awningColor: '#f97316',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'TOKYO RAMEN',
+  });
+  placeBuilding({
+    name: 'EAST BANK TRUST', kind: 'bank', tx: 296, ty: 84, tw: 12, th: 10,
+    roofStyle: 'brick_flat', roofColor: '#3f3f46', wallColor: '#d4d4d8', awningColor: '#eab308',
+    interiorPreset: 'bank',
+  });
+  placeBuilding({
+    name: 'EASTSIDE FITNESS', kind: 'gym', tx: 268, ty: 100, tw: 11, th: 9,
+    roofStyle: 'tin', roofColor: '#475569', wallColor: '#7c2d12', awningColor: '#f59e0b',
+    interiorPreset: 'gym', shopType: 'gym', shopLabel: 'EASTSIDE GYM',
+  });
+  placeBuilding({
+    name: 'AIRLINE CREW INN', kind: 'house', tx: 284, ty: 100, tw: 14, th: 10,
+    roofStyle: 'shingle', roofColor: '#1e3a8a', wallColor: '#e2e8f0', awningColor: '#38bdf8',
+    interiorPreset: 'mansion', shopType: 'motel', shopLabel: 'CREW INN ($45)',
+  });
+  placeBuilding({
+    name: 'EASTSIDE CLINIC', kind: 'clinic', tx: 268, ty: 136, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#cbd5e1', wallColor: '#f8fafc', awningColor: '#10b981',
+    interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'EASTSIDE CLINIC',
+  });
+  placeBuilding({
+    name: 'PIZZA PALACE', kind: 'diner', tx: 284, ty: 136, tw: 12, th: 9,
+    roofStyle: 'brick_flat', roofColor: '#7f1d1d', wallColor: '#b5533c', awningColor: '#ef4444',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'PIZZA PALACE',
+  });
+  placeBuilding({
+    name: 'COPPER SAFEHOUSE', kind: 'house', tx: 268, ty: 150, tw: 12, th: 9,
+    roofStyle: 'shingle', roofColor: '#365314', wallColor: '#d6b48c', awningColor: '#22c55e',
+    interiorPreset: 'house', shopType: 'safehouse', shopLabel: 'COPPER SAFEHOUSE',
+  });
+  placeBuilding({
+    name: 'FREIGHT LOGISTICS HQ', kind: 'warehouse', tx: 268, ty: 170, tw: 14, th: 10,
+    roofStyle: 'tin', roofColor: '#475569', wallColor: '#64748b',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: '24H GAS & SNACKS', kind: 'shop', tx: 286, ty: 170, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#0284c7', wallColor: '#f8fafc', awningColor: '#eab308',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: '24H SNACKS',
+  });
+
+  // --- DOWNTOWN GRAND CENTRAL PLAZA (tx: 218..252, ty: 138..160) ---
+  setProp(235, 149, 'fountain');
+  setProp(222, 141, 'work_board');
+  setProp(230, 140, 'market_stall');
+  setProp(242, 140, 'market_stall');
+  setProp(222, 156, 'picnic_umbrella');
+  setProp(244, 156, 'picnic_umbrella');
+  setProp(219, 149, 'atm');
+  setProp(250, 149, 'vending');
+  spawnActor(222, 142, 'quest_giver', 'citizen', 'pistol', {
     hasQuest: true,
     name: 'Fixer Marco',
     personality: 'friendly',
@@ -935,41 +1124,68 @@ export function generateWorld(seed: number): WorldResult {
     label: 'CONTRACT BOARD',
     shortIcon: '📋',
     color: '#facc15',
-    x: 146 * TILE_SIZE + 16,
-    y: 97 * TILE_SIZE + 16,
+    x: 222 * TILE_SIZE + 16,
+    y: 141 * TILE_SIZE + 16,
     width: 40,
     height: 40,
   });
 
-  // --- MAPLEWOOD SUBURBS (NE: tx 212..312, ty 8..50) ---
-  const suburbCoords = [
-    [214, 12], [228, 12], [242, 12], [262, 12], [276, 12], [292, 12],
-    [214, 30], [228, 30], [262, 30], [280, 30],
+  // --- MAPLEWOOD SUBURBS (NE: tx 316..474, ty 8..74) ---
+  const suburbHomes: Array<[number, number, number, number]> = [
+    [318, 12, 11, 9], [332, 12, 11, 9], [346, 12, 12, 9], [361, 12, 11, 9], [375, 12, 11, 9],
+    [318, 26, 12, 9], [334, 26, 11, 9], [366, 26, 12, 9],
+    [393, 12, 11, 9], [408, 12, 12, 9], [409, 26, 12, 9],
+    [434, 12, 12, 9], [450, 12, 12, 9], [434, 26, 14, 10], [452, 26, 12, 9],
+    [318, 46, 11, 9], [333, 46, 11, 9], [333, 61, 11, 9], [374, 58, 11, 9],
+    [393, 46, 11, 9], [393, 61, 11, 9], [408, 61, 11, 9],
+    [450, 46, 12, 9], [434, 61, 12, 9], [450, 61, 12, 9],
   ];
-  const roofPalette = ['#7f1d1d', '#1e3a8a', '#365314', '#78350f', '#4c1d95'];
-  suburbCoords.forEach(([bx, by], i) => {
+  const roofPalette = ['#7f1d1d', '#1e3a8a', '#365314', '#78350f', '#4c1d95', '#0f766e'];
+  suburbHomes.forEach(([bx, by, tw, th], i) => {
     placeBuilding({
-      name: `MAPLEWOOD HOME #${i + 1}`,
+      name: i === 13 ? 'MAPLEWOOD ACADEMY' : `MAPLEWOOD HOME #${i + 1}`,
       kind: 'house',
       tx: bx,
       ty: by,
-      tw: 11,
-      th: 9,
+      tw,
+      th,
       roofStyle: 'shingle',
       roofColor: roofPalette[i % roofPalette.length],
-      wallColor: i % 2 === 0 ? '#e2e8f0' : '#d6b48c',
-      interiorPreset: 'house',
+      wallColor: i % 3 === 0 ? '#e2e8f0' : i % 3 === 1 ? '#d6b48c' : '#fde68a',
+      interiorPreset: tw >= 13 ? 'mansion' : 'house',
     });
   });
   placeBuilding({
-    name: 'SUBURB CORNER MART', kind: 'shop', tx: 294, ty: 30, tw: 11, th: 9,
+    name: 'SUBURB FAMILY CLINIC', kind: 'clinic', tx: 349, ty: 26, tw: 12, th: 9,
+    roofStyle: 'shingle', roofColor: '#0284c7', wallColor: '#f8fafc', awningColor: '#10b981',
+    interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'SUBURB CLINIC',
+  });
+  placeBuilding({
+    name: 'SUBURB PANCAKE DINER', kind: 'diner', tx: 393, ty: 26, tw: 12, th: 9,
+    roofStyle: 'shingle', roofColor: '#9a3412', wallColor: '#fef3c7', awningColor: '#f97316',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'PANCAKE DINER',
+  });
+  placeBuilding({
+    name: 'SUBURB CORNER MART', kind: 'shop', tx: 318, ty: 61, tw: 11, th: 9,
     roofStyle: 'concrete', roofColor: '#475569', wallColor: '#b5533c', awningColor: '#22c55e',
     interiorPreset: 'shop', shopType: 'diner', shopLabel: 'CORNER MART',
   });
+  placeBuilding({
+    name: 'SUBURB SAFEHOUSE', kind: 'house', tx: 408, ty: 46, tw: 11, th: 9,
+    roofStyle: 'shingle', roofColor: '#166534', wallColor: '#e2e8f0', awningColor: '#22c55e',
+    interiorPreset: 'house', shopType: 'safehouse', shopLabel: 'SUBURB SAFEHOUSE',
+  });
+  placeBuilding({
+    name: 'MAPLEWOOD BAKERY', kind: 'diner', tx: 434, ty: 46, tw: 11, th: 9,
+    roofStyle: 'shingle', roofColor: '#78350f', wallColor: '#fde68a', awningColor: '#f59e0b',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'MAPLE BAKERY',
+  });
 
-  // --- CLIFFSIDE HEIGHTS RICH VILLAS (West Coast: tx 16..70, ty 62..132) ---
+  // --- CLIFFSIDE HEIGHTS LUXURY VILLAS (West Coast: tx 22..107, ty 82..197) ---
   const villaCoords = [
-    [20, 62], [38, 62], [20, 96], [52, 96], [22, 118], [50, 118],
+    [24, 84], [24, 108], [24, 136],
+    [74, 84], [92, 84], [74, 108], [92, 108],
+    [74, 160], [92, 160],
   ];
   villaCoords.forEach(([vx, vy], i) => {
     const b = placeBuilding({
@@ -980,167 +1196,333 @@ export function generateWorld(seed: number): WorldResult {
       tw: 13,
       th: 10,
       roofStyle: 'shingle',
-      roofColor: '#1e3a8a',
-      wallColor: '#f1f5f9',
+      roofColor: i % 2 === 0 ? '#1e3a8a' : '#0f766e',
+      wallColor: '#f8fafc',
       awningColor: '#38bdf8',
       interiorPreset: 'mansion',
     });
-    if (b && isAreaFree(vx + 2, vy - 5, 6, 3, 1)) {
-      for (let py = vy - 4; py <= vy - 2; py++) {
+    if (b && isAreaFree(vx + 2, vy + 12, 6, 3, 1)) {
+      for (let py = vy + 12; py <= vy + 14; py++) {
         for (let px = vx + 2; px <= vx + 6; px++) {
           setTile(px, py, 'pool_water', 'none');
         }
       }
-      occupiedRects.push({ x1: vx + 1, y1: vy - 5, x2: vx + 7, y2: vy - 1 });
+      occupiedRects.push({ x1: vx + 1, y1: vy + 11, x2: vx + 7, y2: vy + 15 });
     }
   });
-
-  // --- THE TRENCHES SLUMS (South-Central: tx 78..182, ty: 142..172) ---
   placeBuilding({
-    name: 'RUSTY CHOP SHOP', kind: 'warehouse', tx: 82, ty: 144, tw: 12, th: 9,
+    name: 'CLIFFSIDE YACHT CLUB', kind: 'diner', tx: 24, ty: 166, tw: 13, th: 10,
+    roofStyle: 'shingle', roofColor: '#0284c7', wallColor: '#f8fafc', awningColor: '#38bdf8',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'YACHT CLUB',
+  });
+  placeBuilding({
+    name: 'CLIFFSIDE BOUTIQUE', kind: 'shop', tx: 92, ty: 136, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#334155', wallColor: '#f1f5f9', awningColor: '#ec4899',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'BOUTIQUE MART',
+  });
+  placeBuilding({
+    name: 'ESTATE SECURITY GATE', kind: 'police', tx: 74, ty: 184, tw: 12, th: 9,
+    roofStyle: 'concrete', roofColor: '#1e293b', wallColor: '#94a3b8', awningColor: '#2563eb',
+    interiorPreset: 'police',
+  });
+
+  // --- THE TRENCHES SLUMS (South-Central: tx 114..280, ty: 204..252) ---
+  placeBuilding({
+    name: 'RUSTY CHOP SHOP', kind: 'warehouse', tx: 116, ty: 206, tw: 13, th: 9,
     roofStyle: 'tin', roofColor: '#57534e', wallColor: '#78716c', awningColor: '#f97316',
     interiorPreset: 'chop_shop', shopType: 'chop_shop', shopLabel: 'CHOP SHOP',
   });
   placeBuilding({
-    name: 'UNDERGROUND BLACK MARKET', kind: 'shop', tx: 102, ty: 144, tw: 11, th: 9,
+    name: 'UNDERGROUND BLACK MARKET', kind: 'shop', tx: 135, ty: 206, tw: 12, th: 9,
     roofStyle: 'tin', roofColor: '#27272a', wallColor: '#44403c', awningColor: '#a855f7',
     interiorPreset: 'black_market', shopType: 'black_market', shopLabel: 'BLACK MARKET',
   });
-  for (const [sx, sy, idx] of [[122, 144, 1], [158, 144, 2], [84, 160, 3], [116, 160, 4], [160, 160, 5]] as const) {
+  placeBuilding({
+    name: 'PIT FIGHT CLUB', kind: 'gym', tx: 153, ty: 206, tw: 12, th: 9,
+    roofStyle: 'tin', roofColor: '#7f1d1d', wallColor: '#451a03', awningColor: '#ef4444',
+    interiorPreset: 'gym', shopType: 'gym', shopLabel: 'PIT FIGHT CLUB',
+  });
+  placeBuilding({
+    name: 'SCRAPYARD BAR & GRILL', kind: 'diner', tx: 194, ty: 206, tw: 12, th: 9,
+    roofStyle: 'tin', roofColor: '#78350f', wallColor: '#9a3412', awningColor: '#f59e0b',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'SCRAPYARD BAR',
+  });
+  placeBuilding({
+    name: 'BACK-ALLEY ARMS', kind: 'shop', tx: 248, ty: 206, tw: 12, th: 9,
+    roofStyle: 'tin', roofColor: '#27272a', wallColor: '#57534e', awningColor: '#dc2626',
+    interiorPreset: 'armory', shopType: 'gun_shop', shopLabel: 'ALLEY ARMS',
+  });
+  placeBuilding({
+    name: 'BACK-ALLEY CLINIC', kind: 'clinic', tx: 148, ty: 232, tw: 11, th: 9,
+    roofStyle: 'tin', roofColor: '#475569', wallColor: '#94a3b8', awningColor: '#10b981',
+    interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'ALLEY CLINIC',
+  });
+  placeBuilding({
+    name: 'TRENCHES HIDEOUT', kind: 'house', tx: 250, ty: 232, tw: 12, th: 9,
+    roofStyle: 'tin', roofColor: '#3f3f46', wallColor: '#78716c', awningColor: '#22c55e',
+    interiorPreset: 'house', shopType: 'safehouse', shopLabel: 'SLUM HIDEOUT',
+  });
+  for (const [sx, sy, idx] of [
+    [170, 206, 1], [216, 206, 2], [232, 206, 3], [265, 206, 4],
+    [116, 232, 5], [132, 232, 6], [165, 232, 7], [182, 232, 8],
+    [216, 232, 9], [232, 232, 10],
+  ] as const) {
     placeBuilding({
-      name: `TRENCHES SHACK #${idx}`, kind: 'slum_shack', tx: sx, ty: sy, tw: 9, th: 7,
-      roofStyle: 'tin', roofColor: '#78350f', wallColor: '#a16207',
+      name: `TRENCHES SHACK #${idx}`, kind: 'slum_shack', tx: sx, ty: sy, tw: 10, th: 7,
+      roofStyle: 'tin', roofColor: idx % 2 === 0 ? '#78350f' : '#57534e', wallColor: '#a16207',
       interiorPreset: 'slum',
     });
   }
 
-  // --- RED ZONE MILITARY BASE (N-Central-East: tx 144..198, ty 8..50) ---
-  for (let mx = 144; mx <= 198; mx++) {
-    if (mx !== 170 && mx !== 171) {
-      setProp(mx, 8, 'steel_wall');
-      setProp(mx, 50, 'steel_wall');
+  // --- RED ZONE MILITARY BASE (N-Central-East: tx 214..306, ty 10..73) ---
+  for (let mx = 214; mx <= 306; mx++) {
+    if (mx !== 258 && mx !== 259) {
+      setProp(mx, 10, 'steel_wall');
+      setProp(mx, 73, 'steel_wall');
     }
   }
-  for (let my = 8; my <= 50; my++) {
-    if (my !== 28 && my !== 29) {
-      setProp(144, my, 'steel_wall');
-      setProp(198, my, 'steel_wall');
+  for (let my = 10; my <= 73; my++) {
+    if (my !== 41 && my !== 42) {
+      setProp(214, my, 'steel_wall');
+      setProp(306, my, 'steel_wall');
     }
   }
-  setProp(146, 10, 'watchtower');
-  setProp(196, 10, 'watchtower');
-  setProp(146, 48, 'watchtower');
-  setProp(196, 48, 'watchtower');
+  for (const [wx, wy] of [[216, 12], [304, 12], [216, 71], [304, 71], [260, 12], [260, 71]] as const) {
+    setProp(wx, wy, 'watchtower');
+  }
   placeBuilding({
-    name: 'RED ZONE COMMAND HQ', kind: 'police', tx: 158, ty: 14, tw: 14, th: 10,
+    name: 'RED ZONE COMMAND HQ', kind: 'police', tx: 226, ty: 18, tw: 16, th: 11,
     roofStyle: 'concrete', roofColor: '#3f3f46', wallColor: '#52525b', awningColor: '#ef4444',
     interiorPreset: 'police',
   });
   placeBuilding({
-    name: 'MILITARY ARMORY DEPOT', kind: 'warehouse', tx: 176, ty: 32, tw: 14, th: 10,
+    name: 'MILITARY ARMORY DEPOT', kind: 'warehouse', tx: 272, ty: 18, tw: 16, th: 11,
     roofStyle: 'tin', roofColor: '#365314', wallColor: '#4d7c0f', awningColor: '#eab308',
     interiorPreset: 'armory', shopType: 'gun_shop', shopLabel: 'MILITARY DEPOT',
   });
-  for (const [fx, fy] of [[152, 34], [156, 34], [160, 34]] as const) {
+  placeBuilding({
+    name: 'ARMORED MOTOR POOL', kind: 'warehouse', tx: 226, ty: 48, tw: 16, th: 11,
+    roofStyle: 'tin', roofColor: '#44403c', wallColor: '#57534e',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'RADAR & INTEL BUNKER', kind: 'bank', tx: 272, ty: 48, tw: 15, th: 11,
+    roofStyle: 'concrete', roofColor: '#27272a', wallColor: '#52525b', awningColor: '#facc15',
+    interiorPreset: 'bank',
+  });
+  for (const [fx, fy] of [[252, 34], [256, 34], [260, 34], [264, 34], [252, 54], [258, 54]] as const) {
     setProp(fx, fy, 'fuel_tank');
     setProp(fx, fy + 3, 'sandbag');
   }
 
-  // --- SKYWAY AIRFIELD (East: tx 212..312, ty 58..134) ---
+  // --- SKYWAY TWIN-RUNWAY AIRFIELD (East: tx 316..474, ty 82..197) ---
   placeBuilding({
-    name: 'SKYWAY TERMINAL', kind: 'shop', tx: 260, ty: 60, tw: 14, th: 10,
+    name: 'SKYWAY TERMINAL', kind: 'shop', tx: 324, ty: 86, tw: 16, th: 11,
     roofStyle: 'skylight', roofColor: '#0284c7', wallColor: '#e2e8f0', awningColor: '#38bdf8',
     interiorPreset: 'terminal',
   });
   placeBuilding({
-    name: 'AIR CARGO HANGAR A', kind: 'warehouse', tx: 220, ty: 94, tw: 16, th: 11,
+    name: 'AIR TRAFFIC CONTROL', kind: 'police', tx: 348, ty: 86, tw: 12, th: 10,
+    roofStyle: 'concrete', roofColor: '#1e293b', wallColor: '#94a3b8', awningColor: '#38bdf8',
+    interiorPreset: 'police',
+  });
+  placeBuilding({
+    name: 'DUTY FREE MART', kind: 'shop', tx: 366, ty: 86, tw: 14, th: 10,
+    roofStyle: 'skylight', roofColor: '#0369a1', wallColor: '#f1f5f9', awningColor: '#22c55e',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'DUTY FREE',
+  });
+  placeBuilding({
+    name: 'JET FUEL DEPOT', kind: 'warehouse', tx: 414, ty: 86, tw: 15, th: 10,
+    roofStyle: 'tin', roofColor: '#7c2d12', wallColor: '#9a3412',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'CHARTER CAFE LOUNGE', kind: 'diner', tx: 440, ty: 86, tw: 14, th: 10,
+    roofStyle: 'concrete', roofColor: '#0284c7', wallColor: '#e2e8f0', awningColor: '#f59e0b',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'CHARTER CAFE',
+  });
+  placeBuilding({
+    name: 'AIR CARGO HANGAR A', kind: 'warehouse', tx: 324, ty: 125, tw: 16, th: 11,
     roofStyle: 'tin', roofColor: '#475569', wallColor: '#94a3b8',
     interiorPreset: 'warehouse',
   });
   placeBuilding({
-    name: 'AIR CARGO HANGAR B', kind: 'warehouse', tx: 280, ty: 94, tw: 16, th: 11,
+    name: 'AIR CARGO HANGAR B', kind: 'warehouse', tx: 352, ty: 125, tw: 16, th: 11,
     roofStyle: 'tin', roofColor: '#334155', wallColor: '#64748b',
     interiorPreset: 'warehouse',
   });
-
-  // --- IRONWORKS INDUSTRIAL & MEGA CARGO PORT (SE: tx 188..314, ty 140..216) ---
   placeBuilding({
-    name: 'IRONWORKS FOUNDRY', kind: 'warehouse', tx: 214, ty: 141, tw: 14, th: 8,
+    name: 'AVIATION REPAIR BAY', kind: 'warehouse', tx: 402, ty: 125, tw: 16, th: 11,
+    roofStyle: 'tin', roofColor: '#57534e', wallColor: '#78716c', awningColor: '#f97316',
+    interiorPreset: 'chop_shop', shopType: 'chop_shop', shopLabel: 'AVIATION REPAIR',
+  });
+  placeBuilding({
+    name: 'CUSTOMS & BAGGAGE', kind: 'warehouse', tx: 428, ty: 125, tw: 15, th: 11,
+    roofStyle: 'tin', roofColor: '#1e3a8a', wallColor: '#94a3b8',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'HANGAR DELTA', kind: 'warehouse', tx: 324, ty: 166, tw: 18, th: 12,
+    roofStyle: 'tin', roofColor: '#475569', wallColor: '#94a3b8',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'HANGAR ECHO', kind: 'warehouse', tx: 354, ty: 166, tw: 18, th: 12,
+    roofStyle: 'tin', roofColor: '#334155', wallColor: '#64748b',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'AIRPORT FIRE STATION', kind: 'police', tx: 400, ty: 166, tw: 15, th: 11,
+    roofStyle: 'concrete', roofColor: '#991b1b', wallColor: '#e2e8f0', awningColor: '#ef4444',
+    interiorPreset: 'police',
+  });
+  placeBuilding({
+    name: 'CARGO LOGISTICS HQ', kind: 'bank', tx: 426, ty: 166, tw: 16, th: 11,
+    roofStyle: 'concrete', roofColor: '#1e293b', wallColor: '#cbd5e1', awningColor: '#eab308',
+    interiorPreset: 'bank',
+  });
+
+  // --- IRONWORKS INDUSTRIAL & MEGA CARGO PORT (SE: tx 284..476, ty 202..314) ---
+  placeBuilding({
+    name: 'IRONWORKS FOUNDRY', kind: 'warehouse', tx: 316, ty: 204, tw: 15, th: 10,
     roofStyle: 'tin', roofColor: '#44403c', wallColor: '#78716c',
     interiorPreset: 'warehouse',
   });
-  spawnActor(220, 146, 'worker', 'citizen', 'pipe', { name: 'Foreman Gage' });
+  spawnActor(323, 211, 'worker', 'citizen', 'pipe', { name: 'Foreman Gage' });
   placeBuilding({
-    name: 'SCRAP & SALVAGE YARD', kind: 'warehouse', tx: 264, ty: 141, tw: 14, th: 8,
+    name: 'REFINERY PLANT #2', kind: 'warehouse', tx: 342, ty: 204, tw: 15, th: 10,
+    roofStyle: 'tin', roofColor: '#57534e', wallColor: '#78716c',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'STEEL LOGISTICS DEPOT', kind: 'warehouse', tx: 364, ty: 204, tw: 15, th: 10,
+    roofStyle: 'tin', roofColor: '#334155', wallColor: '#64748b',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'SCRAP & SALVAGE YARD', kind: 'warehouse', tx: 394, ty: 204, tw: 16, th: 10,
     roofStyle: 'tin', roofColor: '#7c2d12', wallColor: '#9a3412', awningColor: '#f59e0b',
     interiorPreset: 'chop_shop', shopType: 'scrap_yard', shopLabel: 'SCRAP YARD',
   });
-  setProp(268, 150, 'timber_pile');
+  setProp(402, 217, 'timber_pile');
   placeBuilding({
-    name: 'HARBOR MASTER OFFICE', kind: 'clinic', tx: 234, ty: 158, tw: 11, th: 8,
+    name: 'CHEMICAL PLANT', kind: 'warehouse', tx: 418, ty: 204, tw: 16, th: 10,
+    roofStyle: 'tin', roofColor: '#365314', wallColor: '#64748b',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'HEAVY EQUIPMENT BAY', kind: 'warehouse', tx: 442, ty: 204, tw: 16, th: 10,
+    roofStyle: 'tin', roofColor: '#44403c', wallColor: '#94a3b8',
+    interiorPreset: 'warehouse',
+  });
+
+  placeBuilding({
+    name: 'HARBOR MASTER OFFICE', kind: 'clinic', tx: 316, ty: 230, tw: 13, th: 9,
     roofStyle: 'concrete', roofColor: '#1e3a8a', wallColor: '#e2e8f0', awningColor: '#0284c7',
     interiorPreset: 'terminal',
   });
+  placeBuilding({
+    name: 'PORT CUSTOMS HOUSE', kind: 'police', tx: 334, ty: 230, tw: 13, th: 9,
+    roofStyle: 'concrete', roofColor: '#1e293b', wallColor: '#64748b', awningColor: '#2563eb',
+    interiorPreset: 'police',
+  });
+  placeBuilding({
+    name: 'DOCKWORKER CANTEEN', kind: 'diner', tx: 352, ty: 230, tw: 12, th: 9,
+    roofStyle: 'tin', roofColor: '#7c2d12', wallColor: '#fde68a', awningColor: '#f97316',
+    interiorPreset: 'diner', shopType: 'diner', shopLabel: 'DOCK CANTEEN',
+  });
+  placeBuilding({
+    name: 'MARITIME UNION HALL', kind: 'gym', tx: 394, ty: 230, tw: 14, th: 9,
+    roofStyle: 'concrete', roofColor: '#334155', wallColor: '#94a3b8', awningColor: '#f59e0b',
+    interiorPreset: 'gym', shopType: 'gym', shopLabel: 'UNION HALL',
+  });
+  placeBuilding({
+    name: 'COLD STORAGE DEPOT', kind: 'warehouse', tx: 416, ty: 230, tw: 16, th: 10,
+    roofStyle: 'concrete', roofColor: '#0284c7', wallColor: '#e2e8f0',
+    interiorPreset: 'warehouse',
+  });
+  placeBuilding({
+    name: 'SHIPYARD SUPPLY', kind: 'shop', tx: 440, ty: 230, tw: 14, th: 9,
+    roofStyle: 'tin', roofColor: '#475569', wallColor: '#cbd5e1', awningColor: '#22c55e',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'SHIP SUPPLY',
+  });
 
-  // Freight Cars cleanly spaced by 4 tiles along the E-W freight rail track (ty = 152)
-  for (let rx = 192; rx <= 304; rx += 5) {
+  // Freight Cars cleanly spaced along the E-W freight rail track (ty = 222)
+  for (let rx = 290; rx <= 468; rx += 5) {
     if (!isMainRoadV(rx) && !isMainRoadV(rx + 1) && !isMainRoadV(rx - 1)) {
       if (rng.chance(0.75)) {
-        tiles[152][rx].prop = 'freight_car';
-        tiles[152][rx].hp = PROP_META.freight_car.hp;
-        tiles[152][rx].maxHp = PROP_META.freight_car.hp;
-        tiles[152][rx].solid = true;
+        tiles[222][rx].prop = 'freight_car';
+        tiles[222][rx].hp = PROP_META.freight_car.hp;
+        tiles[222][rx].maxHp = PROP_META.freight_car.hp;
+        tiles[222][rx].solid = true;
       }
     }
   }
 
   // Harbor Cranes, Shipping Containers, Pallets, Forklifts & Cargo Ships
   const containerTypes: PropType[] = ['container_red', 'container_blue', 'container_yellow', 'container_green'];
-  for (const quayX of [200, 240, 282]) {
-    setProp(quayX + 2, 180, 'crane_base');
-    setProp(quayX + 8, 194, 'crane_base');
-    setProp(quayX + 5, 184, 'forklift');
-    setProp(quayX + 6, 186, 'pallet_stack');
-    for (let cy = 181; cy <= 198; cy += 3) {
+  for (const quayX of harborQuays) {
+    setProp(quayX + 3, 263, 'crane_base');
+    setProp(quayX + 10, 286, 'crane_base');
+    setProp(quayX + 6, 268, 'forklift');
+    setProp(quayX + 7, 272, 'pallet_stack');
+    for (let cy = 264; cy <= 294; cy += 3) {
       setProp(quayX + 1, cy, rng.pick(containerTypes));
-      setProp(quayX + 10, cy, rng.pick(containerTypes));
+      setProp(quayX + 12, cy, rng.pick(containerTypes));
     }
   }
-  for (const sx of [219, 260, 300]) {
-    if (tiles[192]?.[sx]?.ground === 'water') {
-      tiles[192][sx].prop = 'cargo_ship';
-      tiles[192][sx].hp = 999;
-      tiles[192][sx].maxHp = 999;
-      tiles[192][sx].solid = true;
+  for (const sx of [328, 376, 424, 466]) {
+    if (tiles[282]?.[sx]?.ground === 'water') {
+      tiles[282][sx].prop = 'cargo_ship';
+      tiles[282][sx].hp = 999;
+      tiles[282][sx].maxHp = 999;
+      tiles[282][sx].solid = true;
     }
   }
 
-  // --- BOTANICAL PARK & TIMBERWOOD WILDERNESS & BEACH BUILDINGS ---
+  // --- BOTANICAL PARK, TIMBERWOOD WILDERNESS & SUNSET BAYSHORE ---
   placeBuilding({
-    name: 'PARK TEA PAVILION', kind: 'diner', tx: 120, ty: 20, tw: 10, th: 8,
+    name: 'BOTANICAL CONSERVATORY', kind: 'clinic', tx: 122, ty: 22, tw: 13, th: 10,
+    roofStyle: 'skylight', roofColor: '#0f766e', wallColor: '#e2e8f0', awningColor: '#10b981',
+    interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'CONSERVATORY',
+  });
+  placeBuilding({
+    name: 'PARK TEA PAVILION', kind: 'diner', tx: 182, ty: 22, tw: 11, th: 9,
     roofStyle: 'shingle', roofColor: '#166534', wallColor: '#d6b48c', awningColor: '#22c55e',
     interiorPreset: 'diner', shopType: 'diner', shopLabel: 'TEA PAVILION',
   });
-  setProp(104, 38, 'fountain');
+  setProp(158, 56, 'fountain');
+
   placeBuilding({
-    name: 'TIMBERWOOD RANGER CABIN', kind: 'house', tx: 22, ty: 38, tw: 10, th: 8,
+    name: 'TIMBERWOOD RANGER CABIN', kind: 'house', tx: 22, ty: 52, tw: 11, th: 9,
     roofStyle: 'shingle', roofColor: '#78350f', wallColor: '#92400e',
     wallProp: 'wood_wall', interiorPreset: 'house',
   });
+  placeBuilding({
+    name: 'WOODCUTTER LODGE', kind: 'house', tx: 74, ty: 20, tw: 12, th: 9,
+    roofStyle: 'shingle', roofColor: '#451a03', wallColor: '#78350f',
+    wallProp: 'wood_wall', interiorPreset: 'house',
+  });
   // Wilderness Campground & Lumberjack Timber Depot
-  setProp(25, 47, 'timber_pile');
-  setProp(46, 32, 'campfire');
-  setProp(44, 32, 'log');
-  setProp(48, 32, 'log');
-  setProp(45, 36, 'trail_sign');
+  setProp(34, 65, 'timber_pile');
+  setProp(74, 42, 'campfire');
+  setProp(72, 42, 'log');
+  setProp(76, 42, 'log');
+  setProp(74, 45, 'trail_sign');
 
   placeBuilding({
-    name: 'BAYSHORE BEACH DINER', kind: 'diner', tx: 128, ty: 176, tw: 10, th: 7,
+    name: 'BAYSHORE BEACH DINER', kind: 'diner', tx: 152, ty: 258, tw: 12, th: 8,
     roofStyle: 'shingle', roofColor: '#0284c7', wallColor: '#fef3c7', awningColor: '#f97316',
     interiorPreset: 'diner', shopType: 'diner', shopLabel: 'BAYSHORE GRILL',
   });
+  placeBuilding({
+    name: 'SUNSET TIKI BAR', kind: 'shop', tx: 216, ty: 258, tw: 11, th: 8,
+    roofStyle: 'shingle', roofColor: '#a16207', wallColor: '#fef3c7', awningColor: '#ec4899',
+    interiorPreset: 'shop', shopType: 'diner', shopLabel: 'SUNSET TIKI',
+  });
+
   // Offshore Yachts
-  for (const [yx, yy] of [[105, 206], [150, 207], [4, 86], [4, 122]] as const) {
+  for (const [yx, yy] of [[138, 296], [190, 298], [244, 295], [4, 102], [4, 140], [4, 178]] as const) {
     if (tiles[yy]?.[yx]?.ground === 'water') {
       tiles[yy][yx].prop = 'yacht';
       tiles[yy][yx].hp = 380;
@@ -1150,10 +1532,9 @@ export function generateWorld(seed: number): WorldResult {
   }
 
   // =========================================================================
-  // 5. METRO FAST-TRAVEL KIOSKS AT ALL 9 METRO STOPS
+  // 5. METRO FAST-TRAVEL KIOSKS AT ALL 11 METRO STOPS
   // =========================================================================
   for (const stop of METRO_STOPS) {
-    // Keep stop spawn tile walkable, place metro_kiosk cleanly 1 tile north or east
     if (tiles[stop.ty]?.[stop.tx]) {
       tiles[stop.ty][stop.tx].prop = 'none';
       tiles[stop.ty][stop.tx].solid = false;
@@ -1188,10 +1569,10 @@ export function generateWorld(seed: number): WorldResult {
       if (t.prop !== 'none' || t.buildingId) continue;
       if (isAnyRoad(tx, ty)) continue;
 
-      // Skip metro stop pads and plaza spawn
-      if (Math.abs(tx - 148) <= 3 && Math.abs(ty - 106) <= 3) continue;
+      // Skip plaza spawn and metro pads
+      if (Math.abs(tx - 226) <= 3 && Math.abs(ty - 152) <= 3) continue;
+      if (METRO_STOPS.some((m) => Math.abs(tx - m.tx) <= 2 && Math.abs(ty - m.ty) <= 2)) continue;
 
-      // Reeds along pond & riverbanks
       if (t.ground === 'water') {
         const adjLand =
           tiles[ty - 1]?.[tx]?.ground !== 'water' ||
@@ -1231,6 +1612,8 @@ export function generateWorld(seed: number): WorldResult {
         setProp(tx, ty, rng.pick(['dumpster', 'wheelie_bin', 'fire_barrel', 'crate', 'barricade', 'wood_fence']));
       } else if (d === 'industrial' && rng.chance(0.03)) {
         setProp(tx, ty, rng.pick(['crate', 'pallet_stack', 'barrel_explosive', 'smokestack', 'generator']));
+      } else if (d === 'airport' && t.ground === 'floor_concrete' && rng.chance(0.015)) {
+        setProp(tx, ty, rng.pick(['traffic_cone', 'jersey_barrier', 'crate', 'fuel_tank']));
       } else if (d === 'downtown' && t.ground === 'sidewalk') {
         const nearRoad = isAnyRoad(tx - 1, ty) || isAnyRoad(tx + 1, ty) || isAnyRoad(tx, ty - 1) || isAnyRoad(tx, ty + 1);
         if (nearRoad && tx % 9 === 0 && ty % 7 === 0) {
@@ -1274,7 +1657,7 @@ export function generateWorld(seed: number): WorldResult {
 
   // Horizontal lanes
   for (const ry of H_ROADS) {
-    for (let tx = 18; tx < WORLD_W - 14; tx += rng.range(18, 28)) {
+    for (let tx = 20; tx < WORLD_W - 16; tx += rng.range(20, 30)) {
       if (isMainRoadV(tx) || isMainRoadV(tx + 1) || isMainRoadV(tx - 1)) continue;
       if (tiles[ry][tx].ground === 'water' || tiles[ry][tx].ground === 'bridge') continue;
       const dir: 1 | -1 = rng.chance(0.5) ? 1 : -1;
@@ -1285,7 +1668,7 @@ export function generateWorld(seed: number): WorldResult {
   }
   // Vertical lanes
   for (const rx of V_ROADS) {
-    for (let ty = 14; ty < 178; ty += rng.range(18, 28)) {
+    for (let ty = 14; ty < 256; ty += rng.range(20, 30)) {
       if (isMainRoadH(ty) || isMainRoadH(ty + 1) || isMainRoadH(ty - 1)) continue;
       if (tiles[ty][rx].ground === 'water' || tiles[ty][rx].ground === 'bridge') continue;
       const dir: 1 | -1 = rng.chance(0.5) ? 1 : -1;
@@ -1294,12 +1677,14 @@ export function generateWorld(seed: number): WorldResult {
       addVehicle(vType, laneTx * TILE_SIZE + 16, ty * TILE_SIZE + 16, dir === 1 ? Math.PI / 2 : -Math.PI / 2, true, 'v', dir);
     }
   }
-  // Hand-placed iconic parked getaway vehicles near Plaza, Suburbs, Port & Airfield
-  addVehicle('muscle', 166 * TILE_SIZE + 16, 102 * TILE_SIZE + 16, Math.PI / 2, false);
-  addVehicle('bike', 142 * TILE_SIZE + 16, 104 * TILE_SIZE + 16, -Math.PI / 2, false);
-  addVehicle('cop', 84 * TILE_SIZE + 16, 73 * TILE_SIZE + 16, 0, false);
-  addVehicle('truck', 238 * TILE_SIZE + 16, 165 * TILE_SIZE + 16, 0, false);
-  addVehicle('swat_van', 168 * TILE_SIZE + 16, 48 * TILE_SIZE + 16, Math.PI / 2, false);
+  // Hand-placed iconic parked getaway vehicles near Plaza, Suburbs, Port, Military & Airfield
+  addVehicle('muscle', 255 * TILE_SIZE + 16, 148 * TILE_SIZE + 16, Math.PI / 2, false);
+  addVehicle('bike', 216 * TILE_SIZE + 16, 150 * TILE_SIZE + 16, -Math.PI / 2, false);
+  addVehicle('cop', 114 * TILE_SIZE + 16, 96 * TILE_SIZE + 16, 0, false);
+  addVehicle('truck', 348 * TILE_SIZE + 16, 245 * TILE_SIZE + 16, 0, false);
+  addVehicle('swat_van', 258 * TILE_SIZE + 16, 68 * TILE_SIZE + 16, Math.PI / 2, false);
+  addVehicle('tuktuk', 194 * TILE_SIZE + 16, 224 * TILE_SIZE + 16, 0, false);
+  addVehicle('muscle', 392 * TILE_SIZE + 16, 108 * TILE_SIZE + 16, 0, false);
 
   // =========================================================================
   // 8. LIVING POPULATION, PATROLS, GANGS, BOUNTIES & WILDLIFE ANIMALS
@@ -1308,36 +1693,36 @@ export function generateWorld(seed: number): WorldResult {
   let copCount = 0;
   let civCount = 0;
 
-  for (let i = 0; i < 160 && actors.length < MAX_ACTIVE_NPCS; i++) {
-    const tx = rng.range(14, WORLD_W - 10);
-    const ty = rng.range(10, 184);
+  for (let i = 0; i < 260 && actors.length < MAX_ACTIVE_NPCS; i++) {
+    const tx = rng.range(18, WORLD_W - 12);
+    const ty = rng.range(10, 266);
     const t = tiles[ty]?.[tx];
     if (!t || t.solid || t.buildingId || isAnyRoad(tx, ty)) continue;
-    if (Math.hypot(tx - 148, ty - 106) < 6) continue;
+    if (Math.hypot(tx - 226, ty - 152) < 6) continue;
 
     const d = t.district;
-    if (d === 'slums' && gangCount < 24) {
+    if (d === 'slums' && gangCount < 32) {
       gangCount++;
       spawnActor(tx, ty, 'gang', 'gang', rng.pick(['bat', 'pistol', 'smg', 'katana']), {
-        isBounty: gangCount <= 3,
+        isBounty: gangCount <= 5,
       });
-    } else if ((d === 'military' || d === 'downtown' || d === 'city_hall') && copCount < 18 && rng.chance(0.38)) {
+    } else if ((d === 'military' || d === 'downtown' || d === 'city_hall') && copCount < 24 && rng.chance(0.4)) {
       copCount++;
       spawnActor(tx, ty, d === 'military' ? 'swat' : 'cop', 'cop', d === 'military' ? 'rifle' : 'pistol');
-    } else if (d === 'industrial' || d === 'port') {
+    } else if (d === 'industrial' || d === 'port' || d === 'airport') {
       spawnActor(tx, ty, 'worker', 'citizen', 'pipe');
     } else if (d === 'rich_hills' && rng.chance(0.55)) {
       spawnActor(tx, ty, 'rich', 'citizen', 'fists', { isRich: true });
-    } else if (civCount < 55) {
+    } else if (civCount < 76) {
       civCount++;
       spawnActor(tx, ty, 'citizen', 'citizen', 'fists');
     }
   }
 
   // Living Wildlife Animals across parks, forests, suburbs, beach & downtown
-  for (let i = 0; i < 42; i++) {
-    const tx = rng.range(14, WORLD_W - 10);
-    const ty = rng.range(10, 186);
+  for (let i = 0; i < 82; i++) {
+    const tx = rng.range(16, WORLD_W - 12);
+    const ty = rng.range(10, 268);
     const t = tiles[ty]?.[tx];
     if (!t || t.solid || t.buildingId || isAnyRoad(tx, ty)) continue;
     const d = t.district;
@@ -1365,16 +1750,20 @@ export function generateWorld(seed: number): WorldResult {
     });
   }
 
-  // World Pickups (weapons, armor, cash stashes, medkits) in alleys, warehouses & forest camps
+  // World Pickups (weapons, armor, cash stashes, medkits) across all 12 districts
   const stashSpots: Array<{ tx: number; ty: number; kind: Pickup['kind']; amount: number; weaponId?: WeaponId }> = [
-    { tx: 145, ty: 108, kind: 'cash', amount: 35 },
-    { tx: 96, ty: 146, kind: 'weapon', amount: 1, weaponId: 'bat' },
-    { tx: 150, ty: 150, kind: 'weapon', amount: 1, weaponId: 'pistol' },
-    { tx: 170, ty: 44, kind: 'weapon', amount: 1, weaponId: 'rifle' },
-    { tx: 222, ty: 146, kind: 'scrap', amount: 14 },
-    { tx: 244, ty: 186, kind: 'armor', amount: 35 },
-    { tx: 46, ty: 33, kind: 'medkit', amount: 2 },
-    { tx: 106, ty: 36, kind: 'soda', amount: 1 },
+    { tx: 221, ty: 154, kind: 'cash', amount: 40 },
+    { tx: 132, ty: 208, kind: 'weapon', amount: 1, weaponId: 'bat' },
+    { tx: 162, ty: 214, kind: 'weapon', amount: 1, weaponId: 'pistol' },
+    { tx: 266, ty: 44, kind: 'weapon', amount: 1, weaponId: 'rifle' },
+    { tx: 270, ty: 214, kind: 'weapon', amount: 1, weaponId: 'katana' },
+    { tx: 330, ty: 216, kind: 'scrap', amount: 16 },
+    { tx: 356, ty: 266, kind: 'armor', amount: 35 },
+    { tx: 74, ty: 44, kind: 'medkit', amount: 2 },
+    { tx: 166, ty: 54, kind: 'soda', amount: 1 },
+    { tx: 374, ty: 46, kind: 'cash', amount: 65 },
+    { tx: 406, ty: 108, kind: 'armor', amount: 40 },
+    { tx: 190, ty: 266, kind: 'soda', amount: 2 },
   ];
   for (const s of stashSpots) {
     if (tiles[s.ty]?.[s.tx] && !tiles[s.ty][s.tx].solid) {
@@ -1390,10 +1779,10 @@ export function generateWorld(seed: number): WorldResult {
     }
   }
 
-  // Guarantee clean Downtown Plaza player spawn
-  if (tiles[106]?.[148]) {
-    tiles[106][148].prop = 'none';
-    tiles[106][148].solid = false;
+  // Guarantee clean Downtown Plaza player spawn (226, 152)
+  if (tiles[152]?.[226]) {
+    tiles[152][226].prop = 'none';
+    tiles[152][226].solid = false;
   }
 
   void DISTRICT_NAMES;
@@ -1406,7 +1795,7 @@ export function generateWorld(seed: number): WorldResult {
     vehicles,
     pickups,
     stations,
-    playerSpawn: { x: 148 * TILE_SIZE + 16, y: 106 * TILE_SIZE + 16 },
+    playerSpawn: { x: 226 * TILE_SIZE + 16, y: 152 * TILE_SIZE + 16 },
     nextActorId,
     nextAnimalId,
     nextVehicleId,

@@ -17,11 +17,11 @@ import {
 } from './types';
 
 export const TILE_SIZE = 32;
-export const WORLD_W = 320;
-export const WORLD_H = 220;
-export const MAX_ACTIVE_NPCS = 128;
+export const WORLD_W = 480;
+export const WORLD_H = 320;
+export const MAX_ACTIVE_NPCS = 180;
 export const MAX_PARTICLES = 180;
-export const GAME_VERSION = 'v7.2';
+export const GAME_VERSION = 'v7.3';
 
 export const PROP_META: Record<
   PropType,
@@ -144,24 +144,24 @@ export const WEAPON_ORDER: WeaponId[] = [
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   fists: {
-    id: 'fists', name: 'FISTS', icon: '✊', rarity: 'common', damage: 18, wallMult: 1.0,
-    fireRate: 5.8, speed: 0, spread: 0, pellets: 1, range: 46, ammoCost: 0,
-    color: '#f1c27d', recoil: 1.5, price: 0, source: 'Starter',
+    id: 'fists', name: 'FISTS', icon: '✊', rarity: 'common', damage: 16, wallMult: 0.75,
+    fireRate: 5.5, speed: 0, spread: 0, pellets: 1, range: 44, ammoCost: 0,
+    color: '#f1c27d', recoil: 1.4, price: 0, source: 'Starter',
   },
   pipe: {
-    id: 'pipe', name: 'PIPE', icon: '🔧', rarity: 'junk', damage: 29, wallMult: 1.45,
-    fireRate: 3.0, speed: 0, spread: 0, pellets: 1, range: 48, ammoCost: 0,
+    id: 'pipe', name: 'PIPE', icon: '🔧', rarity: 'junk', damage: 28, wallMult: 1.75,
+    fireRate: 2.9, speed: 0, spread: 0, pellets: 1, range: 48, ammoCost: 0,
     color: '#94a3b8', recoil: 2.0, price: 40, source: 'Dumpsters / Workers',
   },
   bat: {
-    id: 'bat', name: 'BAT', icon: '🏏', rarity: 'common', damage: 40, wallMult: 1.6,
-    fireRate: 2.8, speed: 0, spread: 0, pellets: 1, range: 52, ammoCost: 0,
-    color: '#e6c28b', recoil: 2.6, price: 65, source: 'Armory NPC',
+    id: 'bat', name: 'BAT', icon: '🏏', rarity: 'common', damage: 38, wallMult: 1.45,
+    fireRate: 2.6, speed: 0, spread: 0, pellets: 1, range: 54, ammoCost: 0,
+    color: '#e6c28b', recoil: 2.8, price: 65, source: 'Armory NPC',
   },
   katana: {
-    id: 'katana', name: 'KATANA', icon: '⚔️', rarity: 'rare', damage: 64, wallMult: 1.2,
-    fireRate: 3.6, speed: 0, spread: 0, pellets: 1, range: 60, ammoCost: 0,
-    color: '#e2e8f0', recoil: 2.2, price: 240, source: 'Black Market / Bosses',
+    id: 'katana', name: 'KATANA', icon: '⚔️', rarity: 'rare', damage: 58, wallMult: 1.05,
+    fireRate: 3.4, speed: 0, spread: 0, pellets: 1, range: 64, ammoCost: 0,
+    color: '#e2e8f0', recoil: 2.1, price: 240, source: 'Black Market / Bosses',
   },
   taser: {
     id: 'taser', name: 'TASER', icon: '⚡', rarity: 'uncommon', damage: 14, wallMult: 0.2,
@@ -293,15 +293,17 @@ export const DISTRICT_NAMES: Record<DistrictType, string> = {
 };
 
 export const METRO_STOPS: MetroStop[] = [
-  { id: 'downtown', name: 'Downtown Central Plaza', district: 'downtown', desc: 'Shops, Armory, Bank & Job Board', tx: 148, ty: 100, fare: 0 },
-  { id: 'park', name: 'Botanical Park North', district: 'central_park', desc: 'Lakes, Willow Trails & Tea House', tx: 112, ty: 38, fare: 10 },
-  { id: 'rich_hills', name: 'Cliffside Estates', district: 'rich_hills', desc: 'Luxury Mansions, Pools & Yacht Piers', tx: 48, ty: 94, fare: 15 },
-  { id: 'forest', name: 'Timberwood Trailhead', district: 'forest', desc: 'Deep Forest, Campgrounds & Cabins', tx: 44, ty: 38, fare: 15 },
-  { id: 'slums', name: 'The Trenches Alley', district: 'slums', desc: 'Black Market, Chop Shop & Gang Turf', tx: 146, ty: 154, fare: 10 },
-  { id: 'port', name: 'Mega Cargo Harbor', district: 'port', desc: 'Freight Trains, Cranes & Cargo Ships', tx: 224, ty: 162, fare: 15 },
-  { id: 'suburbs', name: 'Maplewood Suburbs', district: 'suburbs', desc: 'Multi-Room Family Homes & Corner Store', tx: 242, ty: 44, fare: 10 },
-  { id: 'airport', name: 'Skyway Airfield', district: 'airport', desc: 'Runway, Cargo Hangars & Control Tower', tx: 266, ty: 96, fare: 15 },
-  { id: 'beach', name: 'Sunset Boardwalk', district: 'beach', desc: 'Oceanfront Boardwalk, Palms & Beach Motel', tx: 120, ty: 184, fare: 10 },
+  { id: 'downtown', name: 'Downtown Grand Plaza', district: 'downtown', desc: 'Shops, Armory, Bank & Contract Board', tx: 226, ty: 144, fare: 0 },
+  { id: 'city_hall', name: 'Capitol Citadel Gate', district: 'city_hall', desc: 'Mayor Palace, Supreme Court & Civic Gardens', tx: 236, ty: 120, fare: 10 },
+  { id: 'park', name: 'Botanical Swan Park', district: 'central_park', desc: 'Swan Lake, Tea Pavilion & Bamboo Trails', tx: 168, ty: 56, fare: 10 },
+  { id: 'rich_hills', name: 'Cliffside Resort Heights', district: 'rich_hills', desc: 'Luxury Villas, Private Pools & Yacht Club', tx: 76, ty: 140, fare: 15 },
+  { id: 'forest', name: 'Timberwood Wilderness', district: 'forest', desc: 'Forest Lake, Cabins, Campgrounds & Sawmill', tx: 66, ty: 54, fare: 15 },
+  { id: 'slums', name: 'The Trenches Underground', district: 'slums', desc: 'Black Market, Chop Shop & Pit Fight Club', tx: 186, ty: 220, fare: 10 },
+  { id: 'industrial', name: 'Ironworks Rail Yard', district: 'industrial', desc: 'Foundry Press, Scrap Yard & Freight Tracks', tx: 334, ty: 218, fare: 15 },
+  { id: 'port', name: 'Mega Cargo Harbor', district: 'port', desc: 'Deep Quays, Gantry Cranes & Container Ships', tx: 356, ty: 248, fare: 15 },
+  { id: 'suburbs', name: 'Maplewood Suburbs', district: 'suburbs', desc: 'Multi-Room Family Homes, Clinic & Corner Mart', tx: 368, ty: 48, fare: 10 },
+  { id: 'airport', name: 'Skyway Twin-Runway Airfield', district: 'airport', desc: 'Twin Runways, Control Tower & Cargo Hangars', tx: 398, ty: 102, fare: 15 },
+  { id: 'beach', name: 'Sunset Bayshore Boardwalk', district: 'beach', desc: 'Oceanfront Boardwalk, Tiki Bar & Beach Grill', tx: 192, ty: 264, fare: 10 },
 ];
 
 export const SKIN_TONES = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5c3818'];

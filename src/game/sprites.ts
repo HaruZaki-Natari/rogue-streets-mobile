@@ -523,7 +523,8 @@ export function drawProp(
   time: number,
   isDoorOpen?: boolean,
   lootCooldown?: number,
-  mask?: WallNeighborMask
+  mask?: WallNeighborMask,
+  facing: 0 | 1 | 2 | 3 = 0
 ) {
   if (prop === 'none') return;
   const x = tx * TILE_SIZE;
@@ -1099,12 +1100,34 @@ export function drawProp(
       break;
     }
 
-    case 'street_lamp':
-      ctx.fillStyle = '#0c0f14'; ctx.fillRect(x + 13, y - 15, 6, 44);
-      ctx.fillStyle = '#475569'; ctx.fillRect(x + 14, y - 14, 4, 42);
-      ctx.fillStyle = '#64748b'; ctx.fillRect(x + 10, y - 15, 15, 4);
-      ctx.fillStyle = '#fef08a'; ctx.fillRect(x + 18, y - 11, 6, 4);
+    case 'street_lamp': {
+      // Orient lamp pole away from road and cantilever arm + bulb toward nearest road (0=S,1=E,2=N,3=W)
+      const poleX = facing === 1 ? x + 8 : facing === 3 ? x + 18 : x + 13;
+      const poleBaseY = facing === 0 ? y - 16 : facing === 2 ? y - 12 : y - 15;
+      ctx.fillStyle = '#0c0f14'; ctx.fillRect(poleX, poleBaseY, 6, 44);
+      ctx.fillStyle = '#475569'; ctx.fillRect(poleX + 1, poleBaseY + 1, 4, 42);
+      ctx.fillStyle = '#64748b';
+      if (facing === 1) {
+        // Arm leans East (right toward road)
+        ctx.fillRect(poleX + 1, y - 15, 16, 4);
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(poleX + 11, y - 11, 6, 4);
+      } else if (facing === 3) {
+        // Arm leans West (left toward road)
+        ctx.fillRect(poleX - 11, y - 15, 16, 4);
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(poleX - 11, y - 11, 6, 4);
+      } else if (facing === 2) {
+        // Arm leans North (up toward road)
+        ctx.fillRect(poleX - 1, y - 18, 8, 8);
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(poleX, y - 16, 6, 3);
+      } else {
+        // Arm leans South (down toward road)
+        ctx.fillRect(poleX - 1, y - 15, 8, 7);
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(poleX, y - 8, 6, 4);
+      }
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(poleX - 1, y + 25, 8, 4);
       break;
+    }
 
     case 'utility_pole':
       ctx.fillStyle = '#0c0f14'; ctx.fillRect(x + 12, y - 21, 8, 50);
@@ -1135,31 +1158,57 @@ export function drawProp(
       break;
 
     case 'vending': {
-      const stamp = getCachedPropStamp('prop_vending', 36, 44, (sctx) => {
+      const red = ((tx * 13 + ty * 7) & 1) === 1;
+      const stamp = getCachedPropStamp(`prop_vending_${red ? 'r' : 'b'}_f${facing}`, 36, 44, (sctx) => {
         sctx.fillStyle = '#0c0f14'; sctx.fillRect(5, 3, 26, 38);
-        sctx.fillStyle = '#1d4ed8'; sctx.fillRect(6, 4, 24, 36);
-        sctx.fillStyle = '#60a5fa'; sctx.fillRect(6, 4, 24, 3);
-        sctx.fillStyle = '#93c5fd'; sctx.fillRect(9, 9, 14, 18);
-        sctx.fillStyle = '#f43f5e'; sctx.fillRect(11, 12, 4, 4);
-        sctx.fillStyle = '#22c55e'; sctx.fillRect(17, 12, 4, 4);
-        sctx.fillStyle = '#facc15'; sctx.fillRect(11, 18, 4, 4);
-        sctx.fillStyle = '#38bdf8'; sctx.fillRect(17, 18, 4, 4);
-        sctx.fillStyle = '#0f172a'; sctx.fillRect(9, 30, 18, 6);
-        sctx.fillStyle = '#e2e8f0'; sctx.fillRect(24, 13, 3, 8);
+        sctx.fillStyle = red ? '#b91c1c' : '#1d4ed8'; sctx.fillRect(6, 4, 24, 36);
+        sctx.fillStyle = red ? '#f87171' : '#60a5fa'; sctx.fillRect(6, 4, 24, 3);
+        if (facing === 2) {
+          // Rear ventilation grilles
+          sctx.fillStyle = '#1e293b'; sctx.fillRect(9, 10, 18, 20);
+          sctx.fillStyle = '#334155';
+          for (let ry = 12; ry <= 26; ry += 4) sctx.fillRect(11, ry, 14, 2);
+        } else if (facing === 1 || facing === 3) {
+          const flip = facing === 3;
+          sctx.fillStyle = red ? '#991b1b' : '#1e3a8a'; sctx.fillRect(flip ? 18 : 6, 7, 12, 33);
+          sctx.fillStyle = '#93c5fd'; sctx.fillRect(flip ? 7 : 20, 9, 8, 18);
+          sctx.fillStyle = '#facc15'; sctx.fillRect(flip ? 9 : 22, 12, 4, 4);
+          sctx.fillStyle = '#22c55e'; sctx.fillRect(flip ? 9 : 22, 18, 4, 4);
+          sctx.fillStyle = '#0f172a'; sctx.fillRect(flip ? 7 : 20, 30, 8, 6);
+        } else {
+          sctx.fillStyle = '#93c5fd'; sctx.fillRect(9, 9, 14, 18);
+          sctx.fillStyle = '#f43f5e'; sctx.fillRect(11, 12, 4, 4);
+          sctx.fillStyle = '#22c55e'; sctx.fillRect(17, 12, 4, 4);
+          sctx.fillStyle = '#facc15'; sctx.fillRect(11, 18, 4, 4);
+          sctx.fillStyle = '#38bdf8'; sctx.fillRect(17, 18, 4, 4);
+          sctx.fillStyle = '#0f172a'; sctx.fillRect(9, 30, 18, 6);
+          sctx.fillStyle = '#e2e8f0'; sctx.fillRect(24, 13, 3, 8);
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 8, 36, 44);
       break;
     }
 
     case 'atm': {
-      const stamp = getCachedPropStamp('prop_atm', 36, 40, (sctx) => {
+      const stamp = getCachedPropStamp(`prop_atm_f${facing}`, 36, 40, (sctx) => {
         sctx.fillStyle = '#0c0f14'; sctx.fillRect(7, 3, 22, 34);
         sctx.fillStyle = '#1e293b'; sctx.fillRect(8, 4, 20, 32);
-        sctx.fillStyle = '#475569'; sctx.fillRect(9, 5, 18, 18);
-        sctx.fillStyle = '#0ea5e9'; sctx.fillRect(11, 7, 14, 9);
-        sctx.fillStyle = '#bae6fd'; sctx.fillRect(13, 9, 6, 2);
-        sctx.fillStyle = '#22c55e'; sctx.fillRect(12, 18, 12, 4);
-        sctx.fillStyle = '#94a3b8'; sctx.fillRect(11, 25, 14, 5);
+        if (facing === 2) {
+          sctx.fillStyle = '#334155'; sctx.fillRect(10, 7, 16, 22);
+          sctx.fillStyle = '#0f172a'; sctx.fillRect(12, 10, 12, 8);
+        } else if (facing === 1 || facing === 3) {
+          const left = facing === 3;
+          sctx.fillStyle = '#475569'; sctx.fillRect(left ? 9 : 15, 5, 12, 18);
+          sctx.fillStyle = '#0ea5e9'; sctx.fillRect(left ? 9 : 21, 7, 6, 9);
+          sctx.fillStyle = '#22c55e'; sctx.fillRect(left ? 9 : 20, 18, 7, 4);
+          sctx.fillStyle = '#94a3b8'; sctx.fillRect(left ? 9 : 19, 25, 8, 5);
+        } else {
+          sctx.fillStyle = '#475569'; sctx.fillRect(9, 5, 18, 18);
+          sctx.fillStyle = '#0ea5e9'; sctx.fillRect(11, 7, 14, 9);
+          sctx.fillStyle = '#bae6fd'; sctx.fillRect(13, 9, 6, 2);
+          sctx.fillStyle = '#22c55e'; sctx.fillRect(12, 18, 12, 4);
+          sctx.fillStyle = '#94a3b8'; sctx.fillRect(11, 25, 14, 5);
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 6, 36, 40);
       break;
@@ -1196,17 +1245,31 @@ export function drawProp(
     }
 
     case 'desk': {
-      const stamp = getCachedPropStamp('prop_desk_25d', 36, 38, (sctx) => {
-        sctx.fillStyle = 'rgba(0,0,0,0.32)'; sctx.fillRect(4, 24, 28, 8);
-        sctx.fillStyle = '#0c0f14'; sctx.fillRect(3, 5, 30, 25);
-        sctx.fillStyle = '#3e2723'; sctx.fillRect(4, 19, 28, 10);
-        sctx.fillStyle = '#5d4037'; sctx.fillRect(6, 21, 10, 6); sctx.fillRect(20, 21, 10, 6);
-        sctx.fillStyle = '#facc15'; sctx.fillRect(10, 23, 2, 2); sctx.fillRect(24, 23, 2, 2);
-        sctx.fillStyle = '#8d6e63'; sctx.fillRect(4, 6, 28, 13);
-        sctx.fillStyle = '#bcaaa4'; sctx.fillRect(5, 6, 26, 2);
-        sctx.fillStyle = '#f8fafc'; sctx.fillRect(7, 10, 7, 5);
-        sctx.fillStyle = '#0f172a'; sctx.fillRect(18, 7, 11, 8);
-        sctx.fillStyle = '#38bdf8'; sctx.fillRect(19, 8, 9, 5);
+      const vert = facing === 1 || facing === 3;
+      const stamp = getCachedPropStamp(`prop_desk_25d_f${facing}`, 36, 38, (sctx) => {
+        if (vert) {
+          sctx.fillStyle = 'rgba(0,0,0,0.32)'; sctx.fillRect(8, 26, 20, 8);
+          sctx.fillStyle = '#0c0f14'; sctx.fillRect(7, 3, 22, 29);
+          sctx.fillStyle = '#3e2723'; sctx.fillRect(8, 24, 20, 7);
+          sctx.fillStyle = '#8d6e63'; sctx.fillRect(8, 4, 20, 20);
+          sctx.fillStyle = '#bcaaa4'; sctx.fillRect(8, 4, 20, 2);
+          sctx.fillStyle = '#f8fafc'; sctx.fillRect(12, 15, 7, 5);
+          sctx.fillStyle = '#0f172a'; sctx.fillRect(facing === 1 ? 10 : 19, 6, 7, 10);
+          sctx.fillStyle = '#38bdf8'; sctx.fillRect(facing === 1 ? 11 : 20, 7, 5, 8);
+        } else {
+          sctx.fillStyle = 'rgba(0,0,0,0.32)'; sctx.fillRect(4, 24, 28, 8);
+          sctx.fillStyle = '#0c0f14'; sctx.fillRect(3, 5, 30, 25);
+          sctx.fillStyle = '#3e2723'; sctx.fillRect(4, 19, 28, 10);
+          if (facing === 0) {
+            sctx.fillStyle = '#5d4037'; sctx.fillRect(6, 21, 10, 6); sctx.fillRect(20, 21, 10, 6);
+            sctx.fillStyle = '#facc15'; sctx.fillRect(10, 23, 2, 2); sctx.fillRect(24, 23, 2, 2);
+          }
+          sctx.fillStyle = '#8d6e63'; sctx.fillRect(4, 6, 28, 13);
+          sctx.fillStyle = '#bcaaa4'; sctx.fillRect(5, 6, 26, 2);
+          sctx.fillStyle = '#f8fafc'; sctx.fillRect(7, 10, 7, 5);
+          sctx.fillStyle = '#0f172a'; sctx.fillRect(18, 7, 11, 8);
+          sctx.fillStyle = facing === 2 ? '#334155' : '#38bdf8'; sctx.fillRect(19, 8, 9, 5);
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 2, 36, 38);
       break;
@@ -1246,19 +1309,24 @@ export function drawProp(
     }
 
     case 'fridge': {
-      const stamp = getCachedPropStamp('prop_fridge', 36, 40, (sctx) => {
+      const stamp = getCachedPropStamp(`prop_fridge_f${facing}`, 36, 40, (sctx) => {
         sctx.fillStyle = '#0c0f14'; sctx.fillRect(7, 2, 22, 34);
         sctx.fillStyle = '#e2e8f0'; sctx.fillRect(8, 3, 20, 32);
         sctx.fillStyle = '#f8fafc'; sctx.fillRect(9, 4, 16, 10);
-        sctx.fillStyle = '#94a3b8'; sctx.fillRect(8, 15, 20, 2);
-        sctx.fillStyle = '#475569'; sctx.fillRect(24, 7, 2, 5); sctx.fillRect(24, 19, 2, 7);
+        if (facing !== 2) {
+          sctx.fillStyle = '#94a3b8'; sctx.fillRect(8, 15, 20, 2);
+          const hx = facing === 3 ? 10 : 24;
+          sctx.fillStyle = '#475569'; sctx.fillRect(hx, 7, 2, 5); sctx.fillRect(hx, 19, 2, 7);
+        } else {
+          sctx.fillStyle = '#cbd5e1'; sctx.fillRect(10, 12, 16, 18);
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 6, 36, 40);
       break;
     }
 
     case 'stove': {
-      const stamp = getCachedPropStamp('prop_stove', 36, 36, (sctx) => {
+      const stamp = getCachedPropStamp(`prop_stove_f${facing}`, 36, 36, (sctx) => {
         sctx.fillStyle = '#0c0f14'; sctx.fillRect(5, 4, 26, 26);
         sctx.fillStyle = '#94a3b8'; sctx.fillRect(6, 5, 24, 24);
         sctx.fillStyle = '#e2e8f0'; sctx.fillRect(6, 5, 24, 12);
@@ -1267,8 +1335,12 @@ export function drawProp(
         sctx.arc(12, 9, 3, 0, Math.PI * 2); sctx.arc(24, 9, 3, 0, Math.PI * 2);
         sctx.arc(12, 15, 2.5, 0, Math.PI * 2); sctx.arc(24, 15, 2.5, 0, Math.PI * 2);
         sctx.fill();
-        sctx.fillStyle = '#1e293b'; sctx.fillRect(9, 20, 18, 7);
-        sctx.fillStyle = '#cbd5e1'; sctx.fillRect(10, 18, 16, 1.5);
+        if (facing === 0) {
+          sctx.fillStyle = '#1e293b'; sctx.fillRect(9, 20, 18, 7);
+          sctx.fillStyle = '#cbd5e1'; sctx.fillRect(10, 18, 16, 1.5);
+        } else if (facing === 1 || facing === 3) {
+          sctx.fillStyle = '#1e293b'; sctx.fillRect(facing === 1 ? 24 : 7, 19, 5, 8);
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 2, 36, 36);
       break;
@@ -1300,11 +1372,29 @@ export function drawProp(
     }
 
     case 'toilet': {
-      const stamp = getCachedPropStamp('prop_toilet', 36, 36, (sctx) => {
-        sctx.fillStyle = '#0c0f14'; sctx.fillRect(9, 5, 18, 25);
-        sctx.fillStyle = '#cbd5e1'; sctx.fillRect(10, 6, 16, 8);
-        sctx.fillStyle = '#f8fafc'; sctx.beginPath(); sctx.ellipse(18, 21, 7, 8, 0, 0, Math.PI * 2); sctx.fill();
-        sctx.fillStyle = '#bae6fd'; sctx.beginPath(); sctx.ellipse(18, 21, 4, 5, 0, 0, Math.PI * 2); sctx.fill();
+      const stamp = getCachedPropStamp(`prop_toilet_f${facing}`, 36, 36, (sctx) => {
+        sctx.fillStyle = '#0c0f14';
+        if (facing === 1) {
+          sctx.fillRect(5, 9, 25, 18);
+          sctx.fillStyle = '#cbd5e1'; sctx.fillRect(6, 10, 8, 16);
+          sctx.fillStyle = '#f8fafc'; sctx.beginPath(); sctx.ellipse(21, 18, 8, 7, 0, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#bae6fd'; sctx.beginPath(); sctx.ellipse(21, 18, 5, 4, 0, 0, Math.PI * 2); sctx.fill();
+        } else if (facing === 3) {
+          sctx.fillRect(6, 9, 25, 18);
+          sctx.fillStyle = '#cbd5e1'; sctx.fillRect(22, 10, 8, 16);
+          sctx.fillStyle = '#f8fafc'; sctx.beginPath(); sctx.ellipse(15, 18, 8, 7, 0, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#bae6fd'; sctx.beginPath(); sctx.ellipse(15, 18, 5, 4, 0, 0, Math.PI * 2); sctx.fill();
+        } else if (facing === 2) {
+          sctx.fillRect(9, 5, 18, 25);
+          sctx.fillStyle = '#cbd5e1'; sctx.fillRect(10, 21, 16, 8);
+          sctx.fillStyle = '#f8fafc'; sctx.beginPath(); sctx.ellipse(18, 14, 7, 8, 0, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#bae6fd'; sctx.beginPath(); sctx.ellipse(18, 14, 4, 5, 0, 0, Math.PI * 2); sctx.fill();
+        } else {
+          sctx.fillRect(9, 5, 18, 25);
+          sctx.fillStyle = '#cbd5e1'; sctx.fillRect(10, 6, 16, 8);
+          sctx.fillStyle = '#f8fafc'; sctx.beginPath(); sctx.ellipse(18, 21, 7, 8, 0, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#bae6fd'; sctx.beginPath(); sctx.ellipse(18, 21, 4, 5, 0, 0, Math.PI * 2); sctx.fill();
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 2, 36, 36);
       break;
@@ -1326,14 +1416,58 @@ export function drawProp(
       break;
     }
 
-    case 'planter_box':
-      ctx.fillStyle = '#0c0f14'; ctx.fillRect(x + 2, y + 8, 28, 19);
-      ctx.fillStyle = '#78716c'; ctx.fillRect(x + 3, y + 13, 26, 13);
-      ctx.fillStyle = '#16a34a';
-      ctx.beginPath(); ctx.arc(x + 10, y + 12, 6, 0, Math.PI * 2); ctx.arc(x + 22, y + 12, 6, 0, Math.PI * 2); ctx.arc(x + 16, y + 10, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#f43f5e'; ctx.fillRect(x + 10, y + 9, 3, 3);
-      ctx.fillStyle = '#fde047'; ctx.fillRect(x + 20, y + 10, 3, 3);
+    case 'planter_box': {
+      const v = (tx * 31 + ty * 17) & 3;
+      const vert = facing === 1 || facing === 3;
+      const stamp = getCachedPropStamp(`prop_planter_v${v}_${vert ? 'v' : 'h'}`, 36, 36, (sctx) => {
+        const boxCols = ['#78716c', '#9a3412', '#5c3a21', '#475569'];
+        const topCols = ['#a8a29e', '#c2410c', '#854d0e', '#64748b'];
+        sctx.fillStyle = 'rgba(0,0,0,0.28)';
+        if (vert) {
+          sctx.fillRect(10, 26, 16, 7);
+          sctx.fillStyle = '#0c0f14'; sctx.fillRect(9, 4, 18, 26);
+          sctx.fillStyle = boxCols[v]; sctx.fillRect(10, 8, 16, 21);
+          sctx.fillStyle = topCols[v]; sctx.fillRect(10, 5, 16, 4);
+        } else {
+          sctx.fillRect(4, 24, 28, 7);
+          sctx.fillStyle = '#0c0f14'; sctx.fillRect(3, 10, 30, 19);
+          sctx.fillStyle = boxCols[v]; sctx.fillRect(4, 14, 28, 14);
+          sctx.fillStyle = topCols[v]; sctx.fillRect(4, 11, 28, 4);
+        }
+        // Distinct foliage/flower variants (0=rose/yellow, 1=lavender bush, 2=palm fern, 3=trimmed topiary)
+        if (v === 0) {
+          sctx.fillStyle = '#16a34a';
+          sctx.beginPath();
+          if (vert) {
+            sctx.arc(18, 10, 6, 0, Math.PI * 2); sctx.arc(18, 20, 6, 0, Math.PI * 2);
+          } else {
+            sctx.arc(11, 13, 6, 0, Math.PI * 2); sctx.arc(25, 13, 6, 0, Math.PI * 2); sctx.arc(18, 11, 7, 0, Math.PI * 2);
+          }
+          sctx.fill();
+          sctx.fillStyle = '#f43f5e'; sctx.fillRect(12, 10, 3, 3);
+          sctx.fillStyle = '#fde047'; sctx.fillRect(21, 11, 3, 3);
+        } else if (v === 1) {
+          sctx.fillStyle = '#15803d';
+          sctx.beginPath(); sctx.arc(14, 12, 7, 0, Math.PI * 2); sctx.arc(22, 13, 6.5, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#c084fc'; sctx.fillRect(11, 8, 3, 4); sctx.fillRect(18, 7, 3, 4); sctx.fillRect(23, 10, 3, 3);
+          sctx.fillStyle = '#f0abfc'; sctx.fillRect(15, 11, 3, 3);
+        } else if (v === 2) {
+          sctx.fillStyle = '#14532d'; sctx.fillRect(16, 4, 4, 10);
+          sctx.fillStyle = '#22c55e';
+          sctx.fillRect(8, 6, 10, 3); sctx.fillRect(18, 5, 10, 3);
+          sctx.fillRect(10, 10, 7, 3); sctx.fillRect(19, 10, 7, 3);
+          sctx.fillStyle = '#4ade80'; sctx.fillRect(13, 3, 10, 3);
+        } else {
+          sctx.fillStyle = '#14532d';
+          sctx.beginPath(); sctx.arc(13, 12, 6, 0, Math.PI * 2); sctx.arc(23, 12, 6, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#22c55e';
+          sctx.beginPath(); sctx.arc(12, 10, 4.5, 0, Math.PI * 2); sctx.arc(22, 10, 4.5, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#f8fafc'; sctx.fillRect(12, 9, 2, 2); sctx.fillRect(23, 11, 2, 2);
+        }
+      });
+      ctx.drawImage(stamp, x - 2, y - 2, 36, 36);
       break;
+    }
 
     case 'work_board': {
       ctx.fillStyle = '#0c0f14'; ctx.fillRect(x + 2, y - 4, 28, 32);
@@ -1403,12 +1537,32 @@ export function drawProp(
     }
 
     case 'sofa': {
-      const stamp = getCachedPropStamp('prop_sofa', 36, 36, (sctx) => {
-        sctx.fillStyle = '#0c0f14'; sctx.fillRect(3, 8, 30, 21);
-        sctx.fillStyle = '#7c2d12'; sctx.fillRect(4, 9, 28, 19);
-        sctx.fillStyle = '#ea580c'; sctx.fillRect(6, 13, 24, 12);
-        sctx.fillStyle = '#fb923c'; sctx.fillRect(7, 14, 10, 4); sctx.fillRect(19, 14, 10, 4);
-        sctx.fillStyle = '#9a3412'; sctx.fillRect(4, 9, 4, 16); sctx.fillRect(28, 9, 4, 16);
+      const alt = ((tx * 7 + ty * 13) & 1) === 1;
+      const stamp = getCachedPropStamp(`prop_sofa_${alt ? 't' : 'o'}_f${facing}`, 36, 36, (sctx) => {
+        const dark = alt ? '#115e59' : '#7c2d12';
+        const mid = alt ? '#0d9488' : '#ea580c';
+        const hi = alt ? '#5eead4' : '#fb923c';
+        const arm = alt ? '#0f766e' : '#9a3412';
+        sctx.fillStyle = '#0c0f14';
+        if (facing === 1 || facing === 3) {
+          sctx.fillRect(8, 3, 20, 30);
+          sctx.fillStyle = dark; sctx.fillRect(9, 4, 18, 28);
+          sctx.fillStyle = mid; sctx.fillRect(facing === 1 ? 13 : 11, 7, 12, 22);
+          sctx.fillStyle = hi; sctx.fillRect(facing === 1 ? 14 : 12, 8, 4, 9); sctx.fillRect(facing === 1 ? 14 : 12, 19, 4, 9);
+          sctx.fillStyle = arm; sctx.fillRect(9, 4, 18, 4); sctx.fillRect(9, 28, 18, 4);
+        } else if (facing === 2) {
+          sctx.fillRect(3, 8, 30, 21);
+          sctx.fillStyle = dark; sctx.fillRect(4, 9, 28, 19);
+          sctx.fillStyle = arm; sctx.fillRect(4, 21, 28, 7);
+          sctx.fillStyle = mid; sctx.fillRect(7, 11, 22, 9);
+          sctx.fillStyle = hi; sctx.fillRect(8, 12, 9, 3); sctx.fillRect(19, 12, 9, 3);
+        } else {
+          sctx.fillRect(3, 8, 30, 21);
+          sctx.fillStyle = dark; sctx.fillRect(4, 9, 28, 19);
+          sctx.fillStyle = mid; sctx.fillRect(6, 13, 24, 12);
+          sctx.fillStyle = hi; sctx.fillRect(7, 14, 10, 4); sctx.fillRect(19, 14, 10, 4);
+          sctx.fillStyle = arm; sctx.fillRect(4, 9, 4, 16); sctx.fillRect(28, 9, 4, 16);
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 2, 36, 36);
       break;
@@ -1460,13 +1614,38 @@ export function drawProp(
     }
 
     case 'potted_plant': {
-      const stamp = getCachedPropStamp('prop_plant', 36, 36, (sctx) => {
+      const v = (tx * 31 + ty * 17) & 3;
+      const stamp = getCachedPropStamp(`prop_plant_v${v}`, 36, 36, (sctx) => {
+        const pots = ['#9a3412', '#0369a1', '#cbd5e1', '#334155'];
+        const rims = ['#c2410c', '#38bdf8', '#f8fafc', '#64748b'];
         sctx.fillStyle = '#0c0f14'; sctx.fillRect(11, 18, 14, 13);
-        sctx.fillStyle = '#9a3412'; sctx.fillRect(12, 19, 12, 11);
-        sctx.fillStyle = '#c2410c'; sctx.fillRect(11, 18, 14, 3);
-        sctx.fillStyle = '#14532d'; sctx.beginPath(); sctx.arc(18, 13, 10, 0, Math.PI * 2); sctx.fill();
-        sctx.fillStyle = '#16a34a'; sctx.beginPath(); sctx.arc(18, 13, 8.5, 0, Math.PI * 2); sctx.fill();
-        sctx.fillStyle = '#4ade80'; sctx.beginPath(); sctx.arc(15, 10, 4, 0, Math.PI * 2); sctx.fill();
+        sctx.fillStyle = pots[v]; sctx.fillRect(12, 19, 12, 11);
+        sctx.fillStyle = rims[v]; sctx.fillRect(11, 18, 14, 3);
+        if (v === 0) {
+          // Classic round leafy bush
+          sctx.fillStyle = '#14532d'; sctx.beginPath(); sctx.arc(18, 13, 10, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#16a34a'; sctx.beginPath(); sctx.arc(18, 13, 8.5, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#4ade80'; sctx.beginPath(); sctx.arc(15, 10, 4, 0, Math.PI * 2); sctx.fill();
+        } else if (v === 1) {
+          // Tall tropical snake plant blades
+          sctx.fillStyle = '#15803d';
+          sctx.fillRect(12, 4, 3, 15); sctx.fillRect(16, 2, 4, 17); sctx.fillRect(21, 5, 3, 14);
+          sctx.fillStyle = '#86efac';
+          sctx.fillRect(13, 5, 1, 12); sctx.fillRect(17, 3, 1.5, 14); sctx.fillRect(22, 6, 1, 11);
+        } else if (v === 2) {
+          // Blooming floral shrub
+          sctx.fillStyle = '#166534'; sctx.beginPath(); sctx.arc(18, 13, 9, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#22c55e'; sctx.beginPath(); sctx.arc(18, 12, 7.5, 0, Math.PI * 2); sctx.fill();
+          sctx.fillStyle = '#ec4899'; sctx.fillRect(12, 9, 3.5, 3.5); sctx.fillRect(20, 8, 3.5, 3.5);
+          sctx.fillStyle = '#fde047'; sctx.fillRect(16, 13, 3.5, 3.5);
+        } else {
+          // Mini-fern / arching palm fronds
+          sctx.fillStyle = '#14532d'; sctx.fillRect(17, 9, 2, 10);
+          sctx.fillStyle = '#16a34a';
+          sctx.fillRect(7, 9, 10, 3); sctx.fillRect(19, 8, 10, 3);
+          sctx.fillRect(9, 13, 8, 2.5); sctx.fillRect(19, 13, 8, 2.5);
+          sctx.fillStyle = '#4ade80'; sctx.fillRect(13, 5, 10, 3);
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 2, 36, 36);
       break;
@@ -1584,12 +1763,31 @@ export function drawProp(
     }
 
     case 'bench': {
-      const stamp = getCachedPropStamp('prop_bench', 36, 36, (sctx) => {
-        sctx.fillStyle = '#0f172a'; sctx.fillRect(4, 13, 28, 17);
-        sctx.fillStyle = '#78350f'; sctx.fillRect(5, 14, 26, 6);
-        sctx.fillStyle = '#b45309'; sctx.fillRect(5, 14, 26, 2);
-        sctx.fillStyle = '#9a3412'; sctx.fillRect(5, 21, 26, 5);
-        sctx.fillStyle = '#1e293b'; sctx.fillRect(7, 13, 3, 17); sctx.fillRect(26, 13, 3, 17);
+      const stamp = getCachedPropStamp(`prop_bench_f${facing}`, 36, 36, (sctx) => {
+        if (facing === 1 || facing === 3) {
+          // Vertical bench aligned parallel to N-S road; backrest on far side from road
+          const backX = facing === 1 ? 10 : 21;
+          const seatX = facing === 1 ? 16 : 13;
+          sctx.fillStyle = '#0f172a'; sctx.fillRect(9, 4, 18, 28);
+          sctx.fillStyle = '#78350f'; sctx.fillRect(backX, 5, 5, 26);
+          sctx.fillStyle = '#b45309'; sctx.fillRect(backX, 5, 2, 26);
+          sctx.fillStyle = '#9a3412'; sctx.fillRect(seatX, 5, 7, 26);
+          sctx.fillStyle = '#1e293b'; sctx.fillRect(9, 7, 18, 3); sctx.fillRect(9, 26, 18, 3);
+        } else if (facing === 2) {
+          // Facing North (backrest nearest viewer at bottom)
+          sctx.fillStyle = '#0f172a'; sctx.fillRect(4, 12, 28, 18);
+          sctx.fillStyle = '#9a3412'; sctx.fillRect(5, 13, 26, 6);
+          sctx.fillStyle = '#78350f'; sctx.fillRect(5, 20, 26, 8);
+          sctx.fillStyle = '#b45309'; sctx.fillRect(5, 20, 26, 2);
+          sctx.fillStyle = '#1e293b'; sctx.fillRect(7, 12, 3, 18); sctx.fillRect(26, 12, 3, 18);
+        } else {
+          // Facing South (default)
+          sctx.fillStyle = '#0f172a'; sctx.fillRect(4, 13, 28, 17);
+          sctx.fillStyle = '#78350f'; sctx.fillRect(5, 14, 26, 6);
+          sctx.fillStyle = '#b45309'; sctx.fillRect(5, 14, 26, 2);
+          sctx.fillStyle = '#9a3412'; sctx.fillRect(5, 21, 26, 5);
+          sctx.fillStyle = '#1e293b'; sctx.fillRect(7, 13, 3, 17); sctx.fillRect(26, 13, 3, 17);
+        }
       });
       ctx.drawImage(stamp, x - 2, y - 2, 36, 36);
       break;
@@ -1635,27 +1833,57 @@ export function drawProp(
     }
 
     case 'traffic_light': {
+      const armDir = facing === 3 ? -1 : facing === 1 ? 1 : 0;
+      const headX = armDir === -1 ? x + 1 : armDir === 1 ? x + 17 : x + 9;
       ctx.fillStyle = '#0f172a'; ctx.fillRect(x + 13, y - 10, 6, 39);
       ctx.fillStyle = '#475569'; ctx.fillRect(x + 14, y - 10, 4, 38);
-      ctx.fillStyle = '#0f172a'; ctx.fillRect(x + 9, y - 17, 14, 24);
-      ctx.fillStyle = '#1f2937'; ctx.fillRect(x + 10, y - 16, 12, 22);
+      if (armDir !== 0) {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(armDir === 1 ? x + 14 : x + 5, y - 15, 12, 4);
+      }
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(headX, y - 17, 14, 24);
+      ctx.fillStyle = '#1f2937'; ctx.fillRect(headX + 1, y - 16, 12, 22);
       const cyc = Math.floor(time * 0.5) % 3;
-      ctx.fillStyle = cyc === 0 ? '#ef4444' : '#450a0a'; ctx.fillRect(x + 13, y - 13, 6, 4);
-      ctx.fillStyle = cyc === 1 ? '#facc15' : '#422006'; ctx.fillRect(x + 13, y - 7, 6, 4);
-      ctx.fillStyle = cyc === 2 ? '#22c55e' : '#052e16'; ctx.fillRect(x + 13, y - 1, 6, 4);
+      ctx.fillStyle = cyc === 0 ? '#ef4444' : '#450a0a'; ctx.fillRect(headX + 4, y - 13, 6, 4);
+      ctx.fillStyle = cyc === 1 ? '#facc15' : '#422006'; ctx.fillRect(headX + 4, y - 7, 6, 4);
+      ctx.fillStyle = cyc === 2 ? '#22c55e' : '#052e16'; ctx.fillRect(headX + 4, y - 1, 6, 4);
       break;
     }
 
     case 'bus_stop':
       ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.fillRect(x + 1, y + 23, 32, 7);
-      ctx.fillStyle = '#0f172a'; ctx.fillRect(x + 1, y + 2, 30, 26);
-      ctx.fillStyle = '#334155'; ctx.fillRect(x + 2, y + 3, 28, 24);
-      ctx.fillStyle = '#38bdf8'; ctx.fillRect(x + 4, y + 6, 24, 14);
-      ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(x + 6, y + 7, 6, 11);
-      ctx.fillStyle = '#78350f'; ctx.fillRect(x + 5, y + 21, 22, 4);
-      ctx.fillStyle = '#0f172a'; ctx.fillRect(x - 1, y - 3, 34, 8);
-      ctx.fillStyle = '#0284c7'; ctx.fillRect(x, y - 2, 32, 6);
-      ctx.fillStyle = '#bae6fd'; ctx.fillRect(x, y - 2, 32, 2);
+      if (facing === 1 || facing === 3) {
+        // Side-facing shelter open toward East (1) or West (3)
+        const glassX = facing === 1 ? x + 3 : x + 22;
+        const benchX = facing === 1 ? x + 8 : x + 17;
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(x + 2, y + 1, 28, 28);
+        ctx.fillStyle = '#334155'; ctx.fillRect(x + 3, y + 2, 26, 26);
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(glassX, y + 5, 7, 20);
+        ctx.fillStyle = '#78350f'; ctx.fillRect(benchX, y + 6, 5, 18);
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(x + 1, y - 3, 30, 7);
+        ctx.fillStyle = '#0284c7'; ctx.fillRect(x + 2, y - 2, 28, 5);
+        ctx.fillStyle = '#bae6fd'; ctx.fillRect(x + 2, y - 2, 28, 2);
+      } else if (facing === 2) {
+        // Facing North (rear glass wall toward viewer)
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(x + 1, y + 2, 30, 26);
+        ctx.fillStyle = '#334155'; ctx.fillRect(x + 2, y + 3, 28, 24);
+        ctx.fillStyle = '#78350f'; ctx.fillRect(x + 5, y + 8, 22, 4);
+        ctx.fillStyle = '#0ea5e9'; ctx.fillRect(x + 4, y + 11, 24, 13);
+        ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(x + 6, y + 12, 6, 10);
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(x - 1, y - 3, 34, 8);
+        ctx.fillStyle = '#0284c7'; ctx.fillRect(x, y - 2, 32, 6);
+        ctx.fillStyle = '#bae6fd'; ctx.fillRect(x, y - 2, 32, 2);
+      } else {
+        // Facing South (default)
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(x + 1, y + 2, 30, 26);
+        ctx.fillStyle = '#334155'; ctx.fillRect(x + 2, y + 3, 28, 24);
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(x + 4, y + 6, 24, 14);
+        ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(x + 6, y + 7, 6, 11);
+        ctx.fillStyle = '#78350f'; ctx.fillRect(x + 5, y + 21, 22, 4);
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(x - 1, y - 3, 34, 8);
+        ctx.fillStyle = '#0284c7'; ctx.fillRect(x, y - 2, 32, 6);
+        ctx.fillStyle = '#bae6fd'; ctx.fillRect(x, y - 2, 32, 2);
+      }
       break;
 
     case 'jersey_barrier':
@@ -2844,13 +3072,24 @@ export function drawVehicle(
     return;
   }
 
-  // Z=0: Dynamic sun shadow + 4 turning wheels
+  // Z=0: Dynamic sun shadow + optional neon underglow + 4 turning wheels
   ctx.save();
   ctx.translate(v.x + shOffX, v.y + shOffY);
   ctx.rotate(v.angle);
   ctx.fillStyle = `rgba(0,0,0,${0.44 - nightAlpha * 0.14})`;
   fillRoundBox(ctx, -l / 2, -w / 2, l + 1, w + 1, corner);
   ctx.restore();
+
+  if (v.underglow && !v.destroyed) {
+    ctx.save();
+    ctx.translate(v.x, v.y);
+    ctx.rotate(v.angle);
+    ctx.globalAlpha = 0.28 + nightAlpha * 0.55;
+    const gsz = Math.round(l * 0.86);
+    const glow = getGlowSprite(v.underglow, gsz);
+    ctx.drawImage(glow, -gsz * 0.65, -w * 0.85, gsz * 1.3, w * 1.7);
+    ctx.restore();
+  }
 
   slice(0, () => {
     const wheelOff = l / 2 - 11;

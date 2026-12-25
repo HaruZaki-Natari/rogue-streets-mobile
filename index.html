@@ -6,10 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="description" content="Rogue Streets v7.4.11 - Seamless 560x320 Open World with oblique 2.5D pixel art, 8-way directional characters, hold-charge melee combat, NPC shopkeepers, and Metro fast travel." />
-    <meta property="og:title" content="Rogue Streets v7.4.11 - Open World Sandbox" />
+    <meta name="description" content="Rogue Streets v7.4.13 - Seamless 560x320 Open World with oblique 2.5D pixel art, Auto Mod Garages, oriented city props, 8-way directional characters, and Metro fast travel." />
+    <meta property="og:title" content="Rogue Streets v7.4.13 - Open World Sandbox" />
     <meta property="og:description" content="Massive 560x320 seamless open world in Streets of Rogue 2 style with oblique 2.5D pixel art, vehicles, contracts, and smartphone apps." />
-    <title>Rogue Streets v7.4.11 - Open World Sandbox</title>
+    <title>Rogue Streets v7.4.13 - Open World Sandbox</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -55,6 +55,10 @@
           <span id="wanted-state" class="wanted-state"></span>
         </div>
         <div id="building-badge" class="bldg-badge hidden"></div>
+        <div id="breath-box" class="breath-box hidden">
+          <span>O2</span>
+          <div class="bar"><div id="breath-fill" class="fill ar"></div></div>
+        </div>
       </div>
 
       <div class="hud-tr">
@@ -179,7 +183,7 @@
         <div class="emblem-box">
           <span class="rivet tl"></span><span class="rivet tr"></span>
           <span class="rivet bl"></span><span class="rivet br"></span>
-          <div class="ver-tag">v7.4.11 MEGA WORLD</div>
+          <div class="ver-tag">v7.4.13 MEGA WORLD</div>
           <h1 class="title">ROGUE<br/>STREETS</h1>
           <p class="subtitle">SEAMLESS OPEN WORLD · 2.5D PIXEL ART · LIVE AI</p>
         </div>
@@ -319,8 +323,20 @@
             <p id="map-gps-info" class="muted">Tap anywhere to drop a GPS waypoint pin</p>
           </div>
           <div class="head-actions">
+            <button id="btn-map-fog" class="btn sm primary">FOG: ON</button>
             <button id="btn-map-clear" class="btn sm">CLEAR PIN</button>
             <button id="btn-map-close" class="btn sm ghost">CLOSE</button>
+          </div>
+        </div>
+        <div class="map-controls">
+          <input id="map-search" type="search" placeholder="Search district, metro, shop..." maxlength="24" />
+          <div class="map-filters">
+            <button class="btn sm map-filter-btn primary" data-filter="all">ALL</button>
+            <button class="btn sm map-filter-btn" data-filter="shop">SHOP</button>
+            <button class="btn sm map-filter-btn" data-filter="jobs">JOBS</button>
+            <button class="btn sm map-filter-btn" data-filter="metro">METRO</button>
+            <button class="btn sm map-filter-btn" data-filter="home">HOME</button>
+            <button class="btn sm map-filter-btn" data-filter="event">EVENT</button>
           </div>
         </div>
         <canvas id="fullmap-canvas" width="480" height="320"></canvas>
@@ -328,6 +344,7 @@
           <span><i style="background:#facc15"></i>You</span>
           <span><i style="background:#38bdf8"></i>GPS Pin</span>
           <span><i style="background:#f59e0b"></i>Shop</span>
+          <span><i style="background:#06b6d4"></i>Mod Garage</span>
           <span><i style="background:#ef4444"></i>Bounty</span>
           <span><i style="background:#22c55e"></i>Armored Van</span>
         </div>
@@ -480,6 +497,24 @@
         <div class="stack-btns">
           <button id="btn-factory-press" class="btn primary">STAMP PRESS</button>
           <button id="btn-factory-cancel" class="btn ghost">CLOCK OUT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sinking Vehicle Escape Minigame Modal (Topic 20) -->
+    <div id="sink-modal" class="overlay hidden">
+      <div class="panel narrow">
+        <h2 class="danger">CAR SINKING!</h2>
+        <p class="muted">Kick the door inside the blue window before water fills the cabin (3 kicks)</p>
+        <div class="mg-dots" id="sink-dots"><span></span><span></span><span></span></div>
+        <div class="hack-track">
+          <div id="sink-zone" class="hack-zone sink-zone"></div>
+          <div id="sink-bar" class="hack-bar"></div>
+        </div>
+        <div class="hack-timer-bg"><div id="sink-timer-fill" class="hack-timer-fill"></div></div>
+        <div class="stack-btns">
+          <button id="btn-sink-kick" class="btn primary">KICK DOOR!</button>
+          <button id="btn-sink-cancel" class="btn ghost">FORCE OUT</button>
         </div>
       </div>
     </div>

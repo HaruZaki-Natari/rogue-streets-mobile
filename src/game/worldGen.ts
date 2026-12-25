@@ -818,8 +818,13 @@ export function generateWorld(seed: number): WorldResult {
         spawnActor(tx + 3, ty + 2, 'shopkeeper', 'shopkeeper', 'pipe', {
           buildingId: bid,
           shopType: opts.shopType ?? 'chop_shop',
-          shopLabel: opts.name,
-          name: opts.shopType === 'scrap_yard' ? 'Scrapper Gus' : 'Grease Rat',
+          shopLabel: opts.shopLabel ?? opts.name,
+          name:
+            opts.shopType === 'scrap_yard'
+              ? 'Scrapper Gus'
+              : opts.shopType === 'garage'
+              ? 'Tuner Vince'
+              : 'Grease Rat',
         });
       }
     } else if (opts.interiorPreset === 'terminal') {
@@ -858,16 +863,31 @@ export function generateWorld(seed: number): WorldResult {
     occupiedRects.push({ x1: tx, y1: ty, x2: tx + tw - 1, y2: ty + th - 1 });
 
     if (opts.shopType) {
+      const isGarageLike = opts.shopType === 'garage' || opts.shopType === 'chop_shop';
       stations.push({
         id: nextStationId++,
         type: opts.shopType,
         label: opts.shopLabel ?? opts.name,
-        shortIcon: opts.shopType === 'gun_shop' ? '🔫' : opts.shopType === 'clinic' ? '🏥' : opts.shopType === 'chop_shop' ? '🔧' : opts.shopType === 'scrap_yard' ? '⚙️' : opts.shopType === 'black_market' ? '🕶' : opts.shopType === 'gym' ? '🥊' : '🍔',
-        color: opts.awningColor ?? '#38bdf8',
-        x: (tx + 2) * TILE_SIZE + 16,
-        y: (ty + 2) * TILE_SIZE + 16,
-        width: 44,
-        height: 44,
+        shortIcon:
+          opts.shopType === 'gun_shop'
+            ? '🔫'
+            : opts.shopType === 'clinic'
+            ? '🏥'
+            : isGarageLike
+            ? '🔧'
+            : opts.shopType === 'scrap_yard'
+            ? '⚙️'
+            : opts.shopType === 'black_market'
+            ? '🕶'
+            : opts.shopType === 'gym'
+            ? '🥊'
+            : '🍔',
+        color: isGarageLike ? '#06b6d4' : opts.awningColor ?? '#38bdf8',
+        // Put garage service bays outside the front door apron so players can drive straight up!
+        x: (isGarageLike ? doorTx : tx + 2) * TILE_SIZE + 16,
+        y: (isGarageLike ? Math.min(WORLD_H - 2, ty + th + 2) : ty + 2) * TILE_SIZE + 16,
+        width: isGarageLike ? 64 : 44,
+        height: isGarageLike ? 64 : 44,
       });
     }
     return def;
@@ -1074,6 +1094,11 @@ export function generateWorld(seed: number): WorldResult {
     roofStyle: 'concrete', roofColor: '#cbd5e1', wallColor: '#f8fafc', awningColor: '#10b981',
     interiorPreset: 'clinic', shopType: 'clinic', shopLabel: 'CIVIC CARE',
   });
+  placeBuilding({
+    name: 'MIDTOWN AUTO GARAGE', kind: 'warehouse', tx: 251, ty: 184, tw: 13, th: 9,
+    roofStyle: 'tin', roofColor: '#0f172a', wallColor: '#475569', awningColor: '#06b6d4',
+    interiorPreset: 'chop_shop', shopType: 'garage', shopLabel: 'MOD GARAGE',
+  });
 
   // --- DOWNTOWN EAST SIDE (tx: 266..309, ty: 82..197) ---
   placeBuilding({
@@ -1115,6 +1140,11 @@ export function generateWorld(seed: number): WorldResult {
     name: 'COPPER SAFEHOUSE', kind: 'house', tx: 268, ty: 150, tw: 12, th: 9,
     roofStyle: 'shingle', roofColor: '#365314', wallColor: '#d6b48c', awningColor: '#22c55e',
     interiorPreset: 'house', shopType: 'safehouse', shopLabel: 'COPPER SAFEHOUSE',
+  });
+  placeBuilding({
+    name: 'EASTSIDE MOD SHOP', kind: 'warehouse', tx: 285, ty: 150, tw: 12, th: 9,
+    roofStyle: 'tin', roofColor: '#1e293b', wallColor: '#64748b', awningColor: '#06b6d4',
+    interiorPreset: 'chop_shop', shopType: 'garage', shopLabel: 'EASTSIDE MODS',
   });
   placeBuilding({
     name: 'FREIGHT LOGISTICS HQ', kind: 'warehouse', tx: 268, ty: 170, tw: 14, th: 10,

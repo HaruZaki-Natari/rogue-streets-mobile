@@ -446,6 +446,11 @@ export interface Vehicle {
   prevY?: number;
   prevAngle?: number;
   driftSlip?: number;
+  engineLv?: number;
+  turboLv?: number;
+  armorLv?: number;
+  tireLv?: number;
+  underglow?: string;
 }
 
 export interface Projectile {
@@ -539,6 +544,7 @@ export type StationType =
   | 'work_board'
   | 'scrap_yard'
   | 'chop_shop'
+  | 'garage'
   | 'black_market'
   | 'diner'
   | 'gym'
@@ -688,7 +694,7 @@ export interface GameSettings {
 }
 
 export interface ContextAction {
-  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro' | 'factory' | 'timber' | 'encounter' | 'pickup' | 'corpse';
+  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro' | 'factory' | 'timber' | 'encounter' | 'pickup' | 'corpse' | 'hide_corpse';
   label: string;
   subLabel: string;
 }
@@ -712,7 +718,8 @@ export interface HudSnapshot {
     | 'metro'
     | 'minigame_safe'
     | 'minigame_hack'
-    | 'minigame_factory';
+    | 'minigame_factory'
+    | 'minigame_sink';
   hp: number;
   maxHp: number;
   armor: number;
@@ -766,6 +773,9 @@ export interface HudSnapshot {
   bankCash: number;
   safehouseOwned: boolean;
   motelRented: boolean;
+  swimming?: boolean;
+  breath?: number;
+  breathMax?: number;
   waypoint: { x: number; y: number; distM: number } | null;
   meleeCharge: number;
   corpseCount: number;

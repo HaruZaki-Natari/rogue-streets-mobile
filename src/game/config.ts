@@ -37,6 +37,45 @@ export const COMBAT_CONFIG = {
   pickupInteractRadius: 42,
   pickupAutoRadius: 32,
   corpseLootRadius: 44,
+  corpseDragSpeedMult: 0.78,
+  corpseHideRadius: 48,
+};
+
+export const WATER_CONFIG = {
+  swimSpeedMult: 0.62,
+  shallowSpeedMult: 0.78,
+  swimStaminaDrain: 8.5,
+  breathMaxSec: 10.0,
+  breathRecoverMult: 3.5,
+  drownDps: 8,
+  sinkEscapeSteps: 3,
+  sinkTimerSec: 11.0,
+};
+
+export const FOG_CONFIG = {
+  cols: 40,
+  rows: 23,
+  cellTiles: 14, // 40 * 14 = 560, 23 * 14 = 322 >= 320
+  revealRadiusCells: 2,
+};
+
+/** Topic 18: Per-weapon muzzle spawn offset & visible holster slot for all 12 weapons */
+export const WEAPON_OFFSETS: Record<
+  import('./types').WeaponId,
+  { muzzleDist: number; muzzleLat: number; holsterSlot: 'none' | 'hip' | 'back'; holsterColor: string; holsterLen: number }
+> = {
+  fists: { muzzleDist: 14, muzzleLat: 0, holsterSlot: 'none', holsterColor: '#000', holsterLen: 0 },
+  pipe: { muzzleDist: 16, muzzleLat: 2, holsterSlot: 'hip', holsterColor: '#94a3b8', holsterLen: 10 },
+  bat: { muzzleDist: 18, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#b45309', holsterLen: 14 },
+  katana: { muzzleDist: 20, muzzleLat: 1, holsterSlot: 'back', holsterColor: '#e2e8f0', holsterLen: 16 },
+  taser: { muzzleDist: 17, muzzleLat: 2, holsterSlot: 'hip', holsterColor: '#38bdf8', holsterLen: 8 },
+  pistol: { muzzleDist: 19, muzzleLat: 2, holsterSlot: 'hip', holsterColor: '#94a3b8', holsterLen: 9 },
+  shotgun: { muzzleDist: 24, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#64748b', holsterLen: 15 },
+  smg: { muzzleDist: 20, muzzleLat: 2, holsterSlot: 'hip', holsterColor: '#475569', holsterLen: 10 },
+  rifle: { muzzleDist: 26, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#334155', holsterLen: 16 },
+  flame: { muzzleDist: 24, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#dc2626', holsterLen: 14 },
+  molotov: { muzzleDist: 16, muzzleLat: 2, holsterSlot: 'hip', holsterColor: '#f97316', holsterLen: 7 },
+  rocket: { muzzleDist: 28, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#4d7c0f', holsterLen: 17 },
 };
 
 export const ROAD_CONFIG = {
@@ -119,6 +158,49 @@ export const AUDIO_CONFIG = {
   defaultBgm: 0.6,
   defaultAmbience: 0.7,
 };
+
+/** Vehicle Tuning Garage config (G1/G2): prices, multipliers, paint jobs & neon underglow */
+export const VEHICLE_TUNING_CONFIG = {
+  interactRadiusDriving: 112,
+  interactRadiusFoot: 180,
+  repairPrice: 45,
+  bribePrice: 110,
+  engine: [
+    { lv: 1, price: 90, speedMult: 1.12, accelMult: 1.14, desc: '+12% top speed & +14% accel' },
+    { lv: 2, price: 160, speedMult: 1.24, accelMult: 1.28, desc: '+24% top speed & +28% accel' },
+    { lv: 3, price: 260, speedMult: 1.36, accelMult: 1.42, desc: '+36% top speed & +42% accel' },
+  ],
+  turbo: [
+    { lv: 1, price: 120, speedMult: 1.14, accelMult: 1.18, desc: '+14% turbo spool speed' },
+    { lv: 2, price: 220, speedMult: 1.28, accelMult: 1.34, desc: '+28% twin-turbo thrust' },
+  ],
+  armor: [
+    { lv: 1, price: 85, hpBonus: 0.35, ramBonus: 0.3, desc: '+35% max HP & +0.3 ram' },
+    { lv: 2, price: 155, hpBonus: 0.70, ramBonus: 0.6, desc: '+70% max HP & +0.6 ram' },
+    { lv: 3, price: 250, hpBonus: 1.05, ramBonus: 0.9, desc: '+105% max HP & +0.9 ram' },
+  ],
+  tires: [
+    { lv: 1, price: 75, turnMult: 1.15, desc: '+15% steering grip' },
+    { lv: 2, price: 140, turnMult: 1.30, desc: '+30% sport drift grip' },
+  ],
+  paintPrice: 35,
+  paints: [
+    { id: 'crimson', name: 'Crimson Red', color: '#e8483c' },
+    { id: 'midnight', name: 'Midnight Black', color: '#1e293b' },
+    { id: 'cyan', name: 'Electric Cyan', color: '#06b6d4' },
+    { id: 'gold', name: 'Championship Gold', color: '#facc15' },
+    { id: 'emerald', name: 'Emerald Jade', color: '#10b981' },
+    { id: 'pearl', name: 'Pearl White', color: '#f8fafc' },
+  ],
+  neonPrice: 55,
+  neons: [
+    { id: 'off', name: 'Underglow OFF', color: '' },
+    { id: 'cyan', name: 'Neon Cyan', color: '#22d3ee' },
+    { id: 'pink', name: 'Neon Pink', color: '#ec4899' },
+    { id: 'amber', name: 'Neon Amber', color: '#f59e0b' },
+    { id: 'lime', name: 'Neon Lime', color: '#84cc16' },
+  ],
+} as const;
 
 export const HUD_LAYOUT_CONFIG = {
   storageKey: 'rogue_streets_hud_layout_v1',

@@ -104,6 +104,7 @@ const metroModal = el('metro-modal');
 const safeModal = el('safe-modal');
 const hackModal = el('hack-modal');
 const factoryModal = el('factory-modal');
+const sinkModal = el('sink-modal');
 const pauseModal = el('pause-modal');
 const gameoverModal = el('gameover-modal');
 
@@ -123,6 +124,7 @@ function syncOverlays(mode: HudSnapshot['mode']) {
   safeModal.classList.toggle('hidden', mode !== 'minigame_safe');
   hackModal.classList.toggle('hidden', mode !== 'minigame_hack');
   factoryModal.classList.toggle('hidden', mode !== 'minigame_factory');
+  sinkModal.classList.toggle('hidden', mode !== 'minigame_sink');
   pauseModal.classList.toggle('hidden', mode !== 'paused');
   gameoverModal.classList.toggle('hidden', mode !== 'gameover');
 }
@@ -170,6 +172,15 @@ function updateHud(s: HudSnapshot) {
     bBadge.textContent = `IN: ${s.inBuildingName}`;
   } else {
     bBadge.classList.add('hidden');
+  }
+
+  const brBox = document.getElementById('breath-box');
+  if (brBox) {
+    const showBreath = Boolean(s.swimming || (s.breath !== undefined && s.breathMax !== undefined && s.breath < s.breathMax - 0.1));
+    brBox.classList.toggle('hidden', !showBreath);
+    if (showBreath) {
+      el('breath-fill').style.width = `${Math.max(0, Math.min(100, ((s.breath ?? 0) / (s.breathMax || 10)) * 100))}%`;
+    }
   }
 
   const bannerEl = el('event-banner');
@@ -542,8 +553,8 @@ function buildCustomizer() {
   drawPreview();
 }
 
-// Safe Dial Lock, ATM Frequency Hack & Foundry Press Shift Minigame state
-let mgActive: 'none' | 'safe' | 'hack' | 'factory' = 'none';
+// Safe Dial Lock, ATM Frequency Hack, Foundry Press & Sinking Vehicle Escape Minigame state
+let mgActive: 'none' | 'safe' | 'hack' | 'factory' | 'sink' = 'none';
 let mgStage = 0;
 let safeAngle = 0;
 let safeDir = 1;
@@ -559,6 +570,11 @@ let factoryDir = 1;
 let factoryZoneLeft = 36;
 let factoryZoneWidth = 24;
 let factoryTimer = 15;
+let sinkPos = 10;
+let sinkDir = 1;
+let sinkZoneLeft = 35;
+let sinkZoneWidth = 26;
+let sinkTimer = 11;
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -629,9 +645,23 @@ const engine = new GameEngine(canvas, input, {
   onMinigameOpen: (kind) => {
     if (kind === 'safe') startSafeMinigame();
     else if (kind === 'hack') startHackMinigame();
+    else if (kind === 'sink') startSinkMinigame();
     else startFactoryMinigame();
   },
 });
+
+function startSinkMinigame() {
+  mgActive = 'sink';
+  mgStage = 0;
+  sinkPos = 10;
+  sinkDir = 1;
+  sinkTimer = 11;
+  sinkZoneLeft = 18 + Math.random() * 52;
+  sinkZoneWidth = 26;
+  el('sink-zone').style.left = `${sinkZoneLeft}%`;
+  el('sink-zone').style.width = `${sinkZoneWidth}%`;
+  updateDots('sink-dots', 0);
+}
 
 const syncFeatureUi = initFeatureUi(engine);
 const layoutEditor = new HudLayoutEditor(() => {
@@ -953,6 +983,58 @@ el('btn-factory-cancel').onclick = () => {
   engine.completeMinigame(false);
 };
 
+// Sinking Vehicle Escape Minigame buttons (Topic 20)
+el('btn-sink-kick').onclick = () => {
+  if (mgActive !== 'sink') return;
+  const hit = sinkPos >= sinkZoneLeft && sinkPos <= sinkZoneLeft + sinkZoneWidth;
+  if (hit) {
+    mgStage++;
+    updateDots('sink-dots', mgStage);
+    if (mgStage >= 3) {
+      mgActive = 'none';
+      engine.completeMinigame(true);
+      return;
+    }
+    sinkZoneWidth = Math.max(15, sinkZoneWidth - 4);
+    sinkZoneLeft = 14 + Math.random() * (80 - sinkZoneWidth);
+    el('sink-zone').style.left = `${sinkZoneLeft}%`;
+    el('sink-zone').style.width = `${sinkZoneWidth}%`;
+    sinkDir = -sinkDir;
+  } else {
+    sinkTimer = Math.max(0.2, sinkTimer - 1.5);
+  }
+};
+el('btn-sink-cancel').onclick = () => {
+  mgActive = 'none';
+  engine.completeMinigame(false);
+};
+
+// Topic 14: Map POI filter chips, live search & Fog of War toggle
+const mapFogBtn = document.getElementById('btn-map-fog');
+if (mapFogBtn) {
+  mapFogBtn.onclick = () => {
+    engine.mapFogEnabled = !engine.mapFogEnabled;
+    mapFogBtn.textContent = engine.mapFogEnabled ? 'FOG: ON' : 'FOG: OFF';
+    mapFogBtn.classList.toggle('primary', engine.mapFogEnabled);
+    engine.renderMinimap(fullmap, false);
+  };
+}
+const mapSearchInput = document.getElementById('map-search') as HTMLInputElement | null;
+if (mapSearchInput) {
+  mapSearchInput.oninput = () => {
+    engine.mapSearch = mapSearchInput.value;
+    engine.renderMinimap(fullmap, false);
+  };
+}
+const mapFilterBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.map-filter-btn'));
+mapFilterBtns.forEach((b) => {
+  b.onclick = () => {
+    engine.mapFilter = (b.dataset.filter || 'all') as typeof engine.mapFilter;
+    mapFilterBtns.forEach((x) => x.classList.toggle('primary', x === b));
+    engine.renderMinimap(fullmap, false);
+  };
+});
+
 // Interactive 320x220 GPS Map click-to-pin waypoint
 fullmap.onclick = (e) => {
   const rect = fullmap.getBoundingClientRect();
@@ -996,6 +1078,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'F7') { e.preventDefault(); engine.toggleDebugOverlay(3); }
   else if (e.code === 'F8') { e.preventDefault(); engine.toggleDebugOverlay(4); }
   else if (e.code === 'F9') { e.preventDefault(); engine.runWorldValidator(); }
+  else if (e.code === 'KeyK' && (e.target as HTMLElement)?.tagName !== 'INPUT') { engine.toggleCorpseDrag(); }
 });
 el('btn-pause-title').onclick = () => engine.setMode('title');
 el('btn-retry').onclick = () => engine.startNewGame(engine.activeSlot);
@@ -1060,6 +1143,23 @@ function loop(now: number) {
     factoryTimer -= dt;
     el('factory-timer-fill').style.width = `${Math.max(0, (factoryTimer / 15) * 100)}%`;
     if (factoryTimer <= 0) {
+      mgActive = 'none';
+      engine.completeMinigame(false);
+    }
+  } else if (mgActive === 'sink' && engine.mode === 'minigame_sink') {
+    const spd = 82 + mgStage * 28;
+    sinkPos += sinkDir * spd * dt;
+    if (sinkPos >= 96) {
+      sinkPos = 96;
+      sinkDir = -1;
+    } else if (sinkPos <= 2) {
+      sinkPos = 2;
+      sinkDir = 1;
+    }
+    el('sink-bar').style.left = `${sinkPos}%`;
+    sinkTimer -= dt;
+    el('sink-timer-fill').style.width = `${Math.max(0, (sinkTimer / 11) * 100)}%`;
+    if (sinkTimer <= 0) {
       mgActive = 'none';
       engine.completeMinigame(false);
     }

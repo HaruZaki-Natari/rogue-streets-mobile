@@ -347,6 +347,13 @@ class RetroAudio {
     this.tone(145, 36, 0.26, 'sawtooth', 0.16 * v);
   }
 
+  splash(vol = 0.75) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.05, Math.min(1, vol));
+    this.noise(0.38, 0.18 * v, 1400, 'sfx');
+    this.tone(240, 85, 0.22, 'sine', 0.07 * v, 'sfx');
+  }
+
   victory() {
     this.tone(523, 523, 0.14, 'square', 0.09);
     setTimeout(() => this.tone(659, 659, 0.14, 'square', 0.09), 120);

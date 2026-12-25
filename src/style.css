@@ -1230,3 +1230,52 @@ body.layout-editing #hotbar {
   pointer-events: auto !important;
   z-index: 50;
 }
+
+/* Topic 20: Swimming O2 breath bar & sinking car zone */
+.breath-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  background: rgba(12, 24, 42, 0.88);
+  border: 1px solid #38bdf8;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #bae6fd;
+  width: 120px;
+}
+.breath-box .bar {
+  flex: 1;
+  height: 7px;
+}
+.sink-zone {
+  background: rgba(56, 189, 248, 0.38) !important;
+  border-color: #38bdf8 !important;
+}
+
+/* Topic 14: Map POI filter chips & search */
+.map-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+#map-search {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #6e6357;
+  background: #14110e;
+  color: var(--cream);
+  font-size: 11px;
+}
+.map-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.map-filter-btn {
+  padding: 3px 7px !important;
+  font-size: 10px !important;
+}

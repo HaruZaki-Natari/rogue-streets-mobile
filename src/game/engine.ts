@@ -2,7 +2,7 @@ import { Features } from './features';
 import { PM_OFFICE } from './governmentQuarter';
 import { drawGroundDecal, drawWallArt, drawPowerLines } from './decor';
 import { clearBuildingCache, drawBuildingExteriorAndRoof } from './buildingArt';
-import { AUDIO_CONFIG, COMBAT_CONFIG, CRASH_CONFIG, loadSettings, MINIMAP_ZOOMS, PERF_CONFIG, PROP_CRASH_CLASS, ROAD_CONFIG, saveSettings } from './config';
+import { AUDIO_CONFIG, COMBAT_CONFIG, CRASH_CONFIG, FOG_CONFIG, loadSettings, MINIMAP_ZOOMS, PERF_CONFIG, PROP_CRASH_CLASS, ROAD_CONFIG, saveSettings, VEHICLE_TUNING_CONFIG, WATER_CONFIG, WEAPON_OFFSETS } from './config';
 import { audio } from './audio';
 import {
   DEFAULT_APPEARANCE,
@@ -86,7 +86,7 @@ export class GameEngine {
   private onTalkOpen: (npc: Actor, options: TalkOption[]) => void;
   private onShopOpen: (title: string, sub: string, items: ShopItem[], stationType: Station['type']) => void;
   private onCraftOpen: (items: ShopItem[]) => void;
-  private onMinigameOpen?: (kind: 'safe' | 'hack' | 'factory', tx: number, ty: number) => void;
+  private onMinigameOpen?: (kind: 'safe' | 'hack' | 'factory' | 'sink', tx: number, ty: number) => void;
 
   private tiles: Tile[][] = [];
   private buildings: BuildingDef[] = [];
@@ -149,7 +149,8 @@ export class GameEngine {
   private wasChargeHeld = false;
   private punchHand: 0 | 1 = 0;
   private aimLockTimer = 0;
-  private minigameTarget: { kind: 'safe' | 'hack' | 'factory'; tx: number; ty: number } | null = null;
+  private minigameTarget: { kind: 'safe' | 'hack' | 'factory' | 'sink'; tx: number; ty: number } | null = null;
+  private sinkingVehicleId: number | null = null;
 
   private ownedWeapons: WeaponId[] = ['fists'];
   private activeWeapon: WeaponId = 'fists';
@@ -239,6 +240,7 @@ export class GameEngine {
     lootCooldown?: number;
     wallArt?: number;
     mask?: WallNeighborMask;
+    facing?: 0 | 1 | 2 | 3;
     pickup?: Pickup;
     vehicle?: Vehicle;
     driver?: Actor;
@@ -247,6 +249,15 @@ export class GameEngine {
   }> = [];
   private drawQueueLen = 0;
   private hitstopTimer = 0;
+  private breath = WATER_CONFIG.breathMaxSec;
+  private swimming = false;
+  private drownTickTimer = 0;
+  private draggingCorpse: Corpse | null = null;
+  private fogCells = new Uint8Array(FOG_CONFIG.cols * FOG_CONFIG.rows);
+  private fogTimer = 0;
+  public mapFogEnabled = true;
+  public mapFilter: 'all' | 'shop' | 'jobs' | 'metro' | 'home' | 'event' = 'all';
+  public mapSearch = '';
   public debugOverlay: 0 | 1 | 2 | 3 | 4 = 0; // 0=off, 1=roads(F5), 2=setback(F6), 3=trees(F7), 4=traffic(F8)
   public features = new Features(this);
   private maxChunks = 48;
@@ -263,7 +274,7 @@ export class GameEngine {
       onTalkOpen: (npc: Actor, options: TalkOption[]) => void;
       onShopOpen: (title: string, sub: string, items: ShopItem[], stationType: Station['type']) => void;
       onCraftOpen: (items: ShopItem[]) => void;
-      onMinigameOpen?: (kind: 'safe' | 'hack' | 'factory', tx: number, ty: number) => void;
+      onMinigameOpen?: (kind: 'safe' | 'hack' | 'factory' | 'sink', tx: number, ty: number) => void;
     }
   ) {
     this.ctx = canvas.getContext('2d')!;
@@ -954,6 +965,7 @@ export class GameEngine {
         appearance: this.appearance,
         mainQuest: this.mainQuest,
         sideQuests: this.sideQuests,
+        fogHex: this.exportFogHex(),
         features: this.features.serialize(),
       };
       const meta: SaveSlotMeta = {
@@ -1024,6 +1036,8 @@ export class GameEngine {
       this.dayNumber = d.dayNumber ?? 1;
       if (d.mainQuest) this.mainQuest = d.mainQuest;
       if (Array.isArray(d.sideQuests)) this.sideQuests = d.sideQuests;
+      this.importFogHex(d.fogHex);
+      this.revealFogAroundPlayer();
       this.features.restore(d.features);
       this.camX = this.player.x - this.vw / 2;
       this.camY = this.player.y - this.vh / 2;
@@ -1134,13 +1148,49 @@ export class GameEngine {
     return this.tiles[ty][tx];
   }
 
-  private isSolidAt(wx: number, wy: number, ignoreActor?: boolean): boolean {
+  private isSolidAt(wx: number, wy: number, ignoreActor?: boolean, allowWater = false): boolean {
     const t = this.tileAtWorld(wx, wy);
     if (!t) return true;
-    if (t.ground === 'water') return true;
+    if (t.ground === 'water' && !allowWater) return true;
     if (t.solid) return true;
     if (!ignoreActor) return false;
     return false;
+  }
+
+  private exportFogHex(): string {
+    let out = '';
+    for (let i = 0; i < this.fogCells.length; i += 4) {
+      const nib = (this.fogCells[i] ? 1 : 0) | (this.fogCells[i + 1] ? 2 : 0) | (this.fogCells[i + 2] ? 4 : 0) | (this.fogCells[i + 3] ? 8 : 0);
+      out += nib.toString(16);
+    }
+    return out;
+  }
+
+  private importFogHex(hex: unknown) {
+    this.fogCells.fill(0);
+    if (typeof hex !== 'string' || hex.length === 0) return;
+    for (let i = 0; i < hex.length && i * 4 < this.fogCells.length; i++) {
+      const nib = parseInt(hex[i], 16) || 0;
+      if (nib & 1) this.fogCells[i * 4] = 1;
+      if ((nib & 2) && i * 4 + 1 < this.fogCells.length) this.fogCells[i * 4 + 1] = 1;
+      if ((nib & 4) && i * 4 + 2 < this.fogCells.length) this.fogCells[i * 4 + 2] = 1;
+      if ((nib & 8) && i * 4 + 3 < this.fogCells.length) this.fogCells[i * 4 + 3] = 1;
+    }
+  }
+
+  private revealFogAroundPlayer() {
+    const cx = Math.floor(this.player.x / TILE_SIZE / FOG_CONFIG.cellTiles);
+    const cy = Math.floor(this.player.y / TILE_SIZE / FOG_CONFIG.cellTiles);
+    const r = FOG_CONFIG.revealRadiusCells;
+    for (let dy = -r; dy <= r; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= FOG_CONFIG.rows) continue;
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= FOG_CONFIG.cols) continue;
+        this.fogCells[ny * FOG_CONFIG.cols + nx] = 1;
+      }
+    }
   }
 
   public step(dt: number) {
@@ -1404,19 +1454,62 @@ export class GameEngine {
 
     const underfoot = this.tileAtWorld(p.x, p.y);
     const inPoolWater = underfoot?.ground === 'pool_water';
-    if (inPoolWater) spd *= 0.78;
+    const inDeepWater = underfoot?.ground === 'water';
+    if (inDeepWater && !this.swimming) {
+      audio.splash(0.7);
+      this.spawnParticles(p.x, p.y + 4, '#e0f2fe', 10, 95);
+    }
+    this.swimming = Boolean(inDeepWater);
+    if (inDeepWater) {
+      spd *= WATER_CONFIG.swimSpeedMult;
+      if (Math.hypot(inp.moveX, inp.moveY) > 0.1) {
+        this.energy = Math.max(0, this.energy - WATER_CONFIG.swimStaminaDrain * dt);
+      }
+      this.breath = Math.max(0, this.breath - dt);
+      if (this.breath <= 0) {
+        this.drownTickTimer -= dt;
+        if (this.drownTickTimer <= 0) {
+          this.drownTickTimer = 0.5;
+          p.hp = Math.max(1, p.hp - WATER_CONFIG.drownDps * 0.5);
+          this.floatText(p.x, p.y - 26, 'OUT OF BREATH!', '#38bdf8');
+          audio.hurt();
+        }
+      }
+    } else {
+      this.breath = Math.min(WATER_CONFIG.breathMaxSec, this.breath + dt * WATER_CONFIG.breathRecoverMult);
+      if (inPoolWater) spd *= WATER_CONFIG.shallowSpeedMult;
+    }
+
+    if (this.draggingCorpse) {
+      spd *= COMBAT_CONFIG.corpseDragSpeedMult;
+    }
+
+    // Throttled coarse Fog of War reveal (~2 Hz)
+    this.fogTimer -= dt;
+    if (this.fogTimer <= 0) {
+      this.fogTimer = 0.45;
+      this.revealFogAroundPlayer();
+    }
 
     p.vx = inp.moveX * spd;
     p.vy = inp.moveY * spd;
     this.moveActorWithCollision(p, dt);
 
+    if (this.draggingCorpse) {
+      const bx = p.x - Math.cos(p.angle) * 20;
+      const by = p.y - Math.sin(p.angle) * 20;
+      this.draggingCorpse.x += (bx - this.draggingCorpse.x) * Math.min(1, dt * 11);
+      this.draggingCorpse.y += (by - this.draggingCorpse.y) * Math.min(1, dt * 11);
+      this.draggingCorpse.angle = p.angle;
+    }
+
     if (Math.hypot(p.vx, p.vy) > 10) {
-      p.walkPhase += dt * (p.dashTimer > 0 ? 22 : inPoolWater ? 8 : 12);
-      if (inPoolWater) {
+      p.walkPhase += dt * (p.dashTimer > 0 ? 22 : inDeepWater ? 7 : inPoolWater ? 8 : 12);
+      if (inPoolWater || inDeepWater) {
         this.waterRippleTimer -= dt;
         if (this.waterRippleTimer <= 0) {
           this.waterRippleTimer = 0.22;
-          this.spawnParticles(p.x, p.y + 6, '#bae6fd', 2, 32, true);
+          this.spawnParticles(p.x, p.y + 6, '#bae6fd', inDeepWater ? 3 : 2, inDeepWater ? 45 : 32, true);
         }
       }
     }
@@ -1689,7 +1782,12 @@ export class GameEngine {
       const ang = a.angle + (Math.random() - 0.5) * w.spread;
       this.spawnProjectile(a, ang, weaponId, false);
     }
-    this.spawnParticles(a.x + Math.cos(a.angle) * 16, a.y + Math.sin(a.angle) * 16, '#fef08a', 3, 90);
+    const wOff = WEAPON_OFFSETS[weaponId] ?? WEAPON_OFFSETS.pistol;
+    const mCos = Math.cos(a.angle);
+    const mSin = Math.sin(a.angle);
+    const mx = a.x + mCos * wOff.muzzleDist - mSin * wOff.muzzleLat;
+    const my = a.y + mSin * wOff.muzzleDist + mCos * wOff.muzzleLat;
+    this.spawnParticles(mx, my, '#fef08a', 3, 90);
 
     if (a.isPlayer && weaponId !== 'taser') {
       this.reportCrime(a.x, a.y, weaponId === 'rocket' ? 3 : 1);
@@ -1698,13 +1796,16 @@ export class GameEngine {
 
   private spawnProjectile(owner: Actor, angle: number, weaponId: WeaponId, isGrenade: boolean) {
     const w = WEAPONS[weaponId];
+    const wOff = WEAPON_OFFSETS[weaponId] ?? WEAPON_OFFSETS.pistol;
     const lvMult = owner.isPlayer ? 1 + (this.weaponLevel - 1) * 0.16 : 1;
     const speed = isGrenade ? 290 : w.speed;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
     this.projectiles.push({
-      x: owner.x + Math.cos(angle) * 16,
-      y: owner.y + Math.sin(angle) * 16,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
+      x: owner.x + cosA * wOff.muzzleDist - sinA * wOff.muzzleLat,
+      y: owner.y + sinA * wOff.muzzleDist + cosA * wOff.muzzleLat,
+      vx: cosA * speed,
+      vy: sinA * speed,
       damage: w.damage * lvMult,
       wallMult: w.wallMult,
       ownerId: owner.id,
@@ -2129,14 +2230,15 @@ export class GameEngine {
   }
 
   private moveActorWithCollision(a: Actor, dt: number) {
+    const allowWater = a.isPlayer && !a.dead;
     const nx = a.x + a.vx * dt;
-    if (!this.isSolidAt(nx - a.radius, a.y - a.radius) && !this.isSolidAt(nx + a.radius, a.y + a.radius) &&
-        !this.isSolidAt(nx - a.radius, a.y + a.radius) && !this.isSolidAt(nx + a.radius, a.y - a.radius)) {
+    if (!this.isSolidAt(nx - a.radius, a.y - a.radius, false, allowWater) && !this.isSolidAt(nx + a.radius, a.y + a.radius, false, allowWater) &&
+        !this.isSolidAt(nx - a.radius, a.y + a.radius, false, allowWater) && !this.isSolidAt(nx + a.radius, a.y - a.radius, false, allowWater)) {
       a.x = nx;
     }
     const ny = a.y + a.vy * dt;
-    if (!this.isSolidAt(a.x - a.radius, ny - a.radius) && !this.isSolidAt(a.x + a.radius, ny + a.radius) &&
-        !this.isSolidAt(a.x - a.radius, ny + a.radius) && !this.isSolidAt(a.x + a.radius, ny - a.radius)) {
+    if (!this.isSolidAt(a.x - a.radius, ny - a.radius, false, allowWater) && !this.isSolidAt(a.x + a.radius, ny + a.radius, false, allowWater) &&
+        !this.isSolidAt(a.x - a.radius, ny + a.radius, false, allowWater) && !this.isSolidAt(a.x + a.radius, ny - a.radius, false, allowWater)) {
       a.y = ny;
     }
 
@@ -2583,6 +2685,23 @@ export class GameEngine {
     } else {
       const impactSpd = Math.abs(v.speed);
       const impactDir = v.speed >= 0 ? v.angle : v.angle + Math.PI;
+      // Topic 20: Driving into deep water triggers splash + 3-step sinking car escape minigame!
+      if (hitTile.tx >= 0 && hitTile.tile.ground === 'water' && v.driverId === this.player.id && impactSpd > 65) {
+        audio.splash(0.95);
+        this.spawnParticles(nx, ny, '#bae6fd', 18, 170);
+        v.x = nx;
+        v.y = ny;
+        v.speed = 0;
+        v.hp = Math.max(0, v.hp - 40);
+        this.sinkingVehicleId = v.id;
+        if (this.onMinigameOpen) {
+          this.minigameTarget = { kind: 'sink', tx: hitTile.tx, ty: hitTile.ty };
+          this.mode = 'minigame_sink';
+          this.onMinigameOpen('sink', hitTile.tx, hitTile.ty);
+          this.pushHud();
+        }
+        return;
+      }
       const hitProp = hitTile.tile.prop;
       const crashClass = hitTile.tx >= 0 ? (PROP_CRASH_CLASS[hitProp] ?? (hitTile.tile.solid ? 4 : 1)) : 4;
       const canSmash =
@@ -3935,8 +4054,96 @@ export class GameEngine {
     }
   }
 
+  private findNearbyGarageStation(radius: number): Station | undefined {
+    return this.stations.find(
+      (s) =>
+        (s.type === 'garage' || s.type === 'chop_shop') &&
+        Math.hypot(s.x - this.player.x, s.y - this.player.y) <= radius
+    );
+  }
+
+  private findTuningVehicle(): Vehicle | undefined {
+    if (this.player.vehicleId !== null) {
+      const cur = this.vehicles.find((v) => v.id === this.player.vehicleId);
+      if (cur) return cur;
+    }
+    let best: Vehicle | undefined;
+    let bestDist: number = VEHICLE_TUNING_CONFIG.interactRadiusFoot;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      const d = Math.hypot(v.x - this.player.x, v.y - this.player.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  private computePropFacing(prop: PropType, tx: number, ty: number): 0 | 1 | 2 | 3 {
+    // Road-facing street props: aim toward nearest road/highway tile within 5 tiles (0=S, 1=E, 2=N, 3=W)
+    if (
+      prop === 'street_lamp' ||
+      prop === 'bench' ||
+      prop === 'bus_stop' ||
+      prop === 'traffic_light' ||
+      prop === 'planter_box'
+    ) {
+      const isRoad = (x: number, y: number) => {
+        const g = this.tiles[y]?.[x]?.ground;
+        return (
+          g === 'road_h' ||
+          g === 'road_v' ||
+          g === 'road_x' ||
+          g === 'highway_h' ||
+          g === 'highway_v' ||
+          g === 'highway_x' ||
+          g === 'bridge'
+        );
+      };
+      for (let d = 1; d <= 5; d++) {
+        if (isRoad(tx + d, ty)) return 1; // East
+        if (isRoad(tx - d, ty)) return 3; // West
+        if (isRoad(tx, ty + d)) return 0; // South
+        if (isRoad(tx, ty - d)) return 2; // North
+      }
+      return 0;
+    }
+    // Wall-hugging interior & curb props: orient back against adjacent wall/solid prop
+    if (
+      prop === 'sofa' ||
+      prop === 'desk' ||
+      prop === 'fridge' ||
+      prop === 'stove' ||
+      prop === 'toilet' ||
+      prop === 'vending' ||
+      prop === 'atm'
+    ) {
+      const isWall = (x: number, y: number) => {
+        const p = this.tiles[y]?.[x]?.prop;
+        return (
+          p === 'brick_wall' ||
+          p === 'wood_wall' ||
+          p === 'interior_wall' ||
+          p === 'steel_wall' ||
+          p === 'glass_window'
+        );
+      };
+      if (isWall(tx, ty - 1)) return 0; // wall north -> face south
+      if (isWall(tx, ty + 1)) return 2; // wall south -> face north
+      if (isWall(tx - 1, ty)) return 1; // wall west -> face east
+      if (isWall(tx + 1, ty)) return 3; // wall east -> face west
+    }
+    return 0;
+  }
+
   private updateContextAction() {
     if (this.player.vehicleId !== null) {
+      const nearGarage = this.findNearbyGarageStation(VEHICLE_TUNING_CONFIG.interactRadiusDriving);
+      if (nearGarage) {
+        this.currentContext = { kind: 'station', label: 'TUNE', subLabel: nearGarage.label };
+        return;
+      }
       this.currentContext = { kind: 'exit', label: 'EXIT', subLabel: 'Leave Vehicle' };
       return;
     }
@@ -4060,9 +4267,17 @@ export class GameEngine {
     if (shopNpc) {
       if (shopNpc.isTravelAgent) {
         this.currentContext = { kind: 'metro', label: 'METRO', subLabel: shopNpc.shopLabel || 'Metro Fast Travel' };
+      } else if (shopNpc.shopType === 'garage' || shopNpc.shopType === 'chop_shop') {
+        this.currentContext = { kind: 'shop_npc', label: 'TUNE', subLabel: shopNpc.shopLabel || shopNpc.name || 'Mod Garage' };
       } else {
         this.currentContext = { kind: 'shop_npc', label: 'SHOP', subLabel: shopNpc.shopLabel || shopNpc.name || 'Vendor' };
       }
+      return;
+    }
+
+    const nearGarageBay = this.findNearbyGarageStation(92);
+    if (nearGarageBay) {
+      this.currentContext = { kind: 'station', label: 'TUNE', subLabel: nearGarageBay.label };
       return;
     }
 
@@ -4094,6 +4309,11 @@ export class GameEngine {
 
   public handleContextInteract() {
     if (this.player.vehicleId !== null) {
+      const nearGarage = this.findNearbyGarageStation(VEHICLE_TUNING_CONFIG.interactRadiusDriving);
+      if (nearGarage) {
+        this.openStationByType(nearGarage.type, nearGarage.label);
+        return;
+      }
       const v = this.vehicles.find((veh) => veh.id === this.player.vehicleId);
       if (v) this.exitVehicle(this.player, v);
       return;
@@ -4281,6 +4501,12 @@ export class GameEngine {
       }
     }
 
+    const nearGarageBay = this.findNearbyGarageStation(92);
+    if (nearGarageBay) {
+      this.openStationByType(nearGarageBay.type, nearGarageBay.label);
+      return;
+    }
+
     const npc = this.actors.find(
       (a) =>
         !a.isPlayer &&
@@ -4379,13 +4605,93 @@ export class GameEngine {
       this.pushHud();
       return;
     }
-    if (type === 'chop_shop') {
+    if (type === 'chop_shop' || type === 'garage') {
+      const v = this.findTuningVehicle();
+      const vLabel = v
+        ? `${VEHICLE_SPECS[v.type].label} · HP ${Math.round(v.hp)}/${Math.round(v.maxHp)}`
+        : 'Pull a vehicle into the cyan bay to tune';
       const items: ShopItem[] = [
-        { id: 'bribe_cops', name: 'Cool Heat', icon: '🚓', desc: 'Clear all Wanted stars', price: 110 },
-        { id: 'fix_car', name: 'Repair Nearby Car', icon: '🔧', desc: 'Restore car HP to full', price: 45 },
+        {
+          id: 'fix_car',
+          name: 'Full Repair',
+          icon: '🔧',
+          desc: v ? `Restore ${VEHICLE_SPECS[v.type].label} to 100% HP` : 'No vehicle nearby',
+          price: VEHICLE_TUNING_CONFIG.repairPrice,
+          owned: Boolean(v && !v.destroyed && v.hp >= v.maxHp - 1),
+        },
+        {
+          id: 'bribe_cops',
+          name: 'Cool Heat (Respray Plate)',
+          icon: '🚓',
+          desc: 'Clear all Wanted stars',
+          price: VEHICLE_TUNING_CONFIG.bribePrice,
+          owned: this.wanted === 0,
+        },
       ];
+      if (v) {
+        const engLv = v.engineLv || 0;
+        const nextEng = VEHICLE_TUNING_CONFIG.engine[engLv];
+        items.push({
+          id: 'tune_engine',
+          name: nextEng ? `Engine Tune Lv${nextEng.lv}` : 'Engine Tune MAX',
+          icon: '⚙️',
+          desc: nextEng ? nextEng.desc : 'Maximum engine tuning installed',
+          price: nextEng ? nextEng.price : 0,
+          owned: !nextEng,
+        });
+        const trbLv = v.turboLv || 0;
+        const nextTrb = VEHICLE_TUNING_CONFIG.turbo[trbLv];
+        items.push({
+          id: 'tune_turbo',
+          name: nextTrb ? `Turbocharger Lv${nextTrb.lv}` : 'Turbocharger MAX',
+          icon: '💨',
+          desc: nextTrb ? nextTrb.desc : 'Twin-turbo kit installed',
+          price: nextTrb ? nextTrb.price : 0,
+          owned: !nextTrb,
+        });
+        const armLv = v.armorLv || 0;
+        const nextArm = VEHICLE_TUNING_CONFIG.armor[armLv];
+        items.push({
+          id: 'tune_armor',
+          name: nextArm ? `Armor Plating Lv${nextArm.lv}` : 'Armor Plating MAX',
+          icon: '🛡️',
+          desc: nextArm ? nextArm.desc : 'Reinforced chassis maxed',
+          price: nextArm ? nextArm.price : 0,
+          owned: !nextArm,
+        });
+        const tirLv = v.tireLv || 0;
+        const nextTir = VEHICLE_TUNING_CONFIG.tires[tirLv];
+        items.push({
+          id: 'tune_tires',
+          name: nextTir ? `Sport Tires Lv${nextTir.lv}` : 'Sport Tires MAX',
+          icon: '🛞',
+          desc: nextTir ? nextTir.desc : 'Grip & drift tires maxed',
+          price: nextTir ? nextTir.price : 0,
+          owned: !nextTir,
+        });
+        for (const p of VEHICLE_TUNING_CONFIG.paints) {
+          items.push({
+            id: `paint_${p.id}`,
+            name: `Paint: ${p.name}`,
+            icon: '🎨',
+            desc: 'Gloss body respray',
+            price: VEHICLE_TUNING_CONFIG.paintPrice,
+            owned: v.color.toLowerCase() === p.color.toLowerCase(),
+          });
+        }
+        for (const n of VEHICLE_TUNING_CONFIG.neons) {
+          items.push({
+            id: `neon_${n.id}`,
+            name: n.name,
+            icon: '💡',
+            desc: n.color ? 'Underbody neon glow (shines at night)' : 'Remove neon kit',
+            price: n.color ? VEHICLE_TUNING_CONFIG.neonPrice : 0,
+            owned: (v.underglow || '') === n.color,
+          });
+        }
+      }
       this.mode = 'shop';
-      this.onShopOpen(title, 'Clear heat & repairs', items, type);
+      this.onShopOpen(title, vLabel, items, type);
       this.pushHud();
       return;
     }
@@ -4453,18 +4759,97 @@ export class GameEngine {
       this.cash -= 32;
       this.trainStat('agi', 1);
       audio.heal();
-    } else if (id === 'bribe_cops' && this.cash >= 110) {
-      this.cash -= 110;
+    } else if (id === 'bribe_cops' && this.cash >= VEHICLE_TUNING_CONFIG.bribePrice && this.wanted > 0) {
+      this.cash -= VEHICLE_TUNING_CONFIG.bribePrice;
       this.wanted = 0;
       this.wantedPhase = 'none';
       audio.pickup(true);
-    } else if (id === 'fix_car' && this.cash >= 45) {
-      const v = this.vehicles.find((veh) => Math.hypot(veh.x - this.player.x, veh.y - this.player.y) < 160);
+    } else if (id === 'fix_car' && this.cash >= VEHICLE_TUNING_CONFIG.repairPrice) {
+      const v = this.findTuningVehicle();
       if (v) {
-        this.cash -= 45;
+        this.cash -= VEHICLE_TUNING_CONFIG.repairPrice;
         v.hp = v.maxHp;
         v.destroyed = false;
+        this.floatText(v.x, v.y - 24, 'REPAIRED!', '#22d3ee');
         audio.craft();
+      }
+    } else if (id === 'tune_engine') {
+      const v = this.findTuningVehicle();
+      const lv = v?.engineLv || 0;
+      const tier = VEHICLE_TUNING_CONFIG.engine[lv];
+      if (v && tier && this.cash >= tier.price) {
+        const spec = VEHICLE_SPECS[v.type];
+        const prevSpeedMult = lv > 0 ? VEHICLE_TUNING_CONFIG.engine[lv - 1].speedMult : 1;
+        const prevAccelMult = lv > 0 ? VEHICLE_TUNING_CONFIG.engine[lv - 1].accelMult : 1;
+        this.cash -= tier.price;
+        v.engineLv = tier.lv;
+        v.maxSpeed = Math.round((v.maxSpeed / prevSpeedMult) * tier.speedMult);
+        v.accel = Math.round((v.accel / prevAccelMult) * tier.accelMult);
+        void spec;
+        this.floatText(v.x, v.y - 24, `ENGINE LV${tier.lv}!`, '#facc15');
+        audio.craft();
+      }
+    } else if (id === 'tune_turbo') {
+      const v = this.findTuningVehicle();
+      const lv = v?.turboLv || 0;
+      const tier = VEHICLE_TUNING_CONFIG.turbo[lv];
+      if (v && tier && this.cash >= tier.price) {
+        const prevSpeedMult = lv > 0 ? VEHICLE_TUNING_CONFIG.turbo[lv - 1].speedMult : 1;
+        const prevAccelMult = lv > 0 ? VEHICLE_TUNING_CONFIG.turbo[lv - 1].accelMult : 1;
+        this.cash -= tier.price;
+        v.turboLv = tier.lv;
+        v.maxSpeed = Math.round((v.maxSpeed / prevSpeedMult) * tier.speedMult);
+        v.accel = Math.round((v.accel / prevAccelMult) * tier.accelMult);
+        this.floatText(v.x, v.y - 24, `TURBO LV${tier.lv}!`, '#38bdf8');
+        audio.craft();
+      }
+    } else if (id === 'tune_armor') {
+      const v = this.findTuningVehicle();
+      const lv = v?.armorLv || 0;
+      const tier = VEHICLE_TUNING_CONFIG.armor[lv];
+      if (v && tier && this.cash >= tier.price) {
+        const prevBonus = lv > 0 ? VEHICLE_TUNING_CONFIG.armor[lv - 1].hpBonus : 0;
+        const baseHp = VEHICLE_SPECS[v.type].hp;
+        this.cash -= tier.price;
+        v.armorLv = tier.lv;
+        v.maxHp = Math.round(baseHp * (1 + tier.hpBonus));
+        v.hp = Math.min(v.maxHp, v.hp + Math.round(baseHp * (tier.hpBonus - prevBonus)));
+        v.ramPower = +(v.ramPower + 0.3).toFixed(2);
+        this.floatText(v.x, v.y - 24, `ARMOR LV${tier.lv}!`, '#94a3b8');
+        audio.craft();
+      }
+    } else if (id === 'tune_tires') {
+      const v = this.findTuningVehicle();
+      const lv = v?.tireLv || 0;
+      const tier = VEHICLE_TUNING_CONFIG.tires[lv];
+      if (v && tier && this.cash >= tier.price) {
+        const prevTurn = lv > 0 ? VEHICLE_TUNING_CONFIG.tires[lv - 1].turnMult : 1;
+        this.cash -= tier.price;
+        v.tireLv = tier.lv;
+        v.turnRate = +((v.turnRate / prevTurn) * tier.turnMult).toFixed(2);
+        this.floatText(v.x, v.y - 24, `TIRES LV${tier.lv}!`, '#22c55e');
+        audio.craft();
+      }
+    } else if (id.startsWith('paint_') && this.cash >= VEHICLE_TUNING_CONFIG.paintPrice) {
+      const v = this.findTuningVehicle();
+      const p = VEHICLE_TUNING_CONFIG.paints.find((x) => `paint_${x.id}` === id);
+      if (v && p && v.color.toLowerCase() !== p.color.toLowerCase()) {
+        this.cash -= VEHICLE_TUNING_CONFIG.paintPrice;
+        v.color = p.color;
+        this.floatText(v.x, v.y - 24, `${p.name.toUpperCase()}!`, p.color);
+        audio.craft();
+      }
+    } else if (id.startsWith('neon_')) {
+      const v = this.findTuningVehicle();
+      const n = VEHICLE_TUNING_CONFIG.neons.find((x) => `neon_${x.id}` === id);
+      if (v && n && (v.underglow || '') !== n.color) {
+        const cost = n.color ? VEHICLE_TUNING_CONFIG.neonPrice : 0;
+        if (this.cash >= cost) {
+          this.cash -= cost;
+          v.underglow = n.color || undefined;
+          this.floatText(v.x, v.y - 24, n.color ? 'NEON ON!' : 'NEON OFF', n.color || '#cbd5e1');
+          audio.craft();
+        }
       }
     } else if (id === 'train_str' && this.cash >= 45) {
       this.cash -= 45;
@@ -4537,6 +4922,30 @@ export class GameEngine {
         if (t) t.lootCooldown = 10;
       }
       this.saveToSlot(this.activeSlot);
+      this.pushHud();
+      return;
+    }
+
+    if (tgt.kind === 'sink') {
+      const sv = this.vehicles.find((veh) => veh.id === this.sinkingVehicleId);
+      this.sinkingVehicleId = null;
+      this.player.vehicleId = null;
+      if (sv) {
+        sv.driverId = null;
+        sv.destroyed = true;
+      }
+      if (success) {
+        this.breath = Math.max(this.breath, WATER_CONFIG.breathMaxSec * 0.7);
+        this.floatText(this.player.x, this.player.y - 26, 'ESCAPED SINKING CAR!', '#38bdf8');
+        this.banner('DOOR KICKED OPEN! SWIM TO SHORE!', 2.8);
+        audio.splash(0.8);
+      } else {
+        this.breath = WATER_CONFIG.breathMaxSec * 0.2;
+        this.player.hp = Math.max(8, this.player.hp - 28);
+        this.floatText(this.player.x, this.player.y - 26, 'NEARLY DROWNED! -28 HP', '#ef4444');
+        this.banner('CAR SANK! YOU BARELY SURFACED!', 3.2);
+        audio.hurt();
+      }
       this.pushHud();
       return;
     }
@@ -5084,6 +5493,27 @@ export class GameEngine {
 
     this.features.drawGround(ctx, x0, y0, x1, y1);
 
+    // 3.5. Glowing cyan Auto Tuning Garage drive-up service bay markers
+    for (let i = 0; i < this.stations.length; i++) {
+      const st = this.stations[i];
+      if (st.type !== 'garage' && st.type !== 'chop_shop') continue;
+      if (st.x < camX - 96 || st.x > camX + this.vw + 96 || st.y < camY - 96 || st.y > camY + this.vh + 96) continue;
+      const pulse = 0.55 + 0.35 * Math.sin(this.time * 3.8);
+      ctx.save();
+      ctx.fillStyle = `rgba(6, 182, 212, ${0.14 * pulse})`;
+      ctx.fillRect(st.x - 36, st.y - 28, 72, 56);
+      ctx.strokeStyle = `rgba(34, 211, 238, ${0.72 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(st.x - 36, st.y - 28, 72, 56);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('MOD BAY', st.x, st.y + 3);
+      ctx.restore();
+    }
+
     // 4. Flat interior floor rugs before unified Y-sort pass
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
@@ -5168,6 +5598,7 @@ export class GameEngine {
         e.isDoorOpen = t.isDoorOpen;
         e.lootCooldown = t.lootCooldown;
         e.mask = mask;
+        e.facing = this.computePropFacing(t.prop, tx, ty);
       }
     }
 
@@ -5235,12 +5666,24 @@ export class GameEngine {
     for (let i = 0; i < qn; i++) {
       const e = q[i];
       if (e.kind === 0) drawWallArt(ctx, e.wallArt!, e.tx!, e.ty!);
-      else if (e.kind === 1) drawProp(ctx, e.prop!, e.tx!, e.ty!, e.hpRatio!, this.time, e.isDoorOpen, e.lootCooldown, e.mask);
+      else if (e.kind === 1) drawProp(ctx, e.prop!, e.tx!, e.ty!, e.hpRatio!, this.time, e.isDoorOpen, e.lootCooldown, e.mask, e.facing ?? 0);
       else if (e.kind === 2) drawPickup(ctx, e.pickup!, this.time);
       else if (e.kind === 3) drawVehicle(ctx, e.vehicle!, this.time, nightAlpha, e.driver, sunDx, sunDy);
       else if (e.kind === 4) drawAnimal(ctx, e.animal!, this.time);
       else {
         const a = e.actor!;
+        if (a.isPlayer) {
+          this.drawPlayerHolster(ctx, a);
+          if (this.swimming) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(186,230,253,0.72)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(a.x, a.y + 6, 13 + Math.sin(this.time * 5) * 1.5, 6.5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
         if (a.isPlayer && this.features.sneaking) {
           ctx.save();
           ctx.globalAlpha = 0.72;
@@ -5456,6 +5899,82 @@ export class GameEngine {
         ctx.restore();
       }
     }
+  }
+
+  private drawPlayerHolster(ctx: CanvasRenderingContext2D, a: Actor) {
+    // Topic 18: crisp visible holstered secondary weapon (back sling or hip)
+    let holsterId: WeaponId | null = null;
+    for (let i = this.ownedWeapons.length - 1; i >= 0; i--) {
+      const wid = this.ownedWeapons[i];
+      if (wid !== this.activeWeapon && WEAPON_OFFSETS[wid]?.holsterSlot !== 'none') {
+        holsterId = wid;
+        break;
+      }
+    }
+    if (!holsterId) return;
+    const off = WEAPON_OFFSETS[holsterId];
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    if (off.holsterSlot === 'back') {
+      ctx.rotate(-0.65);
+      ctx.fillStyle = '#0c0a08';
+      ctx.fillRect(-off.holsterLen / 2 - 1, -8, off.holsterLen + 2, 5);
+      ctx.fillStyle = off.holsterColor;
+      ctx.fillRect(-off.holsterLen / 2, -7, off.holsterLen, 3);
+    } else {
+      const side = Math.cos(a.angle) >= 0 ? -7 : 4;
+      ctx.fillStyle = '#0c0a08';
+      ctx.fillRect(side - 1, 1, 4, Math.min(9, off.holsterLen));
+      ctx.fillStyle = off.holsterColor;
+      ctx.fillRect(side, 2, 2, Math.min(7, off.holsterLen - 2));
+    }
+    ctx.restore();
+  }
+
+  public toggleCorpseDrag() {
+    if (this.mode !== 'playing' || this.player.vehicleId !== null) return;
+    if (this.draggingCorpse) {
+      const c = this.draggingCorpse;
+      this.draggingCorpse = null;
+      if (this.isHideSpotNear(c.x, c.y)) {
+        const idx = this.corpses.indexOf(c);
+        if (idx >= 0) this.corpses.splice(idx, 1);
+        this.gainXp(10);
+        this.floatText(c.x, c.y - 16, 'BODY HIDDEN +10 XP', '#a5b4fc');
+        audio.pickup(false);
+      } else {
+        this.floatText(c.x, c.y - 14, 'BODY DROPPED', '#cbd5e1');
+      }
+      this.pushHud();
+      return;
+    }
+    const maxSq = COMBAT_CONFIG.corpseLootRadius * COMBAT_CONFIG.corpseLootRadius;
+    const found = this.corpses.find((c) => {
+      if (c.isAnimal) return false;
+      const dx = c.x - this.player.x;
+      const dy = c.y - this.player.y;
+      return dx * dx + dy * dy < maxSq;
+    });
+    if (found) {
+      this.draggingCorpse = found;
+      this.floatText(found.x, found.y - 18, 'DRAGGING (K: DROP/HIDE)', '#fde047');
+      this.pushHud();
+    }
+  }
+
+  private isHideSpotNear(wx: number, wy: number): boolean {
+    const tx = Math.floor(wx / TILE_SIZE);
+    const ty = Math.floor(wy / TILE_SIZE);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const t = this.tiles[ty + dy]?.[tx + dx];
+        if (!t) continue;
+        if (t.ground === 'water' || t.prop === 'dumpster' || t.prop === 'hedge' || t.prop === 'bush_flower' || t.prop === 'reeds') {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private renderLightingAndAtmosphere(
@@ -5931,12 +6450,26 @@ export class GameEngine {
         }
       };
 
-      // Nearby stations
+      // Nearby stations (distinct crisp cyan diamond + wrench dot for Auto Mod Garages!)
       for (const st of this.stations) {
         const p = toScreen(st.x, st.y);
         if (Math.hypot(p.x - cx, p.y - cy) > rad - 2) continue;
-        ctx.fillStyle = st.color;
-        ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+        if (st.type === 'garage' || st.type === 'chop_shop') {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = '#06b6d4';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(-3.8, -3.8, 7.6, 7.6);
+          ctx.strokeRect(-3.8, -3.8, 7.6, 7.6);
+          ctx.restore();
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
+        } else {
+          ctx.fillStyle = st.color;
+          ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+        }
       }
 
       // Armored loot vans
@@ -6066,10 +6599,23 @@ export class GameEngine {
       for (const r of V_ROADS) ctx.fillRect((r - 1) * sx, 0, Math.max(2, 3 * sx), h);
     }
 
-    for (const v of this.vehicles) {
-      if (v.destroyed || !v.isArmoredLoot) continue;
-      ctx.fillStyle = '#22c55e';
-      ctx.fillRect((v.x / TILE_SIZE) * sx - 2.5, (v.y / TILE_SIZE) * sy - 2.5, 5, 5);
+    const q = this.mapSearch.trim().toLowerCase();
+    const f = this.mapFilter;
+
+    if (f === 'all' || f === 'event') {
+      for (const v of this.vehicles) {
+        if (v.destroyed || !v.isArmoredLoot) continue;
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect((v.x / TILE_SIZE) * sx - 2.5, (v.y / TILE_SIZE) * sy - 2.5, 5, 5);
+      }
+      for (const enc of this.activeEncounters) {
+        if (!enc.discovered) continue;
+        ctx.strokeStyle = enc.color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc((enc.x / TILE_SIZE) * sx, (enc.y / TILE_SIZE) * sy, 3 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     if (this.wanted > 0 && this.wantedPhase === 'searching') {
@@ -6081,17 +6627,60 @@ export class GameEngine {
     }
 
     for (const st of this.stations) {
-      ctx.fillStyle = st.color;
-      ctx.fillRect((st.x / TILE_SIZE) * sx - 1.5, (st.y / TILE_SIZE) * sy - 1.5, 3, 3);
+      const isHome = st.type === 'motel' || st.type === 'safehouse';
+      const isJobs = st.type === 'work_board';
+      const isMetro = st.type === 'metro';
+      if (f === 'shop' && (isHome || isJobs || isMetro)) continue;
+      if (f === 'home' && !isHome) continue;
+      if (f === 'jobs' && !isJobs) continue;
+      if (f === 'metro' && !isMetro) continue;
+      if (f === 'event') continue;
+      const matches = !q || st.label.toLowerCase().includes(q) || st.type.toLowerCase().includes(q) || ((st.type === 'garage' || st.type === 'chop_shop') && (q.includes('mod') || q.includes('tune') || q.includes('car')));
+      if (!matches) continue;
+      const px = (st.x / TILE_SIZE) * sx;
+      const py = (st.y / TILE_SIZE) * sy;
+      if (st.type === 'garage' || st.type === 'chop_shop') {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = q ? '#facc15' : '#06b6d4';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        const dsz = q ? 8 : 6.4;
+        ctx.fillRect(-dsz / 2, -dsz / 2, dsz, dsz);
+        ctx.strokeRect(-dsz / 2, -dsz / 2, dsz, dsz);
+        ctx.restore();
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(px - 1, py - 1, 2, 2);
+      } else {
+        ctx.fillStyle = q ? '#facc15' : st.color;
+        const sz = q ? 5 : 3;
+        ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+      }
     }
 
-    for (const enc of this.activeEncounters) {
-      if (!enc.discovered) continue;
-      ctx.strokeStyle = enc.color;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc((enc.x / TILE_SIZE) * sx, (enc.y / TILE_SIZE) * sy, 3 + pulse * 2.5, 0, Math.PI * 2);
-      ctx.stroke();
+    if (q && (f === 'all' || f === 'metro')) {
+      for (const m of METRO_STOPS) {
+        if (!m.name.toLowerCase().includes(q) && !m.district.toLowerCase().includes(q)) continue;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(m.tx * sx, m.ty * sy, 6 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // Topic 14: Lightweight coarse Fog of War overlay (only rendered on full map modal!)
+    if (this.mapFogEnabled) {
+      const cw = FOG_CONFIG.cellTiles * sx;
+      const ch = FOG_CONFIG.cellTiles * sy;
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.58)';
+      for (let gy = 0; gy < FOG_CONFIG.rows; gy++) {
+        for (let gx = 0; gx < FOG_CONFIG.cols; gx++) {
+          if (this.fogCells[gy * FOG_CONFIG.cols + gx]) continue;
+          ctx.fillRect(gx * cw, gy * ch, cw + 0.5, ch + 0.5);
+        }
+      }
     }
 
     for (const q of this.sideQuests) {
@@ -6272,6 +6861,9 @@ export class GameEngine {
       bankCash: Math.floor(this.bankCash),
       safehouseOwned: this.safehouseOwned,
       motelRented: this.motelRented,
+      swimming: this.swimming,
+      breath: this.breath,
+      breathMax: WATER_CONFIG.breathMaxSec,
       waypoint: this.waypoint
         ? {
             x: Math.floor(this.waypoint.x / TILE_SIZE),

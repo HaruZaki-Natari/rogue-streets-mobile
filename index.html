@@ -6,10 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="description" content="Rogue Streets v7.4.7 - Seamless 560x320 Open World with oblique 2.5D pixel art, 8-way directional characters, hold-charge melee combat, NPC shopkeepers, and Metro fast travel." />
-    <meta property="og:title" content="Rogue Streets v7.4.7 - Open World Sandbox" />
+    <meta name="description" content="Rogue Streets v7.4.8 - Seamless 560x320 Open World with oblique 2.5D pixel art, 8-way directional characters, hold-charge melee combat, NPC shopkeepers, and Metro fast travel." />
+    <meta property="og:title" content="Rogue Streets v7.4.8 - Open World Sandbox" />
     <meta property="og:description" content="Massive 560x320 seamless open world in Streets of Rogue 2 style with oblique 2.5D pixel art, vehicles, contracts, and smartphone apps." />
-    <title>Rogue Streets v7.4.7 - Open World Sandbox</title>
+    <title>Rogue Streets v7.4.8 - Open World Sandbox</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -179,7 +179,7 @@
         <div class="emblem-box">
           <span class="rivet tl"></span><span class="rivet tr"></span>
           <span class="rivet bl"></span><span class="rivet br"></span>
-          <div class="ver-tag">v7.4.7 MEGA WORLD</div>
+          <div class="ver-tag">v7.4.8 MEGA WORLD</div>
           <h1 class="title">ROGUE<br/>STREETS</h1>
           <p class="subtitle">SEAMLESS OPEN WORLD · 2.5D PIXEL ART · LIVE AI</p>
         </div>
@@ -324,6 +324,13 @@
           </div>
         </div>
         <canvas id="fullmap-canvas" width="480" height="320"></canvas>
+        <div class="map-legend">
+          <span><i style="background:#facc15"></i>You</span>
+          <span><i style="background:#38bdf8"></i>GPS Pin</span>
+          <span><i style="background:#f59e0b"></i>Shop</span>
+          <span><i style="background:#ef4444"></i>Bounty</span>
+          <span><i style="background:#22c55e"></i>Armored Van</span>
+        </div>
       </div>
     </div>
 
@@ -348,6 +355,7 @@
             <button id="phone-app-home" class="phone-app rose"><span>HOME</span><small>Motel/Safe</small></button>
             <button id="phone-app-metro" class="phone-app teal"><span>METRO</span><small>Fast Travel</small></button>
             <button id="phone-app-build" class="phone-app amber"><span>BUILD</span><small>Base Props</small></button>
+            <button id="phone-app-radio" class="phone-app sky"><span>RADIO</span><small>City Beats</small></button>
             <button id="phone-app-settings" class="phone-app slate"><span>SET</span><small>Settings</small></button>
           </div>
           <div class="phone-footer-btns">
@@ -383,6 +391,19 @@
             <button id="btn-phone-rent" class="btn primary">RENT MOTEL NIGHT ($40)</button>
             <button id="btn-phone-buy-home" class="btn primary">BUY SAFEHOUSE ($450)</button>
             <button id="btn-phone-sleep" class="btn">SLEEP FREE (OWNED)</button>
+          </div>
+        </div>
+        <div id="phone-radio-view" class="phone-body hidden">
+          <div class="panel-head">
+            <h3>CITY RADIO</h3>
+            <button id="phone-radio-back" class="btn sm ghost">BACK</button>
+          </div>
+          <p id="radio-status" class="muted">Station: OFF</p>
+          <div class="stack-btns">
+            <button class="btn radio-btn" data-station="off">OFF (SILENT)</button>
+            <button class="btn radio-btn" data-station="lofi">LO-FI NIGHT</button>
+            <button class="btn radio-btn" data-station="synth">CITY SYNTH</button>
+            <button class="btn radio-btn" data-station="bass">STREET BASS</button>
           </div>
         </div>
       </div>
@@ -481,6 +502,10 @@
           <label class="set-row">
             <span>Auto-Fire SMG / Flamer</span>
             <input type="checkbox" id="opt-autofire" />
+          </label>
+          <label class="set-row">
+            <span>Aim &amp; Release Only (Stick)</span>
+            <input type="checkbox" id="opt-aim-release" />
           </label>
           <label class="set-row">
             <span>Screen Shake</span>

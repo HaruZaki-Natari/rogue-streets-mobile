@@ -46,6 +46,7 @@ export class InputManager {
 
   private leftStick: StickTracker | null = null;
   private rightStick: StickTracker | null = null;
+  public aimReleaseOnly = false;
 
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', this.onKeyDown);
@@ -368,8 +369,8 @@ export class InputManager {
     const aimX = aimActiveNow ? this.rightStick!.dx : this.releaseFireQueued ? this.releaseAimX : 0;
     const aimY = aimActiveNow ? this.rightStick!.dy : this.releaseFireQueued ? this.releaseAimY : 0;
 
-    // Right stick supports BOTH holding past 48% to auto-fire while walking AND release-to-fire precision!
-    const stickAutoFire = rActive && aimMag >= 0.48;
+    // Right stick supports holding past 48% to auto-fire OR pure release-to-fire precision (via Settings)
+    const stickAutoFire = !this.aimReleaseOnly && rActive && aimMag >= 0.48;
 
     const state: InputState = {
       moveX: mx,

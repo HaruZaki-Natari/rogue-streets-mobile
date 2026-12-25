@@ -1120,3 +1120,42 @@ canvas#game {
   font-size: 10px;
 }
 #build-strip small { font-size: 9px; opacity: 0.78; }
+
+/* Full-map legend bar */
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--cream);
+}
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.map-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  border: 1px solid #0c0a08;
+}
+
+/* Active weapon fire-mode badge */
+.slot .fmode {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  font-size: 7px;
+  font-weight: 900;
+  line-height: 1;
+  padding: 1px 2px;
+  border-radius: 2px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #38bdf8;
+  pointer-events: none;
+}

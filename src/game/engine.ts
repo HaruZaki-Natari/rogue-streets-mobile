@@ -1,4 +1,5 @@
 import { Features } from './features';
+import { PM_OFFICE } from './governmentQuarter';
 import { drawGroundDecal, drawWallArt, drawPowerLines } from './decor';
 import { clearBuildingCache, drawBuildingExteriorAndRoof } from './buildingArt';
 import { COMBAT_CONFIG, loadSettings, MINIMAP_ZOOMS, PERF_CONFIG, saveSettings } from './config';
@@ -52,6 +53,7 @@ import {
   Particle,
   Pickup,
   Projectile,
+  PropType,
   Quest,
   RainDrop,
   SaveSlotMeta,
@@ -199,8 +201,39 @@ export class GameEngine {
   private worldMapCanvas: HTMLCanvasElement | null = null;
   private terrainChunks = new Map<string, HTMLCanvasElement>();
   private vehicleFrame = 0;
+  private actorFrame = 0;
+  private contextTimer = 0;
+  private copSightTimer = 0;
+  private copSeesCache = false;
+  private waterRippleTimer = 0;
+  private prefetchCooldown = 0;
+  private lastPrefetchKey = '';
+  // Spatial hash grids (128px cells = 4 tiles) rebuilt once per step() to eliminate O(N²) loops
+  private actorBuckets = new Map<number, Actor[]>();
+  private activeActorBuckets: Actor[][] = [];
+  private vehicleBuckets = new Map<number, Vehicle[]>();
+  private activeVehicleBuckets: Vehicle[][] = [];
+  // Reusable Y-sorted render queue (eliminates hundreds of per-frame closure allocations / GC spikes)
+  private drawQueue: Array<{
+    kind: 0 | 1 | 2 | 3 | 4 | 5;
+    sortY: number;
+    tx?: number;
+    ty?: number;
+    prop?: PropType;
+    hpRatio?: number;
+    isDoorOpen?: boolean;
+    lootCooldown?: number;
+    wallArt?: number;
+    mask?: WallNeighborMask;
+    pickup?: Pickup;
+    vehicle?: Vehicle;
+    driver?: Actor;
+    animal?: Animal;
+    actor?: Actor;
+  }> = [];
+  private drawQueueLen = 0;
   public features = new Features(this);
-  private maxChunks = 36;
+  private maxChunks = 48;
   private prevCamX = 0;
   private prevCamY = 0;
   private lightCanvas: HTMLCanvasElement;
@@ -225,6 +258,7 @@ export class GameEngine {
     this.showFps = this.settings.showFps;
     audio.muted = this.settings.muted;
     this.input = input;
+    this.input.aimReleaseOnly = this.settings.aimRelease;
     this.onHud = callbacks.onHud;
     this.onTalkOpen = callbacks.onTalkOpen;
     this.onShopOpen = callbacks.onShopOpen;
@@ -297,10 +331,15 @@ export class GameEngine {
   }
 
   public applySettings(patch: Partial<GameSettings>) {
+    const prevQuality = this.settings.quality;
     this.settings = { ...this.settings, ...patch };
     this.showFps = this.settings.showFps;
     audio.muted = this.settings.muted;
+    this.input.aimReleaseOnly = this.settings.aimRelease;
     saveSettings(this.settings);
+    if (patch.quality && patch.quality !== prevQuality) {
+      this.resize();
+    }
     this.pushHud();
   }
 
@@ -322,7 +361,7 @@ export class GameEngine {
   }
 
   public resize() {
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const dpr = this.settings.quality === 'low' ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
     const root = document.documentElement;
     const vw = root.clientWidth || window.innerWidth;
     const vh = root.clientHeight || window.innerHeight;
@@ -330,9 +369,9 @@ export class GameEngine {
     if (vw === this.vw && vh === this.vh && this.canvas.width === Math.floor(vw * dpr)) return;
     this.vw = vw;
     this.vh = vh;
-    // แคชพื้นพอดีกับจอ: ส่วนที่เห็น + ขอบรอบด้านสำหรับเตรียมล่วงหน้า
+    // แคชพื้นพร้อมบัฟเฟอร์กัน evict/rebuild บ่อยเวลาเดินหรือขับรถ
     const chunkPx = CHUNK_TILES * TILE_SIZE;
-    this.maxChunks = (Math.ceil(vw / chunkPx) + 4) * (Math.ceil(vh / chunkPx) + 4);
+    this.maxChunks = Math.min(72, (Math.ceil(vw / chunkPx) + 4) * (Math.ceil(vh / chunkPx) + 4) + 16);
     this.canvas.width = Math.floor(this.vw * dpr);
     this.canvas.height = Math.floor(this.vh * dpr);
     this.canvas.style.width = `${this.vw}px`;
@@ -1122,6 +1161,7 @@ export class GameEngine {
     if (this.skillCd > 0) this.skillCd = Math.max(0, this.skillCd - dt);
     if (this.thunderFlash > 0) this.thunderFlash = Math.max(0, this.thunderFlash - dt * 2.5);
 
+    this.rebuildSpatialGrids();
     this.updateTileCooldowns(dt);
     this.updatePlayer(dt, inp);
     this.updateVehicles(dt, true, inp);
@@ -1135,7 +1175,11 @@ export class GameEngine {
     this.updateWorkAndDeliveries(dt);
     this.updateRoofs(dt);
     this.features.update(dt);
-    this.updateContextAction();
+    this.contextTimer -= dt;
+    if (this.contextTimer <= 0) {
+      this.contextTimer = 0.08; // 12 Hz throttle instead of 60 Hz
+      this.updateContextAction();
+    }
 
     // Auto-save every 12s to preserve exact spot & inventory
     this.autoSaveTimer -= dt;
@@ -1297,12 +1341,23 @@ export class GameEngine {
     }
     if (p.dashTimer > 0) spd *= 2.4;
 
+    const underfoot = this.tileAtWorld(p.x, p.y);
+    const inPoolWater = underfoot?.ground === 'pool_water';
+    if (inPoolWater) spd *= 0.78;
+
     p.vx = inp.moveX * spd;
     p.vy = inp.moveY * spd;
     this.moveActorWithCollision(p, dt);
 
     if (Math.hypot(p.vx, p.vy) > 10) {
-      p.walkPhase += dt * (p.dashTimer > 0 ? 22 : 12);
+      p.walkPhase += dt * (p.dashTimer > 0 ? 22 : inPoolWater ? 8 : 12);
+      if (inPoolWater) {
+        this.waterRippleTimer -= dt;
+        if (this.waterRippleTimer <= 0) {
+          this.waterRippleTimer = 0.22;
+          this.spawnParticles(p.x, p.y + 6, '#bae6fd', 2, 32, true);
+        }
+      }
     }
 
     // Active melee charge aim tracking (keep facing target while charging or aiming)
@@ -1938,30 +1993,75 @@ export class GameEngine {
     }
   }
 
+  private cellKey(wx: number, wy: number): number {
+    return ((wx >> 7) << 12) | (wy >> 7);
+  }
+
+  private rebuildSpatialGrids() {
+    for (let i = 0; i < this.activeActorBuckets.length; i++) this.activeActorBuckets[i].length = 0;
+    this.activeActorBuckets.length = 0;
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      if (a.dead || a.vehicleId !== null) continue;
+      const k = this.cellKey(a.x | 0, a.y | 0);
+      let b = this.actorBuckets.get(k);
+      if (!b) {
+        b = [];
+        this.actorBuckets.set(k, b);
+      }
+      if (b.length === 0) this.activeActorBuckets.push(b);
+      b.push(a);
+    }
+
+    for (let i = 0; i < this.activeVehicleBuckets.length; i++) this.activeVehicleBuckets[i].length = 0;
+    this.activeVehicleBuckets.length = 0;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.destroyed) continue;
+      const k = this.cellKey(v.x | 0, v.y | 0);
+      let b = this.vehicleBuckets.get(k);
+      if (!b) {
+        b = [];
+        this.vehicleBuckets.set(k, b);
+      }
+      if (b.length === 0) this.activeVehicleBuckets.push(b);
+      b.push(v);
+    }
+  }
+
   private resolveVehicleCollisionsForActor(a: Actor) {
-    for (const v of this.vehicles) {
-      if (v.destroyed || v.id === a.vehicleId) continue;
-      if (Math.abs(a.x - v.x) > 70 || Math.abs(a.y - v.y) > 70) continue;
-      const cos = Math.cos(v.angle);
-      const sin = Math.sin(v.angle);
-      const dx = a.x - v.x;
-      const dy = a.y - v.y;
-      const lx = dx * cos + dy * sin;
-      const ly = -dx * sin + dy * cos;
-      const hl = v.length * 0.48 + a.radius;
-      const hw = v.width * 0.48 + a.radius;
-      if (Math.abs(lx) < hl && Math.abs(ly) < hw) {
-        const ox = hl - Math.abs(lx);
-        const oy = hw - Math.abs(ly);
-        let plx = 0;
-        let ply = 0;
-        if (ox < oy) plx = (lx >= 0 ? 1 : -1) * ox;
-        else ply = (ly >= 0 ? 1 : -1) * oy;
-        const px = a.x + plx * cos - ply * sin;
-        const py = a.y + plx * sin + ply * cos;
-        if (!this.isSolidAt(px - a.radius * 0.6, py - a.radius * 0.6) && !this.isSolidAt(px + a.radius * 0.6, py + a.radius * 0.6)) {
-          a.x = px;
-          a.y = py;
+    const cx = (a.x | 0) >> 7;
+    const cy = (a.y | 0) >> 7;
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const bucket = this.vehicleBuckets.get(((cx + ox) << 12) | (cy + oy));
+        if (!bucket || bucket.length === 0) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const v = bucket[i];
+          if (v.destroyed || v.id === a.vehicleId) continue;
+          if (Math.abs(a.x - v.x) > 70 || Math.abs(a.y - v.y) > 70) continue;
+          const cos = Math.cos(v.angle);
+          const sin = Math.sin(v.angle);
+          const dx = a.x - v.x;
+          const dy = a.y - v.y;
+          const lx = dx * cos + dy * sin;
+          const ly = -dx * sin + dy * cos;
+          const hl = v.length * 0.48 + a.radius;
+          const hw = v.width * 0.48 + a.radius;
+          if (Math.abs(lx) < hl && Math.abs(ly) < hw) {
+            const oxp = hl - Math.abs(lx);
+            const oyp = hw - Math.abs(ly);
+            let plx = 0;
+            let ply = 0;
+            if (oxp < oyp) plx = (lx >= 0 ? 1 : -1) * oxp;
+            else ply = (ly >= 0 ? 1 : -1) * oyp;
+            const px = a.x + plx * cos - ply * sin;
+            const py = a.y + plx * sin + ply * cos;
+            if (!this.isSolidAt(px - a.radius * 0.6, py - a.radius * 0.6) && !this.isSolidAt(px + a.radius * 0.6, py + a.radius * 0.6)) {
+              a.x = px;
+              a.y = py;
+            }
+          }
         }
       }
     }
@@ -1979,24 +2079,33 @@ export class GameEngine {
       a.y = ny;
     }
 
-    // Solid oriented-bounding-box collision against all vehicles (no walking through cars!)
+    // Solid oriented-bounding-box collision against nearby vehicles via spatial hash
     this.resolveVehicleCollisionsForActor(a);
 
-    // Light actor-to-actor separation so crowds never stack on the same pixel
-    for (const o of this.actors) {
-      if (o.id === a.id || o.dead || o.vehicleId !== null) continue;
-      const dx = a.x - o.x;
-      const dy = a.y - o.y;
-      const minD = a.radius + o.radius - 3;
-      if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
-        const d = Math.hypot(dx, dy);
-        if (d > 0.5 && d < minD) {
-          const push = (minD - d) * 0.45;
-          const px = a.x + (dx / d) * push;
-          const py = a.y + (dy / d) * push;
-          if (!this.isSolidAt(px - a.radius * 0.5, py - a.radius * 0.5) && !this.isSolidAt(px + a.radius * 0.5, py + a.radius * 0.5)) {
-            a.x = px;
-            a.y = py;
+    // O(1) amortized actor-to-actor separation via spatial hash (replaces O(N²) full scan!)
+    const cx = (a.x | 0) >> 7;
+    const cy = (a.y | 0) >> 7;
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const bucket = this.actorBuckets.get(((cx + ox) << 12) | (cy + oy));
+        if (!bucket || bucket.length === 0) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const o = bucket[i];
+          if (o.id === a.id || o.dead || o.vehicleId !== null) continue;
+          const dx = a.x - o.x;
+          const dy = a.y - o.y;
+          const minD = a.radius + o.radius - 3;
+          if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
+            const d = Math.hypot(dx, dy);
+            if (d > 0.5 && d < minD) {
+              const push = (minD - d) * 0.45;
+              const px = a.x + (dx / d) * push;
+              const py = a.y + (dy / d) * push;
+              if (!this.isSolidAt(px - a.radius * 0.5, py - a.radius * 0.5) && !this.isSolidAt(px + a.radius * 0.5, py + a.radius * 0.5)) {
+                a.x = px;
+                a.y = py;
+              }
+            }
           }
         }
       }
@@ -2133,52 +2242,75 @@ export class GameEngine {
       const fwdX = Math.cos(v.angle);
       const fwdY = Math.sin(v.angle);
       let blocked = false;
-      const checkDist = 56;
+      let minGap = 999;
+      const pedCheckDist = 66;
+      const vehCheckDist = 112;
+      const vcx = (v.x | 0) >> 7;
+      const vcy = (v.y | 0) >> 7;
 
-      // Check player or NPC directly ahead
-      for (const a of this.actors) {
-        if (Math.abs(a.x - v.x) > 90 || Math.abs(a.y - v.y) > 90) continue;
-        if (a.dead || a.vehicleId !== null) continue;
-        const dx = a.x - v.x;
-        const dy = a.y - v.y;
-        const proj = dx * fwdX + dy * fwdY;
-        const perp = Math.abs(dx * -fwdY + dy * fwdX);
-        if (proj > 16 && proj < checkDist && perp < v.width * 0.85) {
-          blocked = true;
-          if (activePlay && (!v.honkCooldown || v.honkCooldown <= 0)) {
-            v.honkCooldown = 3.2;
-            if (Math.hypot(this.player.x - v.x, this.player.y - v.y) < 340) {
-              audio.honk();
+      // Check player or NPC directly ahead via spatial hash
+      for (let oy = -1; oy <= 1 && !blocked; oy++) {
+        for (let ox = -1; ox <= 1 && !blocked; ox++) {
+          const bucket = this.actorBuckets.get(((vcx + ox) << 12) | (vcy + oy));
+          if (!bucket || bucket.length === 0) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const a = bucket[i];
+            if (a.dead || a.vehicleId !== null) continue;
+            const dx = a.x - v.x;
+            const dy = a.y - v.y;
+            const proj = dx * fwdX + dy * fwdY;
+            const perp = Math.abs(dx * -fwdY + dy * fwdX);
+            if (proj > 14 && proj < pedCheckDist && perp < v.width * 0.85) {
+              minGap = Math.min(minGap, proj);
+              if (proj < 48) blocked = true;
+              if (activePlay && (!v.honkCooldown || v.honkCooldown <= 0)) {
+                v.honkCooldown = 3.2;
+                if (Math.hypot(this.player.x - v.x, this.player.y - v.y) < 340) {
+                  audio.honk();
+                }
+                this.floatText(v.x, v.y - 24, this.pickRandom(NPC_SPEECH.honk), '#fde047');
+              }
+              if (blocked) break;
             }
-            this.floatText(v.x, v.y - 24, this.pickRandom(NPC_SPEECH.honk), '#fde047');
-          }
-          break;
-        }
-      }
-
-      // Check other vehicles ahead
-      if (!blocked) {
-        for (const o of this.vehicles) {
-          if (Math.abs(o.x - v.x) > 110 || Math.abs(o.y - v.y) > 110) continue;
-          if (o.id === v.id || o.destroyed) continue;
-          const dx = o.x - v.x;
-          const dy = o.y - v.y;
-          const proj = dx * fwdX + dy * fwdY;
-          const perp = Math.abs(dx * -fwdY + dy * fwdX);
-          if (proj > 20 && proj < 72 && perp < v.width * 0.9) {
-            blocked = true;
-            break;
           }
         }
       }
 
-      const cruise = v.driverMood === 'speed' ? v.maxSpeed * 0.95 : v.maxSpeed * 0.42;
+      // Smooth car-following distance check against vehicles ahead via spatial hash
+      for (let oy = -1; oy <= 1 && !blocked; oy++) {
+        for (let ox = -1; ox <= 1 && !blocked; ox++) {
+          const bucket = this.vehicleBuckets.get(((vcx + ox) << 12) | (vcy + oy));
+          if (!bucket || bucket.length === 0) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const o = bucket[i];
+            if (o.id === v.id || o.destroyed) continue;
+            const dx = o.x - v.x;
+            const dy = o.y - v.y;
+            const proj = dx * fwdX + dy * fwdY;
+            const perp = Math.abs(dx * -fwdY + dy * fwdX);
+            if (proj > 18 && proj < vehCheckDist && perp < v.width * 0.9) {
+              minGap = Math.min(minGap, proj);
+              if (proj < 54) blocked = true;
+              break;
+            }
+          }
+        }
+      }
+
+      const baseCruise = v.driverMood === 'speed' ? v.maxSpeed * 0.86 : v.maxSpeed * 0.44;
+      // Smooth proportional deceleration curve instead of abrupt stop
+      const gapFactor = blocked
+        ? 0
+        : minGap < vehCheckDist
+          ? Math.max(0, Math.min(1, (minGap - 46) / (vehCheckDist - 46)))
+          : 1;
+      const targetSpeed = baseCruise * gapFactor;
       v.steerAngle = 0;
-      v.braking = blocked;
+      v.braking = blocked || (v.speed > targetSpeed + 18 && gapFactor < 0.7);
       if (blocked) {
-        v.speed = Math.max(0, v.speed - v.accel * 1.6 * dt);
+        v.speed = Math.max(0, v.speed - v.accel * 1.9 * dt);
       } else {
-        v.speed += (cruise - v.speed) * Math.min(1, dt * 2.5);
+        v.speed += (targetSpeed - v.speed) * Math.min(1, dt * (gapFactor < 1 ? 4.2 : 2.5));
       }
       this.moveVehicle(v, dt);
 
@@ -2238,36 +2370,46 @@ export class GameEngine {
     } else if (hitTile.tx >= 0 && hitTile.tile.solid && Math.abs(v.speed) > 130) {
       this.damageTile(hitTile.tx, hitTile.ty, Math.abs(v.speed) * 0.25 * v.ramPower, v.driverId === this.player.id);
       v.speed *= -0.32;
-      if (v.driverId === this.player.id) this.shake = Math.min(12, this.shake + 5);
+      if (v.driverId === this.player.id && this.settings.shake) this.shake = Math.min(12, this.shake + 5);
     } else {
       v.speed *= -0.22;
     }
 
-    // Solid vehicle-vs-vehicle collision & ramming
-    for (const o of this.vehicles) {
-      if (o.id === v.id || o.destroyed) continue;
-      const dx = v.x - o.x;
-      const dy = v.y - o.y;
-      const minD = (v.width + o.width) * 0.56;
-      if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
-        const d = Math.hypot(dx, dy);
-        if (d > 0.5 && d < minD) {
-          const overlap = minD - d;
-          const px = (dx / d) * overlap * 0.55;
-          const py = (dy / d) * overlap * 0.55;
-          if (!this.isSolidAt(v.x + px, v.y + py)) {
-            v.x += px;
-            v.y += py;
-          }
-          if (!o.aiDriver && !this.isSolidAt(o.x - px, o.y - py)) {
-            o.x -= px * 0.7;
-            o.y -= py * 0.7;
-          }
-          if (Math.abs(v.speed) > 125) {
-            o.hp -= Math.abs(v.speed) * 0.08 * v.ramPower;
-            v.hp -= 5;
-            if (o.hp <= 0) this.wreckVehicle(o);
-            v.speed *= 0.45;
+    const vcx = (v.x | 0) >> 7;
+    const vcy = (v.y | 0) >> 7;
+
+    // Solid vehicle-vs-vehicle collision & ramming via spatial hash
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const bucket = this.vehicleBuckets.get(((vcx + ox) << 12) | (vcy + oy));
+        if (!bucket || bucket.length === 0) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const o = bucket[i];
+          if (o.id === v.id || o.destroyed) continue;
+          const dx = v.x - o.x;
+          const dy = v.y - o.y;
+          const minD = (v.width + o.width) * 0.56;
+          if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
+            const d = Math.hypot(dx, dy);
+            if (d > 0.5 && d < minD) {
+              const overlap = minD - d;
+              const px = (dx / d) * overlap * 0.55;
+              const py = (dy / d) * overlap * 0.55;
+              if (!this.isSolidAt(v.x + px, v.y + py)) {
+                v.x += px;
+                v.y += py;
+              }
+              if (!o.aiDriver && !this.isSolidAt(o.x - px, o.y - py)) {
+                o.x -= px * 0.7;
+                o.y -= py * 0.7;
+              }
+              if (Math.abs(v.speed) > 125) {
+                o.hp -= Math.abs(v.speed) * 0.08 * v.ramPower;
+                v.hp -= 5;
+                if (o.hp <= 0) this.wreckVehicle(o);
+                v.speed *= 0.45;
+              }
+            }
           }
         }
       }
@@ -2276,17 +2418,24 @@ export class GameEngine {
     // Wheel-aligned realistic drift, braking & burnout tire tracks for all 14 vehicles
     this.emitVehicleTireTracks(v, dt, prevX, prevY, prevAngle);
 
-    // Ramming actors at speed OR gently nudging aside at low speed
-    for (const a of this.actors) {
-      if (Math.abs(a.x - v.x) > 64 || Math.abs(a.y - v.y) > 64) continue;
-      if (a.dead || a.vehicleId !== null || a.id === v.driverId) continue;
-      if (Math.hypot(a.x - v.x, a.y - v.y) < v.width * 0.62 + a.radius) {
-        if (Math.abs(v.speed) > 110) {
-          this.damageActor(a, Math.abs(v.speed) * 0.32 * v.ramPower, v.driverId === this.player.id ? this.player : undefined);
+    // Ramming actors at speed OR gently nudging aside at low speed via spatial hash
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const bucket = this.actorBuckets.get(((vcx + ox) << 12) | (vcy + oy));
+        if (!bucket || bucket.length === 0) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const a = bucket[i];
+          if (a.dead || a.vehicleId !== null || a.id === v.driverId) continue;
+          if (Math.abs(a.x - v.x) > 64 || Math.abs(a.y - v.y) > 64) continue;
+          if (Math.hypot(a.x - v.x, a.y - v.y) < v.width * 0.62 + a.radius) {
+            if (Math.abs(v.speed) > 110) {
+              this.damageActor(a, Math.abs(v.speed) * 0.32 * v.ramPower, v.driverId === this.player.id ? this.player : undefined);
+            }
+            const pushAng = Math.atan2(a.y - v.y, a.x - v.x);
+            a.x += Math.cos(pushAng) * 16;
+            a.y += Math.sin(pushAng) * 16;
+          }
         }
-        const pushAng = Math.atan2(a.y - v.y, a.x - v.x);
-        a.x += Math.cos(pushAng) * 16;
-        a.y += Math.sin(pushAng) * 16;
       }
     }
   }
@@ -2510,6 +2659,7 @@ export class GameEngine {
   }
 
   private updateActors(dt: number) {
+    this.actorFrame++;
     const playerTile = this.tileAtWorld(this.player.x, this.player.y);
     const playerBldId = this.player.vehicleId === null ? playerTile?.buildingId ?? -1 : -1;
 
@@ -2560,7 +2710,7 @@ export class GameEngine {
           if (a.knockWallBreak && breakable) {
             this.damageTile(htx, hty, 220, true);
             this.damageActor(a, 18, this.player);
-            this.shake = Math.min(15, this.shake + 6);
+            if (this.settings.shake) this.shake = Math.min(15, this.shake + 6);
             this.spawnParticles(nx, ny, '#cbd5e1', 12, 165);
             this.floatText(nx, ny - 18, 'WALL SMASH!', '#f97316');
             a.x = nx;
@@ -2667,14 +2817,25 @@ export class GameEngine {
         continue;
       }
 
-      // Faction-vs-faction street skirmishes (gangs fight cops during Turf War / Riot!)
-      if (!a.hostileToPlayer && (a.faction === 'gang' || a.faction === 'cop')) {
-        const rival = this.actors.find(
-          (o) =>
-            !o.dead && !o.isPlayer && o.vehicleId === null &&
-            ((a.faction === 'gang' && o.faction === 'cop') || (a.faction === 'cop' && o.faction === 'gang')) &&
-            Math.hypot(o.x - a.x, o.y - a.y) < 300
-        );
+      // Faction-vs-faction street skirmishes via spatial hash (throttled per actor, eliminates O(N²) scan!)
+      if (!a.hostileToPlayer && (a.faction === 'gang' || a.faction === 'cop') && (this.actorFrame + a.id) % 4 === 0) {
+        let rival: Actor | undefined;
+        const acx = (a.x | 0) >> 7;
+        const acy = (a.y | 0) >> 7;
+        const targetFaction = a.faction === 'gang' ? 'cop' : 'gang';
+        for (let oy = -2; oy <= 2 && !rival; oy++) {
+          for (let ox = -2; ox <= 2 && !rival; ox++) {
+            const bucket = this.actorBuckets.get(((acx + ox) << 12) | (acy + oy));
+            if (!bucket || bucket.length === 0) continue;
+            for (let i = 0; i < bucket.length; i++) {
+              const o = bucket[i];
+              if (!o.dead && !o.isPlayer && o.vehicleId === null && o.faction === targetFaction && Math.hypot(o.x - a.x, o.y - a.y) < 300) {
+                rival = o;
+                break;
+              }
+            }
+          }
+        }
         if (rival && this.hasLineOfSight(a.x, a.y, rival.x, rival.y)) {
           const dR = Math.hypot(rival.x - a.x, rival.y - a.y);
           const ang = Math.atan2(rival.y - a.y, rival.x - a.x);
@@ -2820,7 +2981,11 @@ export class GameEngine {
   }
 
   private updateWantedAndWitnesses(dt: number) {
-    const witnesses = this.actors.filter((a) => !a.dead && a.aiState === 'witness_report').length;
+    let witnesses = 0;
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      if (!a.dead && a.aiState === 'witness_report') witnesses++;
+    }
     if (this.wanted === 0) {
       this.wantedPhase = witnesses > 0 ? 'witnessed' : 'none';
       this.disguiseHeatWarning = false;
@@ -2828,14 +2993,24 @@ export class GameEngine {
     }
 
     // Disguise / stolen vehicle recognition check
-    const curVeh = this.vehicles.find((v) => v.id === this.player.vehicleId);
+    const curVeh = this.player.vehicleId !== null ? this.vehicles.find((v) => v.id === this.player.vehicleId) : undefined;
     this.disguiseHeatWarning = Boolean(curVeh?.stolen || this.appearance.mask !== 'none');
 
-    // Check if any cop has clear sight near player
-    const copSees = this.actors.some(
-      (a) => !a.dead && a.faction === 'cop' && Math.hypot(a.x - this.player.x, a.y - this.player.y) < 350 && this.features.notices(a)
-    );
-    if (copSees) {
+    // Throttle cop line-of-sight scan to ~6.6 Hz (0.15s) instead of every frame
+    this.copSightTimer -= dt;
+    if (this.copSightTimer <= 0) {
+      this.copSightTimer = 0.15;
+      let saw = false;
+      for (let i = 0; i < this.actors.length; i++) {
+        const a = this.actors[i];
+        if (!a.dead && a.faction === 'cop' && Math.hypot(a.x - this.player.x, a.y - this.player.y) < 350 && this.features.notices(a)) {
+          saw = true;
+          break;
+        }
+      }
+      this.copSeesCache = saw;
+    }
+    if (this.copSeesCache) {
       this.wantedPhase = 'active';
       this.lastKnownX = this.player.x;
       this.lastKnownY = this.player.y;
@@ -2855,11 +3030,17 @@ export class GameEngine {
       }
     }
 
-    // Spawn reinforcement cops/SWAT up to MAX_ACTIVE_NPCS
+    // Spawn reinforcement cops/SWAT up to MAX_ACTIVE_NPCS (single-pass counter, zero array alloc)
     if (this.copReinforceCd > 0) this.copReinforceCd -= dt;
     if (this.wantedPhase === 'active' && this.copReinforceCd <= 0) {
-      const activeCops = this.actors.filter((a) => !a.dead && a.faction === 'cop').length;
-      const aliveTotal = this.actors.filter((a) => !a.dead).length;
+      let activeCops = 0;
+      let aliveTotal = 0;
+      for (let i = 0; i < this.actors.length; i++) {
+        const a = this.actors[i];
+        if (a.dead) continue;
+        aliveTotal++;
+        if (a.faction === 'cop') activeCops++;
+      }
       if (activeCops < 3 + this.wanted * 2 && aliveTotal < MAX_ACTIVE_NPCS) {
         this.copReinforceCd = 7;
         const ang = Math.random() * Math.PI * 2;
@@ -4085,27 +4266,42 @@ export class GameEngine {
     this.terrainChunks.delete(`${cx},${cy}`);
   }
 
-  /** เตรียมแผ่นรอบจอล่วงหน้า ด้านที่กำลังมุ่งไปก่อน เฟรมละ 1 แผ่น */
+  /** เตรียมแผ่นรอบจอล่วงหน้า เฉพาะตอนกล้องเปลี่ยน chunk และเว้นจังหวะลดอาการกระตุก */
   private prefetchChunk(cx0: number, cy0: number, cx1: number, cy1: number) {
     const dx = Math.sign(this.camX - this.prevCamX);
     const dy = Math.sign(this.camY - this.prevCamY);
     this.prevCamX = this.camX;
     this.prevCamY = this.camY;
+    if (this.prefetchCooldown > 0) {
+      this.prefetchCooldown--;
+      return;
+    }
+    const keyNow = `${cx0},${cy0},${cx1},${cy1},${dx},${dy}`;
+    if (keyNow === this.lastPrefetchKey) return;
     const maxCx = Math.ceil(WORLD_W / CHUNK_TILES) - 1;
     const maxCy = Math.ceil(WORLD_H / CHUNK_TILES) - 1;
-    const missing: { cx: number; cy: number; score: number }[] = [];
-    // ขอบรอบจอ 1 แผ่น และเพิ่มอีก 1 แผ่นในทิศที่กำลังไป
-    for (let cy = Math.max(0, cy0 - (dy < 0 ? 2 : 1)); cy <= Math.min(maxCy, cy1 + (dy > 0 ? 2 : 1)); cy++) {
-      for (let cx = Math.max(0, cx0 - (dx < 0 ? 2 : 1)); cx <= Math.min(maxCx, cx1 + (dx > 0 ? 2 : 1)); cx++) {
-        const key = `${cx},${cy}`;
-        const hit = this.terrainChunks.get(key);
-        if (hit) continue;
-        const score = (cx - (cx0 + cx1) / 2) * dx + (cy - (cy0 + cy1) / 2) * dy;
-        missing.push({ cx, cy, score });
+    let bestCx = -1;
+    let bestCy = -1;
+    let bestScore = -1e9;
+    const midX = (cx0 + cx1) * 0.5;
+    const midY = (cy0 + cy1) * 0.5;
+    for (let cy = Math.max(0, cy0 - (dy < 0 ? 1 : 0)); cy <= Math.min(maxCy, cy1 + (dy > 0 ? 1 : 0)); cy++) {
+      for (let cx = Math.max(0, cx0 - (dx < 0 ? 1 : 0)); cx <= Math.min(maxCx, cx1 + (dx > 0 ? 1 : 0)); cx++) {
+        if (this.terrainChunks.has(`${cx},${cy}`)) continue;
+        const score = (cx - midX) * dx + (cy - midY) * dy;
+        if (score > bestScore) {
+          bestScore = score;
+          bestCx = cx;
+          bestCy = cy;
+        }
       }
     }
-    missing.sort((p, q) => q.score - p.score);
-    if (missing.length) this.getOrBuildChunk(missing[0].cx, missing[0].cy);
+    if (bestCx >= 0) {
+      this.getOrBuildChunk(bestCx, bestCy);
+      this.prefetchCooldown = 3;
+    } else {
+      this.lastPrefetchKey = keyNow;
+    }
   }
 
   private getOrBuildChunk(cx: number, cy: number): HTMLCanvasElement {
@@ -4318,7 +4514,7 @@ export class GameEngine {
       }
     }
 
-    // 5. Unified Y-Sorted 2.5D Painter's Queue (walls, furniture, trees, pickups, vehicles, animals, actors!)
+    // 5. Unified Y-Sorted 2.5D Painter's Queue (reusable flat tagged array — zero closure GC churn!)
     const isWallLike = (p?: string) =>
       p === 'brick_wall' ||
       p === 'wood_wall' ||
@@ -4327,14 +4523,23 @@ export class GameEngine {
       p === 'glass_window' ||
       p === 'door';
 
-    const drawQueue: { sortY: number; draw: () => void }[] = [];
+    const q = this.drawQueue;
+    let qn = 0;
+    const pushQ = () => {
+      if (qn >= q.length) q.push({ kind: 0, sortY: 0 });
+      return q[qn++];
+    };
 
     for (let ty = y0; ty <= py1; ty++) {
       for (let tx = px0; tx <= px1; tx++) {
         const t = this.tiles[ty][tx];
         if (t.wallArt !== undefined && t.prop.endsWith('_wall')) {
-          const art = t.wallArt;
-          drawQueue.push({ sortY: ty * TILE_SIZE + TILE_SIZE - 0.5, draw: () => drawWallArt(ctx, art, tx, ty) });
+          const e = pushQ();
+          e.kind = 0;
+          e.sortY = ty * TILE_SIZE + TILE_SIZE - 0.5;
+          e.tx = tx;
+          e.ty = ty;
+          e.wallArt = t.wallArt;
         }
         if (t.prop === 'none' || t.prop === 'rug') continue;
         let mask: WallNeighborMask | undefined;
@@ -4356,64 +4561,93 @@ export class GameEngine {
                 wTile?.ground === 'floor_bath'),
           };
         }
-        const hpRatio = t.maxHp > 0 ? t.hp / t.maxHp : 1;
-        drawQueue.push({
-          sortY: getPropSortY(t.prop, ty, t.isDoorOpen),
-          draw: () => drawProp(ctx, t.prop, tx, ty, hpRatio, this.time, t.isDoorOpen, t.lootCooldown, mask),
-        });
+        const e = pushQ();
+        e.kind = 1;
+        e.sortY = getPropSortY(t.prop, ty, t.isDoorOpen);
+        e.tx = tx;
+        e.ty = ty;
+        e.prop = t.prop;
+        e.hpRatio = t.maxHp > 0 ? t.hp / t.maxHp : 1;
+        e.isDoorOpen = t.isDoorOpen;
+        e.lootCooldown = t.lootCooldown;
+        e.mask = mask;
       }
     }
 
-    for (const pk of this.pickups) {
+    for (let i = 0; i < this.pickups.length; i++) {
+      const pk = this.pickups[i];
       if (pk.x < camX - 30 || pk.x > camX + this.vw + 30 || pk.y < camY - 30 || pk.y > camY + this.vh + 30) continue;
-      drawQueue.push({ sortY: pk.y + 6, draw: () => drawPickup(ctx, pk, this.time) });
+      const e = pushQ();
+      e.kind = 2;
+      e.sortY = pk.y + 6;
+      e.pickup = pk;
     }
 
     // Build small driver lookup map once per frame instead of actors.find per vehicle
     let driverMap: Map<number, Actor> | null = null;
-    for (const v of this.vehicles) {
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
       if (v.driverId === null) continue;
       if (v.x < camX - 90 || v.x > camX + this.vw + 90 || v.y < camY - 90 || v.y > camY + this.vh + 90) continue;
       if (!driverMap) {
         driverMap = new Map<number, Actor>();
-        for (let i = 0; i < this.actors.length; i++) {
-          const a = this.actors[i];
+        for (let j = 0; j < this.actors.length; j++) {
+          const a = this.actors[j];
           if (a.vehicleId !== null) driverMap.set(a.id, a);
         }
       }
       break;
     }
 
-    for (const v of this.vehicles) {
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
       if (v.x < camX - 90 || v.x > camX + this.vw + 90 || v.y < camY - 90 || v.y > camY + this.vh + 90) continue;
-      const driver = v.driverId !== null && driverMap ? driverMap.get(v.driverId) : undefined;
-      drawQueue.push({
-        sortY: v.y + Math.max(8, v.width * 0.28),
-        draw: () => drawVehicle(ctx, v, this.time, nightAlpha, driver, sunDx, sunDy),
-      });
+      const e = pushQ();
+      e.kind = 3;
+      e.sortY = v.y + Math.max(8, v.width * 0.28);
+      e.vehicle = v;
+      e.driver = v.driverId !== null && driverMap ? driverMap.get(v.driverId) : undefined;
     }
 
-    for (const an of this.animals) {
+    for (let i = 0; i < this.animals.length; i++) {
+      const an = this.animals[i];
       if (an.dead || an.x < camX - 40 || an.x > camX + this.vw + 40 || an.y < camY - 40 || an.y > camY + this.vh + 40) continue;
-      drawQueue.push({ sortY: an.y + 6, draw: () => drawAnimal(ctx, an, this.time) });
+      const e = pushQ();
+      e.kind = 4;
+      e.sortY = an.y + 6;
+      e.animal = an;
     }
 
-    for (const a of this.actors) {
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
       if (a.dead || a.vehicleId !== null) continue;
       if (a.x < camX - 60 || a.x > camX + this.vw + 60 || a.y < camY - 60 || a.y > camY + this.vh + 60) continue;
-      drawQueue.push({
-        sortY: a.y + 10,
-        draw: () => {
-          if (a.isPlayer && this.features.sneaking) ctx.globalAlpha = 0.6;
-          drawActor(ctx, a, this.time);
-          ctx.globalAlpha = 1;
-        },
-      });
+      const e = pushQ();
+      e.kind = 5;
+      e.sortY = a.y + 10;
+      e.actor = a;
     }
 
-    drawQueue.sort((a, b) => a.sortY - b.sortY);
-    for (let i = 0; i < drawQueue.length; i++) {
-      drawQueue[i].draw();
+    // Push unused slots to end and sort only the active prefix
+    for (let i = qn; i < this.drawQueueLen; i++) q[i].sortY = 1e12;
+    this.drawQueueLen = qn;
+    if (qn > 1) {
+      q.length = qn;
+      q.sort((a, b) => a.sortY - b.sortY);
+    }
+    for (let i = 0; i < qn; i++) {
+      const e = q[i];
+      if (e.kind === 0) drawWallArt(ctx, e.wallArt!, e.tx!, e.ty!);
+      else if (e.kind === 1) drawProp(ctx, e.prop!, e.tx!, e.ty!, e.hpRatio!, this.time, e.isDoorOpen, e.lootCooldown, e.mask);
+      else if (e.kind === 2) drawPickup(ctx, e.pickup!, this.time);
+      else if (e.kind === 3) drawVehicle(ctx, e.vehicle!, this.time, nightAlpha, e.driver, sunDx, sunDy);
+      else if (e.kind === 4) drawAnimal(ctx, e.animal!, this.time);
+      else {
+        const a = e.actor!;
+        if (a.isPlayer && this.features.sneaking) ctx.globalAlpha = 0.6;
+        drawActor(ctx, a, this.time);
+        if (a.isPlayer && this.features.sneaking) ctx.globalAlpha = 1;
+      }
     }
 
     this.features.drawOverlay(ctx);
@@ -5203,6 +5437,35 @@ export class GameEngine {
     ctx.stroke();
     ctx.restore();
 
+    // Crisp district labels directly on full 560x320 world map
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const labels: [string, number, number][] = [
+      ['TIMBERWOOD', 66, 48],
+      ['PARK', 168, 52],
+      ['SUBURBS', 368, 42],
+      ['CLIFFSIDE', 76, 134],
+      ['CAPITOL', 236, 114],
+      ['DOWNTOWN', 226, 152],
+      ['AIRFIELD', 398, 98],
+      ['GOV QUARTER', PM_OFFICE.house.tx + 16, PM_OFFICE.house.ty + 8],
+      ['TRENCHES', 186, 214],
+      ['IRONWORKS', 334, 212],
+      ['PORT', 356, 254],
+      ['BAYSHORE', 192, 272],
+    ];
+    for (let i = 0; i < labels.length; i++) {
+      const [name, tx, ty] = labels[i];
+      const lx = tx * sx;
+      const ly = ty * sy;
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.lineWidth = 2.6;
+      ctx.strokeText(name, lx, ly);
+      ctx.fillStyle = name === 'GOV QUARTER' ? '#fca5a5' : '#fef3c7';
+      ctx.fillText(name, lx, ly);
+    }
+
     ctx.restore();
   }
 
@@ -5214,7 +5477,20 @@ export class GameEngine {
     const hour = Math.floor(this.dayTime * 24);
     const min = Math.floor(((this.dayTime * 24) % 1) * 60);
     const pt = this.tileAtWorld(this.player.x, this.player.y);
-    const witnesses = this.actors.filter((a) => !a.dead && a.aiState === 'witness_report').length;
+    let witnesses = 0;
+    let followers = 0;
+    let npcCount = 0;
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      if (a.dead) continue;
+      npcCount++;
+      if (a.isFollower) followers++;
+      if (a.aiState === 'witness_report') witnesses++;
+    }
+    let animalCount = 0;
+    for (let i = 0; i < this.animals.length; i++) {
+      if (!this.animals[i].dead) animalCount++;
+    }
 
     this.onHud({
       mode: this.mode,
@@ -5256,7 +5532,7 @@ export class GameEngine {
       weather: this.weather,
       kills: this.kills,
       destroyedProps: this.destroyedProps,
-      followers: this.actors.filter((a) => !a.dead && a.isFollower).length,
+      followers,
       mainQuest: this.mainQuest ? { ...this.mainQuest } : null,
       sideQuests: [this.features.quest(), ...this.sideQuests.map((q) => ({ ...q }))],
       availableContracts: this.availableContracts.map((q) => ({ ...q })),
@@ -5266,7 +5542,7 @@ export class GameEngine {
       fps: this.fpsValue,
       district: pt ? DISTRICT_NAMES[pt.district] : 'METRO CITY',
       activeSlot: this.activeSlot,
-      npcCount: this.actors.filter((a) => !a.dead).length,
+      npcCount,
       disguiseHeatWarning: this.disguiseHeatWarning,
       bankCash: Math.floor(this.bankCash),
       safehouseOwned: this.safehouseOwned,
@@ -5280,7 +5556,7 @@ export class GameEngine {
         : null,
       meleeCharge: this.meleeCharge,
       corpseCount: this.corpses.length,
-      animalCount: this.animals.filter((a) => !a.dead).length,
+      animalCount,
     });
   }
 }

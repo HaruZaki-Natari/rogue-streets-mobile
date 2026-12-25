@@ -1,7 +1,12 @@
+export type RadioStation = 'off' | 'lofi' | 'synth' | 'bass';
+
 class RetroAudio {
   private ctx: AudioContext | null = null;
   private rainGain: GainNode | null = null;
   private rainSource: AudioBufferSourceNode | null = null;
+  private radioStation: RadioStation = 'off';
+  private radioTimer: number | null = null;
+  private radioStep = 0;
   public muted = false;
 
   unlock() {
@@ -209,6 +214,45 @@ class RetroAudio {
     this.tone(523, 523, 0.14, 'square', 0.09);
     setTimeout(() => this.tone(659, 659, 0.14, 'square', 0.09), 120);
     setTimeout(() => this.tone(784, 1046, 0.3, 'square', 0.11), 240);
+  }
+
+  getRadioStation(): RadioStation {
+    return this.radioStation;
+  }
+
+  setRadioStation(station: RadioStation) {
+    this.radioStation = station;
+    if (this.radioTimer !== null) {
+      window.clearInterval(this.radioTimer);
+      this.radioTimer = null;
+    }
+    if (station === 'off') return;
+    this.unlock();
+    this.radioStep = 0;
+    const tempoMs = station === 'lofi' ? 420 : station === 'synth' ? 260 : 220;
+    const playStep = () => {
+      if (this.muted || !this.ctx || this.ctx.state !== 'running' || this.radioStation === 'off') return;
+      const step = this.radioStep++ % 16;
+      if (station === 'lofi') {
+        const bass = [110, 0, 110, 0, 98, 0, 87.3, 0, 130.8, 0, 98, 0, 87.3, 0, 82.4, 0][step];
+        const lead = [330, 0, 392, 440, 0, 392, 329.6, 0, 293.7, 0, 330, 0, 392, 329.6, 261.6, 0][step];
+        if (bass > 0) this.tone(bass, bass * 0.99, 0.36, 'triangle', 0.032);
+        if (lead > 0) this.tone(lead, lead, 0.28, 'sine', 0.02);
+        if (step % 4 === 2) this.noise(0.04, 0.018, 2200);
+      } else if (station === 'synth') {
+        const arp = [220, 261.6, 329.6, 392, 220, 261.6, 329.6, 440, 196, 246.9, 293.7, 392, 174.6, 220, 261.6, 349.2][step];
+        this.tone(arp, arp, 0.19, 'sawtooth', 0.018);
+        if (step % 4 === 0) this.tone(65, 38, 0.14, 'triangle', 0.045);
+        if (step % 2 === 1) this.noise(0.03, 0.012, 3200);
+      } else {
+        const sub = [55, 0, 55, 65.4, 0, 55, 73.4, 0, 49, 0, 49, 55, 65.4, 0, 49, 41.2][step];
+        if (sub > 0) this.tone(sub, sub * 0.92, 0.18, 'sawtooth', 0.035);
+        if (step % 4 === 0) this.tone(110, 42, 0.11, 'sine', 0.05);
+        if (step % 4 === 2) this.noise(0.07, 0.028, 1600);
+      }
+    };
+    playStep();
+    this.radioTimer = window.setInterval(playStep, tempoMs);
   }
 }
 

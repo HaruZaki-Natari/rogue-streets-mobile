@@ -2344,6 +2344,18 @@ function drawWeaponSprite(ctx: CanvasRenderingContext2D, weapon: WeaponId) {
   }
 }
 
+const textWidthCache = new Map<string, number>();
+function measureTextCached(ctx: CanvasRenderingContext2D, font: string, text: string): number {
+  const key = `${font}|${text}`;
+  const hit = textWidthCache.get(key);
+  if (hit !== undefined) return hit;
+  ctx.font = font;
+  const w = ctx.measureText(text).width;
+  if (textWidthCache.size > 256) textWidthCache.clear();
+  textWidthCache.set(key, w);
+  return w;
+}
+
 export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number) {
   if (a.dead || a.vehicleId !== null) return;
 
@@ -2495,7 +2507,7 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number)
   } else if ((a.shopType || a.isTravelAgent) && !a.hostileToPlayer && (!a.emotion || !a.emotionTimer || a.emotionTimer <= 0)) {
     const tag = a.isTravelAgent ? 'METRO' : a.shopLabel?.split(' ')[0] || 'SHOP';
     ctx.font = 'bold 8px monospace';
-    const tw = Math.max(24, ctx.measureText(tag).width + 8);
+    const tw = Math.max(24, measureTextCached(ctx, 'bold 8px monospace', tag) + 8);
     ctx.fillStyle = a.isTravelAgent ? '#0369a1' : '#141210';
     ctx.fillRect(a.x - tw / 2, a.y - 31, tw, 11);
     ctx.strokeStyle = a.isTravelAgent ? '#7dd3fc' : '#f59e0b';
@@ -2527,7 +2539,7 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number)
     else if (a.emotion === 'honk') { bg = '#b45309'; fg = '#fef08a'; sym = '!!'; }
     else if (a.emotion === 'angry') { bg = '#7f1d1d'; fg = '#fca5a5'; sym = '><'; }
     ctx.font = 'bold 9px monospace';
-    const w = Math.max(16, ctx.measureText(sym).width + 8);
+    const w = Math.max(16, measureTextCached(ctx, 'bold 9px monospace', sym) + 8);
     ctx.fillStyle = bg; ctx.fillRect(a.x - w / 2, badgeY - 7, w, 13);
     ctx.strokeStyle = fg; ctx.lineWidth = 1; ctx.strokeRect(a.x - w / 2, badgeY - 7, w, 13);
     ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2536,7 +2548,7 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number)
 
   if (a.speech && a.speechTimer && a.speechTimer > 0) {
     ctx.font = 'bold 10px sans-serif';
-    const w = ctx.measureText(a.speech).width + 12;
+    const w = measureTextCached(ctx, 'bold 10px sans-serif', a.speech) + 12;
     const by = a.y - (a.emotion && a.emotionTimer && a.emotionTimer > 0 ? 52 : 34);
     ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fillRect(a.x - w / 2, by - 9, w, 16);
     ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.2; ctx.strokeRect(a.x - w / 2, by - 9, w, 16);

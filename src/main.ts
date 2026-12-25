@@ -16,6 +16,7 @@ import {
   WORLD_H,
   WORLD_W,
 } from './game/constants';
+import { audio, RadioStation } from './game/audio';
 import { GameEngine } from './game/engine';
 import { InputManager } from './game/input';
 import { drawLayeredCharacter } from './game/sprites';
@@ -232,7 +233,11 @@ function updateHud(s: HudSnapshot) {
       btn.className = `slot${wid === s.activeWeapon ? ' active' : ''}`;
       btn.title = w.name;
       const ammoTxt = w.ammoCost > 0 ? String(s.ammo[wid] ?? 0) : 'INF';
-      btn.innerHTML = `${weaponSvg(wid)}<span class="ammo">${ammoTxt}</span>`;
+      const fmode =
+        wid === s.activeWeapon && w.speed > 0
+          ? `<span class="fmode">${w.fireMode === 'auto' ? 'AUTO' : w.fireMode === 'charge' ? 'CHG' : '1x'}</span>`
+          : '';
+      btn.innerHTML = `${weaponSvg(wid)}${fmode}<span class="ammo">${ammoTxt}</span>`;
       btn.onclick = () => engine.selectWeapon(wid);
       hb.appendChild(btn);
     });
@@ -608,10 +613,11 @@ function startFactoryMinigame() {
   updateDots('factory-dots', 0);
 }
 
-function showPhoneView(view: 'home' | 'bank' | 'property') {
+function showPhoneView(view: 'home' | 'bank' | 'property' | 'radio') {
   el('phone-home').classList.toggle('hidden', view !== 'home');
   el('phone-bank-view').classList.toggle('hidden', view !== 'bank');
   el('phone-home-view').classList.toggle('hidden', view !== 'property');
+  el('phone-radio-view').classList.toggle('hidden', view !== 'radio');
 }
 
 const engine = new GameEngine(canvas, input, {
@@ -633,6 +639,7 @@ const settingsModal = el('settings-modal');
 const optQuality = el('opt-quality') as HTMLSelectElement;
 const optFps = el('opt-fps') as HTMLInputElement;
 const optAutofire = el('opt-autofire') as HTMLInputElement;
+const optAimRelease = el('opt-aim-release') as HTMLInputElement;
 const optShake = el('opt-shake') as HTMLInputElement;
 const optMute = el('opt-mute') as HTMLInputElement;
 const optPickup = el('opt-pickup') as HTMLSelectElement;
@@ -643,6 +650,7 @@ function syncSettingsControls() {
   optQuality.value = s.quality;
   optFps.checked = s.showFps;
   optAutofire.checked = s.autoFireSmg;
+  optAimRelease.checked = s.aimRelease;
   optShake.checked = s.shake;
   optMute.checked = s.muted;
   optPickup.value = s.autoPickup;
@@ -666,6 +674,7 @@ optFps.onchange = () => {
   engine.applySettings({ showFps: optFps.checked });
 };
 optAutofire.onchange = () => engine.applySettings({ autoFireSmg: optAutofire.checked });
+optAimRelease.onchange = () => engine.applySettings({ aimRelease: optAimRelease.checked });
 optShake.onchange = () => engine.applySettings({ shake: optShake.checked });
 optMute.onchange = () => {
   engine.applySettings({ muted: optMute.checked });
@@ -774,6 +783,29 @@ const phoneSettingsBtn = document.getElementById('phone-app-settings');
 if (phoneSettingsBtn) {
   phoneSettingsBtn.onclick = () => openSettingsModal();
 }
+const phoneRadioBtn = document.getElementById('phone-app-radio');
+const radioStatus = document.getElementById('radio-status');
+const radioButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.radio-btn'));
+function syncRadioUi() {
+  const cur = audio.getRadioStation();
+  if (radioStatus) radioStatus.textContent = `Station: ${cur.toUpperCase()}`;
+  radioButtons.forEach((b) => b.classList.toggle('primary', b.dataset.station === cur));
+}
+if (phoneRadioBtn) {
+  phoneRadioBtn.onclick = () => {
+    syncRadioUi();
+    showPhoneView('radio');
+  };
+}
+const phoneRadioBack = document.getElementById('phone-radio-back');
+if (phoneRadioBack) phoneRadioBack.onclick = () => showPhoneView('home');
+radioButtons.forEach((b) => {
+  b.onclick = () => {
+    audio.setRadioStation((b.dataset.station || 'off') as RadioStation);
+    syncRadioUi();
+  };
+});
+syncRadioUi();
 el('phone-app-metro').onclick = () => {
   engine.setMode('metro');
 };

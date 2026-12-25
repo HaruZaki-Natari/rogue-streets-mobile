@@ -24,6 +24,8 @@ export class Features {
   private evidence = false;
   private pmDown = false;
   private reinforced = false;
+  private pmRef: Actor | null = null;
+  private noticeCache = new Map<number, { t: number; ok: boolean }>();
 
   // engine มีสมาชิก private จำนวนมาก จึงอ้างแบบ any เฉพาะในโมดูลนี้
   constructor(private e: any) {}
@@ -35,6 +37,8 @@ export class Features {
     this.evidence = false;
     this.pmDown = false;
     this.reinforced = false;
+    this.pmRef = null;
+    this.noticeCache.clear();
   }
 
   // ---------------------------------------------------------------- เซฟ
@@ -63,11 +67,14 @@ export class Features {
   // ---------------------------------------------------------------- อัปเดต
   update(dt: number) {
     const e = this.e;
-    const raining = e.weather === 'rain' || e.weather === 'storm';
-    for (const p of this.plots) {
-      if (raining) p.water = FARM.waterSeconds;
-      if (p.seeded && p.growth < 1) p.growth = Math.min(1, p.growth + (dt / FARM.growSeconds) * (p.water > 0 ? 1 : FARM.dryGrowRate));
-      p.water = Math.max(0, p.water - dt);
+    if (this.plots.length > 0) {
+      const raining = e.weather === 'rain' || e.weather === 'storm';
+      for (let i = 0; i < this.plots.length; i++) {
+        const p = this.plots[i];
+        if (raining) p.water = FARM.waterSeconds;
+        if (p.seeded && p.growth < 1) p.growth = Math.min(1, p.growth + (dt / FARM.growSeconds) * (p.water > 0 ? 1 : FARM.dryGrowRate));
+        if (p.water > 0) p.water = Math.max(0, p.water - dt);
+      }
     }
     if (e.player.vehicleId !== null) this.sneaking = false;
 
@@ -106,12 +113,25 @@ export class Features {
   /** NPC คนนี้รู้ตัวว่าผู้เล่นอยู่ตรงนั้นไหม (มีผลเฉพาะตอนย่อง) */
   notices(a: Actor): boolean {
     if (!this.sneaking) return true;
+    const now = this.e.time as number;
+    const cached = this.noticeCache.get(a.id);
+    if (cached && now - cached.t < 0.15) return cached.ok;
     const p = this.e.player;
-    const d = Math.hypot(p.x - a.x, p.y - a.y);
-    if (d < STEALTH.hearing) return true;
-    if (d > this.sightRange()) return false;
-    const diff = Math.atan2(Math.sin(Math.atan2(p.y - a.y, p.x - a.x) - a.angle), Math.cos(Math.atan2(p.y - a.y, p.x - a.x) - a.angle));
-    return Math.abs(diff) <= STEALTH.coneDeg * DEG && this.e.hasLineOfSight(a.x, a.y, p.x, p.y);
+    const dx = p.x - a.x;
+    const dy = p.y - a.y;
+    const dSq = dx * dx + dy * dy;
+    let ok = false;
+    const range = this.sightRange();
+    if (dSq < STEALTH.hearing * STEALTH.hearing) {
+      ok = true;
+    } else if (dSq <= range * range) {
+      const angToPlayer = Math.atan2(dy, dx);
+      const diff = Math.atan2(Math.sin(angToPlayer - a.angle), Math.cos(angToPlayer - a.angle));
+      ok = Math.abs(diff) <= STEALTH.coneDeg * DEG && this.e.hasLineOfSight(a.x, a.y, p.x, p.y);
+    }
+    if (this.noticeCache.size > 260) this.noticeCache.clear();
+    this.noticeCache.set(a.id, { t: now, ok });
+    return ok;
   }
 
   private behind(a: Actor) {
@@ -400,7 +420,13 @@ export class Features {
 
   // ---------------------------------------------------------------- เนื้อเรื่อง
   pm(): Actor | undefined {
-    return this.e.actors.find((a: Actor) => a.name === 'PRIME MINISTER');
+    if (this.pmRef && this.pmRef.name === 'PRIME MINISTER') {
+      if (this.pmRef.dead) return this.pmRef;
+      return this.pmRef;
+    }
+    const found = (this.e.actors as Actor[]).find((a: Actor) => a.name === 'PRIME MINISTER');
+    this.pmRef = found ?? null;
+    return found;
   }
 
   onKill(target: Actor) {

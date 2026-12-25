@@ -29,6 +29,7 @@ export class InputManager {
   private healQueued = false;
   private skillQueued = false;
   private craftQueued = false;
+  private firePressedQueued = false;
   private releaseFireQueued = false;
   private releaseAimX = 0;
   private releaseAimY = 0;
@@ -64,6 +65,7 @@ export class InputManager {
       if (performance.now() - this.lastTouchAt < 650) return;
       if (e.button === 0) {
         this.mouseDown = true;
+        this.firePressedQueued = true;
         this.mouseActive = true;
         this.mouseScreenX = e.clientX;
         this.mouseScreenY = e.clientY;
@@ -264,6 +266,7 @@ export class InputManager {
           // Preserve exact aim vector on release so walking NEVER overwrites shot direction!
           if (isAimStick && tracker.mag > 0.18) {
             this.releaseFireQueued = true;
+            this.firePressedQueued = true;
             this.releaseAimX = tracker.lastDx;
             this.releaseAimY = tracker.lastDy;
           }
@@ -299,7 +302,7 @@ export class InputManager {
       this.driveHornQueued = true;
     } else if (k === 'r') {
       this.skillQueued = true;
-    } else if (k === 'b' || k === 'c') {
+    } else if (k === 'b') {
       this.craftQueued = true;
     } else if (k === 'g') {
       this.bombQueued = true;
@@ -376,6 +379,7 @@ export class InputManager {
       aimActive: aimActiveNow || this.releaseFireQueued,
       aimMagnitude: aimMag,
       releaseFirePressed: this.releaseFireQueued,
+      firePressed: this.firePressedQueued,
       fireHeld: this.mouseDown || stickAutoFire,
       mouseWorldX: this.mouseScreenX + camX,
       mouseWorldY: this.mouseScreenY + camY,
@@ -407,6 +411,7 @@ export class InputManager {
     this.healQueued = false;
     this.skillQueued = false;
     this.craftQueued = false;
+    this.firePressedQueued = false;
     this.releaseFireQueued = false;
     this.driveHornQueued = false;
     this.cycleQueued = 0;

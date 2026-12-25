@@ -273,6 +273,7 @@ export interface WeaponDef {
   recoil: number;
   price: number;
   source: string;
+  fireMode?: 'single' | 'auto' | 'charge';
 }
 
 export interface Actor {
@@ -635,6 +636,7 @@ export interface InputState {
   aimActive: boolean;
   aimMagnitude: number;
   releaseFirePressed: boolean;
+  firePressed?: boolean;
   fireHeld: boolean;
   mouseWorldX: number;
   mouseWorldY: number;
@@ -659,8 +661,23 @@ export interface InputState {
   selectWeaponIdx: number;
 }
 
+export type QualityTier = 'low' | 'med' | 'high';
+export type AutoPickupMode = 'off' | 'ammo' | 'all';
+export type GoreLevel = 'off' | 'low' | 'normal' | 'full';
+
+export interface GameSettings {
+  quality: QualityTier;
+  showFps: boolean;
+  autoFireSmg: boolean;
+  aimRelease: boolean;
+  autoPickup: AutoPickupMode;
+  gore: GoreLevel;
+  shake: boolean;
+  muted: boolean;
+}
+
 export interface ContextAction {
-  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro' | 'factory' | 'timber' | 'encounter';
+  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro' | 'factory' | 'timber' | 'encounter' | 'pickup';
   label: string;
   subLabel: string;
 }

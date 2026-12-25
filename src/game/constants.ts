@@ -21,7 +21,7 @@ export const WORLD_W = 560;
 export const WORLD_H = 320;
 export const MAX_ACTIVE_NPCS = 180;
 export const MAX_PARTICLES = 180;
-export const GAME_VERSION = 'v7.4.6';
+export const GAME_VERSION = 'v7.4.7';
 
 export const PROP_META: Record<
   PropType,
@@ -165,43 +165,43 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
   taser: {
     id: 'taser', name: 'TASER', icon: '⚡', rarity: 'uncommon', damage: 14, wallMult: 0.2,
-    fireRate: 2.2, speed: 500, spread: 0.03, pellets: 1, range: 205, stun: 2.5,
-    ammoCost: 0, color: '#38bdf8', recoil: 1.0, price: 95, source: 'Armory NPC / Police',
+    fireRate: 2.2, speed: 500, spread: 0.03, pellets: 1, range: 205, stun: 3.5,
+    ammoCost: 0, color: '#38bdf8', recoil: 1.0, price: 95, source: 'Armory NPC / Police', fireMode: 'charge',
   },
   pistol: {
     id: 'pistol', name: '9MM', icon: '🔫', rarity: 'common', damage: 25, wallMult: 1.0,
     fireRate: 4.8, speed: 640, spread: 0.04, pellets: 1, range: 430, ammoCost: 0,
-    color: '#ffe082', recoil: 2.4, price: 110, source: 'Armory NPC / Patrols',
+    color: '#ffe082', recoil: 2.4, price: 110, source: 'Armory NPC / Patrols', fireMode: 'single',
   },
   shotgun: {
     id: 'shotgun', name: 'SHOTGUN', icon: '💥', rarity: 'uncommon', damage: 21, wallMult: 1.6,
     fireRate: 1.45, speed: 540, spread: 0.34, pellets: 6, range: 260, ammoCost: 1,
-    color: '#ffb74d', recoil: 5.5, price: 220, source: 'Armory NPC / Guards',
+    color: '#ffb74d', recoil: 5.5, price: 220, source: 'Armory NPC / Guards', fireMode: 'single',
   },
   smg: {
     id: 'smg', name: 'SMG', icon: '🔥', rarity: 'rare', damage: 17, wallMult: 0.9,
     fireRate: 11.5, speed: 650, spread: 0.13, pellets: 1, range: 390, ammoCost: 1,
-    color: '#ffd54f', recoil: 1.4, price: 270, source: 'Armory NPC / Drops',
+    color: '#ffd54f', recoil: 1.4, price: 270, source: 'Armory NPC / Drops', fireMode: 'auto',
   },
   rifle: {
     id: 'rifle', name: 'CARBINE', icon: '🎯', rarity: 'epic', damage: 36, wallMult: 1.25,
     fireRate: 6.5, speed: 740, spread: 0.04, pellets: 1, range: 520, ammoCost: 1,
-    color: '#fcd34d', recoil: 3.1, price: 380, source: 'SWAT / Arms Dealer',
+    color: '#fcd34d', recoil: 3.1, price: 380, source: 'SWAT / Arms Dealer', fireMode: 'single',
   },
   flame: {
     id: 'flame', name: 'FLAMER', icon: '🧨', rarity: 'epic', damage: 11, wallMult: 0.7,
     fireRate: 15, speed: 255, spread: 0.38, pellets: 2, range: 175, burn: true,
-    ammoCost: 1, color: '#ff7b00', recoil: 0.6, price: 340, source: 'Black Market NPC',
+    ammoCost: 1, color: '#ff7b00', recoil: 0.6, price: 340, source: 'Black Market NPC', fireMode: 'auto',
   },
   molotov: {
     id: 'molotov', name: 'MOLOTOV', icon: '🍾', rarity: 'uncommon', damage: 55, wallMult: 1.8,
     fireRate: 1.3, speed: 300, spread: 0.04, pellets: 1, range: 290, explosive: 88, burn: true, throwable: true,
-    ammoCost: 1, color: '#fb923c', recoil: 2.0, price: 115, source: 'Craft / Black Market',
+    ammoCost: 1, color: '#fb923c', recoil: 2.0, price: 115, source: 'Craft / Black Market', fireMode: 'single',
   },
   rocket: {
     id: 'rocket', name: 'RPG', icon: '🚀', rarity: 'legendary', damage: 120, wallMult: 2.8,
     fireRate: 0.9, speed: 460, spread: 0.02, pellets: 1, range: 560, explosive: 110,
-    ammoCost: 1, color: '#ff5252', recoil: 8.5, price: 480, source: 'Black Market NPC',
+    ammoCost: 1, color: '#ff5252', recoil: 8.5, price: 480, source: 'Black Market NPC', fireMode: 'single',
   },
 };
 

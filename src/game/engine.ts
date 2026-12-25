@@ -1,6 +1,7 @@
 import { Features } from './features';
 import { drawGroundDecal, drawWallArt, drawPowerLines } from './decor';
-import { drawBuildingExteriorAndRoof } from './buildingArt';
+import { clearBuildingCache, drawBuildingExteriorAndRoof } from './buildingArt';
+import { COMBAT_CONFIG, loadSettings, MINIMAP_ZOOMS, PERF_CONFIG, saveSettings } from './config';
 import { audio } from './audio';
 import {
   DEFAULT_APPEARANCE,
@@ -46,6 +47,7 @@ import {
   Decal,
   EmotionIcon,
   FloatingText,
+  GameSettings,
   HudSnapshot,
   Particle,
   Pickup,
@@ -185,6 +187,12 @@ export class GameEngine {
   private fpsFrames = 0;
   private fpsValue = 60;
   public showFps = false;
+  public settings: GameSettings = loadSettings();
+  public minimapZoomIdx = 0;
+  private fireBufferTimer = 0;
+  private vignetteCanvas: HTMLCanvasElement | null = null;
+  private headlightSingle: HTMLCanvasElement;
+  private headlightDual: HTMLCanvasElement;
 
   private currentContext: ContextAction = { kind: 'none', label: '', subLabel: '' };
   private currentBuildingName: string | null = null;
@@ -212,6 +220,10 @@ export class GameEngine {
     this.ctx = canvas.getContext('2d')!;
     this.lightCanvas = document.createElement('canvas');
     this.lightCtx = this.lightCanvas.getContext('2d')!;
+    this.headlightSingle = this.bakeHeadlightSprite(false);
+    this.headlightDual = this.bakeHeadlightSprite(true);
+    this.showFps = this.settings.showFps;
+    audio.muted = this.settings.muted;
     this.input = input;
     this.onHud = callbacks.onHud;
     this.onTalkOpen = callbacks.onTalkOpen;
@@ -227,6 +239,74 @@ export class GameEngine {
     // WebView บางเครื่องเปลี่ยนขนาดโดยไม่ส่ง event ข้างบน
     new ResizeObserver(() => this.resize()).observe(document.documentElement);
     this.loadWorld(this.seed);
+  }
+
+  private bakeHeadlightSprite(dual: boolean): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    const len = dual ? 210 : 185;
+    c.width = len + 16;
+    c.height = 104;
+    const gctx = c.getContext('2d')!;
+    const grad = gctx.createLinearGradient(0, 0, len, 0);
+    grad.addColorStop(0, 'rgba(255, 248, 214, 0.92)');
+    grad.addColorStop(0.45, 'rgba(255, 234, 168, 0.38)');
+    grad.addColorStop(1, 'rgba(255, 224, 140, 0)');
+    gctx.fillStyle = grad;
+    const midY = c.height / 2;
+    if (!dual) {
+      gctx.beginPath();
+      gctx.moveTo(0, midY - 3);
+      gctx.lineTo(len, midY - 40);
+      gctx.lineTo(len, midY + 40);
+      gctx.lineTo(0, midY + 3);
+      gctx.closePath();
+      gctx.fill();
+    } else {
+      for (const side of [-1, 1]) {
+        const oy = midY + side * 8.5;
+        gctx.beginPath();
+        gctx.moveTo(0, oy - 3);
+        gctx.lineTo(len, oy - 34);
+        gctx.lineTo(len, oy + 34);
+        gctx.lineTo(0, oy + 3);
+        gctx.closePath();
+        gctx.fill();
+      }
+    }
+    return c;
+  }
+
+  private bakeVignette() {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, this.vw);
+    c.height = Math.max(1, this.vh);
+    const vctx = c.getContext('2d')!;
+    const vig = vctx.createRadialGradient(
+      this.vw / 2,
+      this.vh / 2,
+      Math.min(this.vw, this.vh) * 0.36,
+      this.vw / 2,
+      this.vh / 2,
+      Math.max(this.vw, this.vh) * 0.78
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(6, 10, 20, 0.44)');
+    vctx.fillStyle = vig;
+    vctx.fillRect(0, 0, this.vw, this.vh);
+    this.vignetteCanvas = c;
+  }
+
+  public applySettings(patch: Partial<GameSettings>) {
+    this.settings = { ...this.settings, ...patch };
+    this.showFps = this.settings.showFps;
+    audio.muted = this.settings.muted;
+    saveSettings(this.settings);
+    this.pushHud();
+  }
+
+  public cycleMinimapZoom(): number {
+    this.minimapZoomIdx = (this.minimapZoomIdx + 1) % MINIMAP_ZOOMS.length;
+    return MINIMAP_ZOOMS[this.minimapZoomIdx];
   }
 
   private initRain() {
@@ -261,11 +341,13 @@ export class GameEngine {
     this.ctx.imageSmoothingEnabled = false;
     this.lightCanvas.width = Math.max(1, Math.ceil(this.vw * 0.5));
     this.lightCanvas.height = Math.max(1, Math.ceil(this.vh * 0.5));
+    this.bakeVignette();
   }
 
   public loadWorld(seed: number, preservePlayer = false) {
     this.seed = seed;
     this.terrainChunks.clear();
+    clearBuildingCache();
     this.features.reset();
 
     const prevHp = preservePlayer && this.player ? this.player.hp : 120;
@@ -935,8 +1017,15 @@ export class GameEngine {
   }
 
   private spawnParticles(x: number, y: number, color: string, count: number, speed = 110, smoke = false) {
-    for (let i = 0; i < count; i++) {
-      if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
+    const cap =
+      this.settings.quality === 'low'
+        ? PERF_CONFIG.lowParticleCap
+        : this.settings.quality === 'high'
+          ? PERF_CONFIG.highParticleCap
+          : Math.min(MAX_PARTICLES, PERF_CONFIG.medParticleCap);
+    const scaledCount = this.settings.quality === 'low' ? Math.max(1, Math.ceil(count * 0.5)) : count;
+    for (let i = 0; i < scaledCount; i++) {
+      if (this.particles.length >= cap) this.particles.shift();
       const ang = Math.random() * Math.PI * 2;
       const spd = speed * (0.35 + Math.random() * 0.75);
       this.particles.push({
@@ -1325,9 +1414,22 @@ export class GameEngine {
       this.spawnProjectile(p, p.angle, 'molotov', true);
       audio.dash();
     }
-    const wantsFire = inp.fireHeld || inp.releaseFirePressed;
-    if (!isMeleeWeapon && wantsFire && p.fireCooldown <= 0) {
+    if (this.fireBufferTimer > 0) this.fireBufferTimer = Math.max(0, this.fireBufferTimer - dt);
+    if (inp.firePressed || inp.releaseFirePressed) {
+      this.fireBufferTimer = COMBAT_CONFIG.fireBufferSec;
+    }
+
+    const allowAuto = wDef.fireMode === 'auto' && this.settings.autoFireSmg;
+    const triggerNow =
+      wDef.fireMode === 'charge'
+        ? Boolean(inp.releaseFirePressed || inp.firePressed)
+        : allowAuto
+          ? Boolean(inp.fireHeld || this.fireBufferTimer > 0)
+          : this.fireBufferTimer > 0;
+
+    if (!isMeleeWeapon && triggerNow && p.fireCooldown <= 0) {
       this.aimLockTimer = 0.36;
+      this.fireBufferTimer = 0;
       this.fireWeapon(p, this.activeWeapon);
     }
   }
@@ -1445,7 +1547,22 @@ export class GameEngine {
     }
 
     a.fireCooldown = 1 / w.fireRate;
-    if (a.isPlayer) this.shake = Math.min(10, this.shake + w.recoil);
+    if (a.isPlayer && this.settings.shake) this.shake = Math.min(10, this.shake + w.recoil);
+
+    // Taser water backfire: standing in water/pool or rain-slicked street zaps the shooter briefly
+    if (weaponId === 'taser') {
+      const ft = this.tileAtWorld(a.x, a.y);
+      const wetGround =
+        ft?.ground === 'water' ||
+        ft?.ground === 'pool_water' ||
+        (this.weather === 'storm' && (ft?.ground === 'road_h' || ft?.ground === 'road_v' || ft?.ground === 'road_x' || ft?.ground === 'sidewalk'));
+      if (wetGround) {
+        a.stunTimer = Math.max(a.stunTimer || 0, COMBAT_CONFIG.taserWaterSelfStunSec);
+        this.damageActor(a, COMBAT_CONFIG.taserWaterSelfDmg);
+        this.spawnParticles(a.x, a.y, '#38bdf8', 8, 120);
+        this.floatText(a.x, a.y - 26, 'ZAPPED! WET GROUND', '#38bdf8');
+      }
+    }
 
     const soundMap: Record<string, Parameters<typeof audio.shoot>[0]> = {
       shotgun: 'shotgun', rocket: 'rocket', smg: 'smg', rifle: 'smg', taser: 'taser', flame: 'flame',
@@ -1645,7 +1762,10 @@ export class GameEngine {
     target.hurtTimer = 0.14;
     if (target.isPlayer) audio.hurt();
 
-    this.spawnParticles(target.x, target.y, '#ef4444', 4, 90);
+    const gore = this.settings.gore;
+    if (gore !== 'off') {
+      this.spawnParticles(target.x, target.y, '#ef4444', gore === 'full' ? 6 : gore === 'low' ? 2 : 4, 90);
+    }
     if (attacker && target.hp > 0 && !target.isPlayer) {
       if (target.personality === 'coward' && target.faction === 'citizen') {
         target.aiState = 'flee';
@@ -1678,7 +1798,8 @@ export class GameEngine {
           this.floatText(target.x, target.y - 24, 'BOUNTY CLAIMED!', '#facc15');
         }
       }
-      // Spawn persistent lying corpse & gore blood pool decal!
+      // Spawn persistent lying corpse & gore blood pool decal (respects gore setting)
+      const bloodScale = gore === 'off' ? 0 : gore === 'low' ? 0.55 : gore === 'full' ? 1.35 : 1;
       this.corpses.push({
         x: target.x,
         y: target.y,
@@ -1687,20 +1808,22 @@ export class GameEngine {
         skinColor: target.bodyColor,
         hairColor: target.hairColor,
         hatColor: target.hatColor,
-        bloodRadius: target.isBoss ? 22 : 14 + Math.random() * 6,
+        bloodRadius: (target.isBoss ? 22 : 14 + Math.random() * 6) * bloodScale,
       });
       if (this.corpses.length > 90) this.corpses.shift();
-      this.spawnParticles(target.x, target.y, '#991b1b', 10, 115);
-      this.decals.push({
-        x: target.x,
-        y: target.y,
-        w: 22 + Math.random() * 14,
-        h: 16 + Math.random() * 10,
-        angle: Math.random() * Math.PI,
-        color: '#7f1d1d',
-        alpha: 0.62,
-      });
-      if (this.decals.length > 200) this.decals.shift();
+      if (gore !== 'off') {
+        this.spawnParticles(target.x, target.y, '#991b1b', gore === 'full' ? 14 : gore === 'low' ? 5 : 10, 115);
+        this.decals.push({
+          x: target.x,
+          y: target.y,
+          w: (22 + Math.random() * 14) * bloodScale,
+          h: (16 + Math.random() * 10) * bloodScale,
+          angle: Math.random() * Math.PI,
+          color: '#7f1d1d',
+          alpha: 0.62,
+        });
+        if (this.decals.length > 200) this.decals.shift();
+      }
 
       this.pickups.push({
         id: this.nextPickupId++,
@@ -1742,7 +1865,9 @@ export class GameEngine {
     if (an.dead) return;
     an.hp -= dmg;
     an.hurtTimer = 0.14;
-    this.spawnParticles(an.x, an.y, '#dc2626', 5, 95);
+    if (this.settings.gore !== 'off') {
+      this.spawnParticles(an.x, an.y, '#dc2626', this.settings.gore === 'low' ? 2 : 5, 95);
+    }
     if (an.hp > 0) {
       an.state = 'flee';
       an.timer = 4.5;
@@ -1758,7 +1883,7 @@ export class GameEngine {
       skinColor: '#8d5524',
       hairColor: '#5c4033',
       hatColor: '',
-      bloodRadius: 9,
+      bloodRadius: this.settings.gore === 'off' ? 0 : 9,
       isAnimal: true,
       species: an.species,
     });
@@ -1903,7 +2028,9 @@ export class GameEngine {
           if (Math.hypot(a.x - pr.x, a.y - pr.y) <= a.radius + pr.radius) {
             const owner = this.actors.find((o) => o.id === pr.ownerId);
             this.damageActor(a, pr.damage, owner);
-            if (pr.stun) a.stunTimer = pr.stun;
+            if (pr.stun) {
+              a.stunTimer = pr.stun * (a.isBoss ? COMBAT_CONFIG.taserBossStunMult : 1);
+            }
             if (pr.isFlame || pr.isMolotov) a.burnTimer = 3.5;
             remove = true;
             break;
@@ -3015,55 +3142,67 @@ export class GameEngine {
     }
   }
 
+  private collectPickup(idx: number) {
+    const pk = this.pickups[idx];
+    if (!pk) return;
+    if (pk.kind === 'cash') {
+      const bonus = Math.floor(pk.amount * (1 + (this.stats.lck - 5) * 0.04));
+      this.cash += bonus;
+      this.advanceQuest('earn', bonus);
+      this.floatText(pk.x, pk.y - 12, `+$${bonus}`, '#22c55e');
+      audio.pickup(true);
+    } else if (pk.kind === 'scrap') {
+      this.scrap += pk.amount;
+      this.floatText(pk.x, pk.y - 12, `+${pk.amount} SCRAP`, '#cbd5e1');
+      audio.pickup();
+    } else if (pk.kind === 'medkit') {
+      this.medkits += pk.amount;
+      this.floatText(pk.x, pk.y - 12, `+${pk.amount} MEDKIT`, '#f8fafc');
+      audio.pickup();
+    } else if (pk.kind === 'armor') {
+      this.player.armor = Math.min(100, this.player.armor + pk.amount);
+      this.floatText(pk.x, pk.y - 12, `+${pk.amount} ARMOR`, '#38bdf8');
+      audio.pickup();
+    } else if (pk.kind === 'soda') {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
+      this.energy = 100;
+      this.floatText(pk.x, pk.y - 12, '+ENERGY!', '#f43f5e');
+      audio.heal();
+    } else if (pk.kind === 'ammo') {
+      for (const id of WEAPON_ORDER) {
+        if (WEAPONS[id].ammoCost > 0) this.ammo[id] = (this.ammo[id] || 0) + pk.amount;
+      }
+      this.floatText(pk.x, pk.y - 12, `+${pk.amount} AMMO`, '#f59e0b');
+      audio.pickup();
+    } else if (pk.kind === 'weapon' && pk.weaponId) {
+      const w = WEAPONS[pk.weaponId];
+      if (!this.ownedWeapons.includes(pk.weaponId)) {
+        this.ownedWeapons.push(pk.weaponId);
+        this.activeWeapon = pk.weaponId;
+        this.player.weapon = pk.weaponId;
+        this.ammo[pk.weaponId] = Math.max(this.ammo[pk.weaponId] || 0, 18);
+        this.floatText(pk.x, pk.y - 14, `FOUND ${w.name.toUpperCase()}!`, '#facc15');
+        this.banner(`PICKED UP ${w.name.toUpperCase()}`, 2.6);
+      } else {
+        this.ammo[pk.weaponId] = (this.ammo[pk.weaponId] || 0) + 12;
+        this.floatText(pk.x, pk.y - 12, `+12 ${w.name} AMMO`, '#f59e0b');
+      }
+      audio.pickup(true);
+    }
+    this.pickups.splice(idx, 1);
+  }
+
   private updatePickups(dt: number) {
+    const mode = this.settings.autoPickup;
+    if (mode === 'off') {
+      void dt;
+      return;
+    }
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i];
-      if (Math.hypot(this.player.x - pk.x, this.player.y - pk.y) < 32) {
-        if (pk.kind === 'cash') {
-          const bonus = Math.floor(pk.amount * (1 + (this.stats.lck - 5) * 0.04));
-          this.cash += bonus;
-          this.advanceQuest('earn', bonus);
-          this.floatText(pk.x, pk.y - 12, `+$${bonus}`, '#22c55e');
-          audio.pickup(true);
-        } else if (pk.kind === 'scrap') {
-          this.scrap += pk.amount;
-          this.floatText(pk.x, pk.y - 12, `+${pk.amount} SCRAP`, '#cbd5e1');
-          audio.pickup();
-        } else if (pk.kind === 'medkit') {
-          this.medkits += pk.amount;
-          this.floatText(pk.x, pk.y - 12, `+${pk.amount} MEDKIT`, '#f8fafc');
-          audio.pickup();
-        } else if (pk.kind === 'armor') {
-          this.player.armor = Math.min(100, this.player.armor + pk.amount);
-          this.floatText(pk.x, pk.y - 12, `+${pk.amount} ARMOR`, '#38bdf8');
-          audio.pickup();
-        } else if (pk.kind === 'soda') {
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
-          this.energy = 100;
-          this.floatText(pk.x, pk.y - 12, '+ENERGY!', '#f43f5e');
-          audio.heal();
-        } else if (pk.kind === 'ammo') {
-          for (const id of WEAPON_ORDER) {
-            if (WEAPONS[id].ammoCost > 0) this.ammo[id] = (this.ammo[id] || 0) + pk.amount;
-          }
-          this.floatText(pk.x, pk.y - 12, `+${pk.amount} AMMO`, '#f59e0b');
-          audio.pickup();
-        } else if (pk.kind === 'weapon' && pk.weaponId) {
-          const w = WEAPONS[pk.weaponId];
-          if (!this.ownedWeapons.includes(pk.weaponId)) {
-            this.ownedWeapons.push(pk.weaponId);
-            this.activeWeapon = pk.weaponId;
-            this.player.weapon = pk.weaponId;
-            this.ammo[pk.weaponId] = Math.max(this.ammo[pk.weaponId] || 0, 18);
-            this.floatText(pk.x, pk.y - 14, `FOUND ${w.name.toUpperCase()}!`, '#facc15');
-            this.banner(`PICKED UP ${w.name.toUpperCase()}`, 2.6);
-          } else {
-            this.ammo[pk.weaponId] = (this.ammo[pk.weaponId] || 0) + 12;
-            this.floatText(pk.x, pk.y - 12, `+12 ${w.name} AMMO`, '#f59e0b');
-          }
-          audio.pickup(true);
-        }
-        this.pickups.splice(i, 1);
+      if (mode === 'ammo' && pk.kind !== 'cash' && pk.kind !== 'ammo' && pk.kind !== 'scrap') continue;
+      if (Math.hypot(this.player.x - pk.x, this.player.y - pk.y) < COMBAT_CONFIG.pickupAutoRadius) {
+        this.collectPickup(i);
       }
     }
     void dt;
@@ -3154,6 +3293,21 @@ export class GameEngine {
     if (this.player.vehicleId !== null) {
       this.currentContext = { kind: 'exit', label: 'EXIT', subLabel: 'Leave Vehicle' };
       return;
+    }
+
+    // Priority 0: nearby pickup when manual pickup is enabled
+    if (this.settings.autoPickup !== 'all') {
+      const pkIdx = this.pickups.findIndex(
+        (pk) =>
+          (this.settings.autoPickup === 'off' || (pk.kind !== 'cash' && pk.kind !== 'ammo' && pk.kind !== 'scrap')) &&
+          Math.hypot(pk.x - this.player.x, pk.y - this.player.y) < COMBAT_CONFIG.pickupInteractRadius
+      );
+      if (pkIdx >= 0) {
+        const pk = this.pickups[pkIdx];
+        const name = pk.kind === 'weapon' && pk.weaponId ? WEAPONS[pk.weaponId].name : pk.kind.toUpperCase();
+        this.currentContext = { kind: 'pickup', label: 'TAKE', subLabel: name };
+        return;
+      }
     }
 
     // Priority 1: nearby vehicle
@@ -3285,6 +3439,18 @@ export class GameEngine {
       const v = this.vehicles.find((veh) => veh.id === this.player.vehicleId);
       if (v) this.exitVehicle(this.player, v);
       return;
+    }
+
+    if (this.settings.autoPickup !== 'all') {
+      const pkIdx = this.pickups.findIndex(
+        (pk) =>
+          (this.settings.autoPickup === 'off' || (pk.kind !== 'cash' && pk.kind !== 'ammo' && pk.kind !== 'scrap')) &&
+          Math.hypot(pk.x - this.player.x, pk.y - this.player.y) < COMBAT_CONFIG.pickupInteractRadius
+      );
+      if (pkIdx >= 0) {
+        this.collectPickup(pkIdx);
+        return;
+      }
     }
 
     const nearVeh = this.vehicles.find(
@@ -3898,9 +4064,12 @@ export class GameEngine {
   }
 
   public toggleMute(): boolean {
-    audio.muted = !audio.muted;
+    const next = !audio.muted;
+    audio.muted = next;
+    this.settings.muted = next;
+    saveSettings(this.settings);
     this.pushHud();
-    return audio.muted;
+    return next;
   }
 
   public selectWeapon(id: WeaponId) {
@@ -4022,8 +4191,9 @@ export class GameEngine {
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, this.vw, this.vh);
 
-    const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
-    const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+    const shakeAmt = this.settings.shake ? this.shake : 0;
+    const sx = shakeAmt > 0 ? (Math.random() - 0.5) * shakeAmt : 0;
+    const sy = shakeAmt > 0 ? (Math.random() - 0.5) * shakeAmt : 0;
     const camX = Math.floor(this.camX + sx);
     const camY = Math.floor(this.camY + sy);
 
@@ -4070,11 +4240,11 @@ export class GameEngine {
       }
     }
 
-    // 2. Smooth wheel-aligned tire drift / skid marks
-    if (this.tireTracks.length > 0) {
-      ctx.save();
-      ctx.lineCap = 'round';
-      for (const tr of this.tireTracks) {
+    // 2. Smooth wheel-aligned tire drift / skid marks (batched by color to cut stroke calls 20x!)
+    if (this.tireTracks.length > 0 && this.settings.quality !== 'low') {
+      const groups = new Map<string, TireTrack[]>();
+      for (let i = 0; i < this.tireTracks.length; i++) {
+        const tr = this.tireTracks[i];
         if (
           Math.max(tr.x1, tr.x2) < camX - 24 ||
           Math.min(tr.x1, tr.x2) > camX + this.vw + 24 ||
@@ -4083,26 +4253,46 @@ export class GameEngine {
         ) {
           continue;
         }
-        ctx.strokeStyle = tr.color;
-        ctx.globalAlpha = tr.alpha * 0.34;
-        ctx.lineWidth = tr.width * 1.48;
-        ctx.beginPath();
-        ctx.moveTo(tr.x1, tr.y1);
-        ctx.lineTo(tr.x2, tr.y2);
-        ctx.stroke();
-
-        ctx.globalAlpha = tr.alpha;
-        ctx.lineWidth = tr.width;
-        ctx.beginPath();
-        ctx.moveTo(tr.x1, tr.y1);
-        ctx.lineTo(tr.x2, tr.y2);
-        ctx.stroke();
+        let arr = groups.get(tr.color);
+        if (!arr) {
+          arr = [];
+          groups.set(tr.color, arr);
+        }
+        arr.push(tr);
       }
-      ctx.restore();
+      if (groups.size > 0) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (const [color, arr] of groups) {
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.2;
+          ctx.lineWidth = 6.2;
+          ctx.beginPath();
+          for (let i = 0; i < arr.length; i++) {
+            const tr = arr[i];
+            ctx.moveTo(tr.x1, tr.y1);
+            ctx.lineTo(tr.x2, tr.y2);
+          }
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.54;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          for (let i = 0; i < arr.length; i++) {
+            const tr = arr[i];
+            ctx.moveTo(tr.x1, tr.y1);
+            ctx.lineTo(tr.x2, tr.y2);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
-    // 3. Scorch & blood decals + persistent lying corpses
-    for (const d of this.decals) {
+    // 3. Scorch & blood decals (viewport-culled!) + persistent lying corpses
+    for (let i = 0; i < this.decals.length; i++) {
+      const d = this.decals[i];
+      if (d.x < camX - 40 || d.x > camX + this.vw + 40 || d.y < camY - 40 || d.y > camY + this.vh + 40) continue;
       ctx.save();
       ctx.translate(d.x, d.y);
       ctx.rotate(d.angle);
@@ -4179,9 +4369,24 @@ export class GameEngine {
       drawQueue.push({ sortY: pk.y + 6, draw: () => drawPickup(ctx, pk, this.time) });
     }
 
+    // Build small driver lookup map once per frame instead of actors.find per vehicle
+    let driverMap: Map<number, Actor> | null = null;
+    for (const v of this.vehicles) {
+      if (v.driverId === null) continue;
+      if (v.x < camX - 90 || v.x > camX + this.vw + 90 || v.y < camY - 90 || v.y > camY + this.vh + 90) continue;
+      if (!driverMap) {
+        driverMap = new Map<number, Actor>();
+        for (let i = 0; i < this.actors.length; i++) {
+          const a = this.actors[i];
+          if (a.vehicleId !== null) driverMap.set(a.id, a);
+        }
+      }
+      break;
+    }
+
     for (const v of this.vehicles) {
       if (v.x < camX - 90 || v.x > camX + this.vw + 90 || v.y < camY - 90 || v.y > camY + this.vh + 90) continue;
-      const driver = v.driverId !== null ? this.actors.find((a) => a.id === v.driverId) : undefined;
+      const driver = v.driverId !== null && driverMap ? driverMap.get(v.driverId) : undefined;
       drawQueue.push({
         sortY: v.y + Math.max(8, v.width * 0.28),
         draw: () => drawVehicle(ctx, v, this.time, nightAlpha, driver, sunDx, sunDy),
@@ -4297,6 +4502,7 @@ export class GameEngine {
     isWet: boolean
   ) {
     const { nightAlpha, goldenFactor, dawnFactor } = sun;
+    const quality = this.settings.quality;
     const lightStrength = Math.max(
       nightAlpha,
       goldenFactor * 0.65,
@@ -4309,132 +4515,61 @@ export class GameEngine {
     const lx1 = Math.min(WORLD_W - 1, x1 + 3);
     const ly1 = Math.min(WORLD_H - 1, y1 + 3);
 
-    // Cached radial light sprites for blazing 60fps lightmap & bloom compositing
-    const lampPool = getGlowSprite('rgba(255, 224, 152, 0.85)', 124);
-    const firePool = getGlowSprite('rgba(255, 148, 56, 0.90)', 104);
-    const neonPool = getGlowSprite('rgba(96, 198, 255, 0.66)', 76);
-    const windowPool = getGlowSprite('rgba(255, 206, 128, 0.48)', 58);
-    const playerAura = getGlowSprite('rgba(196, 218, 255, 0.50)', 136);
-    const redGlow = getGlowSprite('rgba(248, 68, 68, 0.72)', 72);
-    const blueGlow = getGlowSprite('rgba(56, 138, 255, 0.72)', 72);
-    const tailGlow = getGlowSprite('rgba(248, 46, 46, 0.62)', 38);
-
-    // A. Offscreen Half-Res Multiplicative Lightmap Pass
-    const lctx = this.lightCtx;
-    const lw = this.lightCanvas.width;
-    const lh = this.lightCanvas.height;
-    lctx.setTransform(1, 0, 0, 1, 0, 0);
-    lctx.globalCompositeOperation = 'source-over';
-    lctx.globalAlpha = 1;
-    lctx.fillStyle = `rgb(${Math.round(sun.ambientR)}, ${Math.round(sun.ambientG)}, ${Math.round(sun.ambientB)})`;
-    lctx.fillRect(0, 0, lw, lh);
-
-    lctx.save();
-    lctx.scale(0.5, 0.5);
-    lctx.translate(-camX, -camY);
-    lctx.globalCompositeOperation = 'lighter';
-
-    // Subtle close-range player clarity aura at night
-    if (nightAlpha > 0.12 && this.player && !this.player.dead) {
-      lctx.globalAlpha = nightAlpha * 0.72;
-      lctx.drawImage(playerAura, this.player.x - 136, this.player.y - 136);
-    }
-
-    // World tile light sources (lamps, fires, neon machines, lit doorways/windows)
-    for (let ty = ly0; ty <= ly1; ty++) {
-      for (let tx = lx0; tx <= lx1; tx++) {
-        const t = this.tiles[ty][tx];
-        const wx = tx * TILE_SIZE + 16;
-        const wy = ty * TILE_SIZE + 16;
-        if (lightStrength > 0.14 && t.prop === 'street_lamp') {
-          lctx.globalAlpha = Math.min(1, lightStrength * 1.05);
-          lctx.drawImage(lampPool, wx - 124, wy - 132);
-        } else if (t.prop === 'campfire' || t.prop === 'fire_barrel' || (t.burning && t.burning > 0)) {
-          const pulse = 0.85 + Math.sin(this.time * 13 + tx * 2.1 + ty) * 0.15;
-          lctx.globalAlpha = Math.min(1, pulse * (0.45 + lightStrength * 0.55));
-          lctx.drawImage(firePool, wx - 104 * pulse, wy - 104 * pulse, 208 * pulse, 208 * pulse);
-        } else if (lightStrength > 0.2 && (t.prop === 'atm' || t.prop === 'vending' || t.prop === 'metro_kiosk')) {
-          lctx.globalAlpha = Math.min(0.9, lightStrength * 0.85);
-          lctx.drawImage(neonPool, wx - 76, wy - 76);
-        } else if (nightAlpha > 0.25 && (t.prop === 'door' || t.prop === 'glass_window')) {
-          lctx.globalAlpha = nightAlpha * 0.75;
-          lctx.drawImage(windowPool, wx - 58, wy - 58);
-        }
+    // Quality tier 'low': fast solid ambient tint (no offscreen multiply/bloom passes)
+    if (quality === 'low') {
+      if (nightAlpha > 0.08 || isWet) {
+        ctx.fillStyle = `rgba(14, 24, 52, ${Math.min(0.46, nightAlpha * 0.42 + (isWet ? 0.14 : 0))})`;
+        ctx.fillRect(0, 0, this.vw, this.vh);
       }
-    }
+    } else if (lightStrength >= PERF_CONFIG.lightmapThreshold || isWet || this.thunderFlash > 0) {
+      // Cached radial light sprites for blazing 60fps lightmap & bloom compositing
+      const lampPool = getGlowSprite('rgba(255, 224, 152, 0.85)', 124);
+      const firePool = getGlowSprite('rgba(255, 148, 56, 0.90)', 104);
+      const neonPool = getGlowSprite('rgba(96, 198, 255, 0.66)', 76);
+      const windowPool = getGlowSprite('rgba(255, 206, 128, 0.48)', 58);
+      const playerAura = getGlowSprite('rgba(196, 218, 255, 0.50)', 136);
+      const redGlow = getGlowSprite('rgba(248, 68, 68, 0.72)', 72);
+      const blueGlow = getGlowSprite('rgba(56, 138, 255, 0.72)', 72);
+      const tailGlow = getGlowSprite('rgba(248, 46, 46, 0.62)', 38);
 
-    // Vehicle volumetric headlight cones, tail/brake halos, and red/blue siren sweeps
-    for (const v of this.vehicles) {
-      if (v.destroyed) continue;
-      if (v.x < camX - 240 || v.x > camX + this.vw + 240 || v.y < camY - 240 || v.y > camY + this.vh + 240) continue;
-      const isLit = v.driverId !== null || v.aiDriver;
-      if (!isLit) continue;
+      // A. Offscreen Half-Res Multiplicative Lightmap Pass
+      const lctx = this.lightCtx;
+      const lw = this.lightCanvas.width;
+      const lh = this.lightCanvas.height;
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.globalCompositeOperation = 'source-over';
+      lctx.globalAlpha = 1;
+      lctx.fillStyle = `rgb(${Math.round(sun.ambientR)}, ${Math.round(sun.ambientG)}, ${Math.round(sun.ambientB)})`;
+      lctx.fillRect(0, 0, lw, lh);
 
-      const cos = Math.cos(v.angle);
-      const sin = Math.sin(v.angle);
+      lctx.save();
+      lctx.scale(0.5, 0.5);
+      lctx.translate(-camX, -camY);
+      lctx.globalCompositeOperation = 'lighter';
 
-      if (lightStrength > 0.1) {
-        this.drawHeadlightCones(lctx, v, lightStrength * 0.95);
-        const rx = v.x - cos * (v.length * 0.48);
-        const ry = v.y - sin * (v.length * 0.48);
-        lctx.globalAlpha = v.braking ? 0.95 : Math.min(0.65, lightStrength * 0.65);
-        lctx.drawImage(tailGlow, rx - 38, ry - 38);
+      if (nightAlpha > 0.12 && this.player && !this.player.dead) {
+        lctx.globalAlpha = nightAlpha * 0.72;
+        lctx.drawImage(playerAura, this.player.x - 136, this.player.y - 136);
       }
-
-      if (v.type === 'cop' || v.type === 'swat_van' || v.type === 'ambulance' || v.type === 'firetruck') {
-        const flashA = Math.sin(this.time * 13 + v.id) > 0;
-        lctx.globalAlpha = 0.42 + lightStrength * 0.52;
-        lctx.drawImage(flashA ? redGlow : blueGlow, v.x - 72, v.y - 72);
-      }
-    }
-
-    // Active bright projectiles (flames, rockets, grenades)
-    for (const pr of this.projectiles) {
-      if (pr.isFlame || pr.isMolotov || pr.explosive > 0) {
-        lctx.globalAlpha = 0.78;
-        lctx.drawImage(firePool, pr.x - 64, pr.y - 64, 128, 128);
-      }
-    }
-    lctx.restore();
-
-    // Composite lightmap onto main frame via multiplicative shading
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.lightCanvas, 0, 0, this.vw, this.vh);
-    ctx.restore();
-
-    // B. Additive Emissive Bloom & Wet-Asphalt Reflections Pass
-    if (lightStrength > 0.08 || isWet) {
-      ctx.save();
-      ctx.translate(-camX, -camY);
-      ctx.globalCompositeOperation = 'lighter';
 
       for (let ty = ly0; ty <= ly1; ty++) {
         for (let tx = lx0; tx <= lx1; tx++) {
           const t = this.tiles[ty][tx];
           const wx = tx * TILE_SIZE + 16;
           const wy = ty * TILE_SIZE + 16;
-          if (lightStrength > 0.16 && t.prop === 'street_lamp') {
-            ctx.globalAlpha = lightStrength * 0.24;
-            ctx.drawImage(lampPool, wx - 84, wy - 96, 168, 168);
-            if (isWet) {
-              ctx.globalAlpha = 0.14 + nightAlpha * 0.16;
-              ctx.fillStyle = '#fde68a';
-              ctx.fillRect(wx - 12, wy + 12, 24, 3);
-              ctx.fillRect(wx - 7, wy + 18, 14, 2);
-            }
+          if (lightStrength > 0.14 && t.prop === 'street_lamp') {
+            lctx.globalAlpha = Math.min(1, lightStrength * 1.05);
+            lctx.drawImage(lampPool, wx - 124, wy - 132);
           } else if (t.prop === 'campfire' || t.prop === 'fire_barrel' || (t.burning && t.burning > 0)) {
-            ctx.globalAlpha = 0.28 + Math.sin(this.time * 16 + tx) * 0.06;
-            ctx.drawImage(firePool, wx - 72, wy - 72, 144, 144);
-          } else if (lightStrength > 0.25 && (t.prop === 'atm' || t.prop === 'vending' || t.prop === 'metro_kiosk')) {
-            ctx.globalAlpha = lightStrength * 0.18;
-            ctx.drawImage(neonPool, wx - 50, wy - 50, 100, 100);
-            if (isWet) {
-              ctx.globalAlpha = 0.14;
-              ctx.fillStyle = '#7dd3fc';
-              ctx.fillRect(wx - 10, wy + 14, 20, 2.5);
-            }
+            const pulse = 0.85 + Math.sin(this.time * 13 + tx * 2.1 + ty) * 0.15;
+            lctx.globalAlpha = Math.min(1, pulse * (0.45 + lightStrength * 0.55));
+            lctx.drawImage(firePool, wx - 104 * pulse, wy - 104 * pulse, 208 * pulse, 208 * pulse);
+          } else if (lightStrength > 0.2 && (t.prop === 'atm' || t.prop === 'vending' || t.prop === 'metro_kiosk')) {
+            lctx.globalAlpha = Math.min(0.9, lightStrength * 0.85);
+            lctx.drawImage(neonPool, wx - 76, wy - 76);
+          } else if (nightAlpha > 0.25 && (t.prop === 'door' || t.prop === 'glass_window')) {
+            lctx.globalAlpha = nightAlpha * 0.75;
+            lctx.drawImage(windowPool, wx - 58, wy - 58);
           }
         }
       }
@@ -4444,32 +4579,105 @@ export class GameEngine {
         if (v.x < camX - 240 || v.x > camX + this.vw + 240 || v.y < camY - 240 || v.y > camY + this.vh + 240) continue;
         if (v.driverId === null && !v.aiDriver) continue;
 
-        if (lightStrength > 0.12) {
-          this.drawHeadlightCones(ctx, v, lightStrength * 0.28);
-          if (v.braking) {
-            const rx = v.x - Math.cos(v.angle) * (v.length * 0.48);
-            const ry = v.y - Math.sin(v.angle) * (v.length * 0.48);
-            ctx.globalAlpha = 0.34;
-            ctx.drawImage(tailGlow, rx - 26, ry - 26, 52, 52);
-          }
+        const cos = Math.cos(v.angle);
+        const sin = Math.sin(v.angle);
+
+        if (lightStrength > 0.1) {
+          this.drawHeadlightCones(lctx, v, lightStrength * 0.95);
+          const rx = v.x - cos * (v.length * 0.48);
+          const ry = v.y - sin * (v.length * 0.48);
+          lctx.globalAlpha = v.braking ? 0.95 : Math.min(0.65, lightStrength * 0.65);
+          lctx.drawImage(tailGlow, rx - 38, ry - 38);
         }
+
         if (v.type === 'cop' || v.type === 'swat_van' || v.type === 'ambulance' || v.type === 'firetruck') {
           const flashA = Math.sin(this.time * 13 + v.id) > 0;
-          ctx.globalAlpha = 0.24 + nightAlpha * 0.16;
-          ctx.drawImage(flashA ? redGlow : blueGlow, v.x - 52, v.y - 52, 104, 104);
-          if (isWet) {
-            ctx.globalAlpha = 0.18;
-            ctx.fillStyle = flashA ? '#fca5a5' : '#93c5fd';
-            ctx.fillRect(v.x - 16, v.y + 10, 32, 3);
-          }
+          lctx.globalAlpha = 0.42 + lightStrength * 0.52;
+          lctx.drawImage(flashA ? redGlow : blueGlow, v.x - 72, v.y - 72);
         }
       }
 
+      for (const pr of this.projectiles) {
+        if (pr.isFlame || pr.isMolotov || pr.explosive > 0) {
+          lctx.globalAlpha = 0.78;
+          lctx.drawImage(firePool, pr.x - 64, pr.y - 64, 128, 128);
+        }
+      }
+      lctx.restore();
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this.lightCanvas, 0, 0, this.vw, this.vh);
       ctx.restore();
+
+      // B. Additive Emissive Bloom & Wet-Asphalt Reflections Pass ('high' always, 'med' only when dark/wet)
+      if (quality === 'high' || (quality === 'med' && (lightStrength > 0.25 || isWet))) {
+        ctx.save();
+        ctx.translate(-camX, -camY);
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let ty = ly0; ty <= ly1; ty++) {
+          for (let tx = lx0; tx <= lx1; tx++) {
+            const t = this.tiles[ty][tx];
+            const wx = tx * TILE_SIZE + 16;
+            const wy = ty * TILE_SIZE + 16;
+            if (lightStrength > 0.16 && t.prop === 'street_lamp') {
+              ctx.globalAlpha = lightStrength * 0.24;
+              ctx.drawImage(lampPool, wx - 84, wy - 96, 168, 168);
+              if (isWet && quality === 'high') {
+                ctx.globalAlpha = 0.14 + nightAlpha * 0.16;
+                ctx.fillStyle = '#fde68a';
+                ctx.fillRect(wx - 12, wy + 12, 24, 3);
+                ctx.fillRect(wx - 7, wy + 18, 14, 2);
+              }
+            } else if (t.prop === 'campfire' || t.prop === 'fire_barrel' || (t.burning && t.burning > 0)) {
+              ctx.globalAlpha = 0.28 + Math.sin(this.time * 16 + tx) * 0.06;
+              ctx.drawImage(firePool, wx - 72, wy - 72, 144, 144);
+            } else if (lightStrength > 0.25 && (t.prop === 'atm' || t.prop === 'vending' || t.prop === 'metro_kiosk')) {
+              ctx.globalAlpha = lightStrength * 0.18;
+              ctx.drawImage(neonPool, wx - 50, wy - 50, 100, 100);
+              if (isWet && quality === 'high') {
+                ctx.globalAlpha = 0.14;
+                ctx.fillStyle = '#7dd3fc';
+                ctx.fillRect(wx - 10, wy + 14, 20, 2.5);
+              }
+            }
+          }
+        }
+
+        for (const v of this.vehicles) {
+          if (v.destroyed) continue;
+          if (v.x < camX - 240 || v.x > camX + this.vw + 240 || v.y < camY - 240 || v.y > camY + this.vh + 240) continue;
+          if (v.driverId === null && !v.aiDriver) continue;
+
+          if (lightStrength > 0.12 && quality === 'high') {
+            this.drawHeadlightCones(ctx, v, lightStrength * 0.28);
+            if (v.braking) {
+              const rx = v.x - Math.cos(v.angle) * (v.length * 0.48);
+              const ry = v.y - Math.sin(v.angle) * (v.length * 0.48);
+              ctx.globalAlpha = 0.34;
+              ctx.drawImage(tailGlow, rx - 26, ry - 26, 52, 52);
+            }
+          }
+          if (v.type === 'cop' || v.type === 'swat_van' || v.type === 'ambulance' || v.type === 'firetruck') {
+            const flashA = Math.sin(this.time * 13 + v.id) > 0;
+            ctx.globalAlpha = 0.24 + nightAlpha * 0.16;
+            ctx.drawImage(flashA ? redGlow : blueGlow, v.x - 52, v.y - 52, 104, 104);
+            if (isWet && quality === 'high') {
+              ctx.globalAlpha = 0.18;
+              ctx.fillStyle = flashA ? '#fca5a5' : '#93c5fd';
+              ctx.fillRect(v.x - 16, v.y + 10, 32, 3);
+            }
+          }
+        }
+
+        ctx.restore();
+      }
     }
 
-    // C. Subtle diagonal warm sunlight shafts during daytime / golden hour
-    if (nightAlpha < 0.22 && this.weather === 'clear') {
+    // C. Subtle diagonal warm sunlight shafts during daytime / golden hour (skipped on low quality)
+    if (quality !== 'low' && nightAlpha < 0.22 && this.weather === 'clear') {
       ctx.save();
       ctx.fillStyle = goldenFactor > 0.2 ? 'rgba(255, 208, 128, 0.065)' : 'rgba(254, 249, 195, 0.042)';
       const slope = sun.sunDx * 260;
@@ -4491,10 +4699,12 @@ export class GameEngine {
       ctx.fillRect(0, 0, this.vw, this.vh);
     }
     if (isWet) {
+      const rainStep = quality === 'low' ? 2 : 1;
       ctx.strokeStyle = nightAlpha > 0.4 ? 'rgba(147, 197, 253, 0.42)' : 'rgba(186, 230, 253, 0.46)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      for (const r of this.raindrops) {
+      for (let i = 0; i < this.raindrops.length; i += rainStep) {
+        const r = this.raindrops[i];
         r.x -= r.speed * 0.008;
         r.y += r.speed * 0.026;
         if (r.y > this.vh) {
@@ -4511,15 +4721,13 @@ export class GameEngine {
       ctx.fillRect(0, 0, this.vw, this.vh);
     }
 
-    // E. Crisp cinematic vignette framing
-    const vig = ctx.createRadialGradient(
-      this.vw / 2, this.vh / 2, Math.min(this.vw, this.vh) * 0.36,
-      this.vw / 2, this.vh / 2, Math.max(this.vw, this.vh) * 0.78
-    );
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, `rgba(6, 10, 20, ${0.30 + nightAlpha * 0.14})`);
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, this.vw, this.vh);
+    // E. Cached cinematic vignette framing (zero per-frame gradient allocations!)
+    if (this.vignetteCanvas) {
+      ctx.save();
+      ctx.globalAlpha = 0.68 + nightAlpha * 0.32;
+      ctx.drawImage(this.vignetteCanvas, 0, 0);
+      ctx.restore();
+    }
   }
 
   private drawHeadlightCones(targetCtx: CanvasRenderingContext2D, v: Vehicle, intensity: number) {
@@ -4527,36 +4735,9 @@ export class GameEngine {
     targetCtx.translate(v.x, v.y);
     targetCtx.rotate(v.angle);
     targetCtx.globalAlpha = Math.min(1, intensity);
-
-    const beamLen = v.type === 'bike' || v.type === 'tuktuk' ? 185 : 210;
-    const grad = targetCtx.createLinearGradient(v.length * 0.45, 0, v.length * 0.45 + beamLen, 0);
-    grad.addColorStop(0, 'rgba(255, 248, 214, 0.92)');
-    grad.addColorStop(0.45, 'rgba(255, 234, 168, 0.38)');
-    grad.addColorStop(1, 'rgba(255, 224, 140, 0)');
-    targetCtx.fillStyle = grad;
-
-    const frontX = v.length * 0.46;
-    if (v.type === 'bike' || v.type === 'tuktuk') {
-      targetCtx.beginPath();
-      targetCtx.moveTo(frontX, -3);
-      targetCtx.lineTo(frontX + beamLen, -40);
-      targetCtx.lineTo(frontX + beamLen, 40);
-      targetCtx.lineTo(frontX, 3);
-      targetCtx.closePath();
-      targetCtx.fill();
-    } else {
-      const spreadY = v.width * 0.27;
-      for (const side of [-1, 1]) {
-        const oy = side * spreadY;
-        targetCtx.beginPath();
-        targetCtx.moveTo(frontX, oy - 3);
-        targetCtx.lineTo(frontX + beamLen, oy - 34);
-        targetCtx.lineTo(frontX + beamLen, oy + 34);
-        targetCtx.lineTo(frontX, oy + 3);
-        targetCtx.closePath();
-        targetCtx.fill();
-      }
-    }
+    const single = v.type === 'bike' || v.type === 'tuktuk';
+    const sprite = single ? this.headlightSingle : this.headlightDual;
+    targetCtx.drawImage(sprite, v.length * 0.46, -sprite.height / 2);
     targetCtx.restore();
   }
 
@@ -4713,19 +4894,209 @@ export class GameEngine {
     if (!ctx) return;
     const w = canvas.width;
     const h = canvas.height;
+    const ptx = this.player.x / TILE_SIZE;
+    const pty = this.player.y / TILE_SIZE;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 7);
+
     ctx.clearRect(0, 0, w, h);
     ctx.save();
 
     if (circular) {
+      // Player-centered radar with 3 zoom levels + edge-clamped waypoint indicator
+      const cx = w / 2;
+      const cy = h / 2;
+      const rad = Math.min(w, h) / 2 - 1;
+      const viewTiles = MINIMAP_ZOOMS[this.minimapZoomIdx];
+      const half = viewTiles / 2;
+      const scale = w / viewTiles;
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, w, h);
       ctx.beginPath();
-      ctx.arc(w / 2, h / 2, Math.min(w, h) / 2 - 1, 0, Math.PI * 2);
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
       ctx.clip();
+
+      if (this.worldMapCanvas) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(
+          this.worldMapCanvas,
+          ptx - half,
+          pty - half,
+          viewTiles,
+          viewTiles,
+          0,
+          0,
+          w,
+          h
+        );
+      }
+
+      // Radar range rings
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad * 0.45, 0, Math.PI * 2);
+      ctx.arc(cx, cy, rad * 0.85, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const toScreen = (wx: number, wy: number) => ({
+        x: cx + (wx / TILE_SIZE - ptx) * scale,
+        y: cy + (wy / TILE_SIZE - pty) * scale,
+      });
+
+      const drawEdgeArrow = (tx: number, ty: number, color: string, distM?: number) => {
+        const dx = tx - cx;
+        const dy = ty - cy;
+        const ang = Math.atan2(dy, dx);
+        const er = rad - 9;
+        const ex = cx + Math.cos(ang) * er;
+        const ey = cy + Math.sin(ang) * er;
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(ang);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(5.5, 0);
+        ctx.lineTo(-4, -3.5);
+        ctx.lineTo(-4, 3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        if (distM !== undefined) {
+          ctx.font = 'bold 8px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(`${distM}m`, cx + Math.cos(ang) * (er - 12) + 1, cy + Math.sin(ang) * (er - 12) + 3);
+          ctx.fillStyle = color;
+          ctx.fillText(`${distM}m`, cx + Math.cos(ang) * (er - 12), cy + Math.sin(ang) * (er - 12) + 2);
+        }
+      };
+
+      // Nearby stations
+      for (const st of this.stations) {
+        const p = toScreen(st.x, st.y);
+        if (Math.hypot(p.x - cx, p.y - cy) > rad - 2) continue;
+        ctx.fillStyle = st.color;
+        ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+      }
+
+      // Armored loot vans
+      for (const v of this.vehicles) {
+        if (v.destroyed || !v.isArmoredLoot) continue;
+        const p = toScreen(v.x, v.y);
+        if (Math.hypot(p.x - cx, p.y - cy) <= rad - 3) {
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
+        }
+      }
+
+      // Police search ring
+      if (this.wanted > 0 && this.wantedPhase === 'searching') {
+        const p = toScreen(this.lastKnownX, this.lastKnownY);
+        ctx.strokeStyle = 'rgba(239,68,68,0.9)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 12 * (scale / 2.2), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Active encounters
+      for (const enc of this.activeEncounters) {
+        const p = toScreen(enc.x, enc.y);
+        if (Math.hypot(p.x - cx, p.y - cy) <= rad - 4) {
+          ctx.strokeStyle = enc.color;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 3 + pulse * 2.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // Quests (with edge arrow if outside radar)
+      for (const q of this.sideQuests) {
+        if (q.completed) continue;
+        let qtx = q.targetX;
+        let qty = q.targetY;
+        if (q.targetActorId !== undefined) {
+          const tgt = this.actors.find((a) => a.id === q.targetActorId && !a.dead);
+          if (tgt) {
+            qtx = tgt.x;
+            qty = tgt.y;
+          }
+        }
+        if (qtx === undefined || qty === undefined) continue;
+        const p = toScreen(qtx, qty);
+        const col = q.type === 'bounty' ? '#ef4444' : '#facc15';
+        if (Math.hypot(p.x - cx, p.y - cy) <= rad - 4) {
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 3.5 + pulse * 2.2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          drawEdgeArrow(p.x, p.y, col);
+        }
+      }
+
+      // Custom GPS Waypoint (dashed line + edge arrow with meter distance)
+      if (this.waypoint) {
+        const p = toScreen(this.waypoint.x, this.waypoint.y);
+        const distM = Math.round(Math.hypot(this.waypoint.x - this.player.x, this.waypoint.y - this.player.y) / 10);
+        ctx.strokeStyle = 'rgba(56,189,248,0.8)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (Math.hypot(p.x - cx, p.y - cy) <= rad - 4) {
+          ctx.strokeStyle = `rgba(56,189,248,${0.6 + pulse * 0.4})`;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 4 + pulse * 2.8, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          drawEdgeArrow(p.x, p.y, '#38bdf8', distM);
+        }
+      }
+
+      // Player heading arrow pinned at radar center
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(this.player.angle);
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(6.2, 0);
+      ctx.lineTo(-4.2, -3.6);
+      ctx.lineTo(-2.1, 0);
+      ctx.lineTo(-4.2, 3.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+      return;
     }
 
+    // Full World Map (560×320)
     const sx = w / WORLD_W;
     const sy = h / WORLD_H;
 
-    // Pre-baked satellite terrain map (ocean, canals, highway ring, runway, parks, containers, buildings)
     if (this.worldMapCanvas) {
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(this.worldMapCanvas, 0, 0, w, h);
@@ -4737,26 +5108,12 @@ export class GameEngine {
       for (const r of V_ROADS) ctx.fillRect((r - 1) * sx, 0, Math.max(2, 3 * sx), h);
     }
 
-    // Subtle radar grid rings in circular mode
-    if (circular) {
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.16)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(w / 2, h / 2, w * 0.24, 0, Math.PI * 2);
-      ctx.arc(w / 2, h / 2, w * 0.41, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Armored loot vans (bright emerald diamond)
     for (const v of this.vehicles) {
       if (v.destroyed || !v.isArmoredLoot) continue;
-      const vx = (v.x / TILE_SIZE) * sx;
-      const vy = (v.y / TILE_SIZE) * sy;
       ctx.fillStyle = '#22c55e';
-      ctx.fillRect(vx - 2.5, vy - 2.5, 5, 5);
+      ctx.fillRect((v.x / TILE_SIZE) * sx - 2.5, (v.y / TILE_SIZE) * sy - 2.5, 5, 5);
     }
 
-    // Search radius when police are searching
     if (this.wanted > 0 && this.wantedPhase === 'searching') {
       ctx.strokeStyle = 'rgba(239,68,68,0.9)';
       ctx.lineWidth = 2;
@@ -4765,23 +5122,19 @@ export class GameEngine {
       ctx.stroke();
     }
 
-    // Stations
     for (const st of this.stations) {
       ctx.fillStyle = st.color;
       ctx.fillRect((st.x / TILE_SIZE) * sx - 1.5, (st.y / TILE_SIZE) * sy - 1.5, 3, 3);
     }
 
-    // Active contract & bounty target waypoints (pulsing ring)
-    const pulse = 0.5 + 0.5 * Math.sin(this.time * 7);
     for (const enc of this.activeEncounters) {
-      const ex = (enc.x / TILE_SIZE) * sx;
-      const ey = (enc.y / TILE_SIZE) * sy;
       ctx.strokeStyle = enc.color;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(ex, ey, 3 + pulse * 2.5, 0, Math.PI * 2);
+      ctx.arc((enc.x / TILE_SIZE) * sx, (enc.y / TILE_SIZE) * sy, 3 + pulse * 2.5, 0, Math.PI * 2);
       ctx.stroke();
     }
+
     for (const q of this.sideQuests) {
       if (q.completed) continue;
       let tx = q.targetX;
@@ -4808,9 +5161,8 @@ export class GameEngine {
       }
     }
 
-    // Custom GPS Waypoint Pin & dashed route line
-    const px = (this.player.x / TILE_SIZE) * sx;
-    const py = (this.player.y / TILE_SIZE) * sy;
+    const px = ptx * sx;
+    const py = pty * sy;
     if (this.waypoint) {
       const wx = (this.waypoint.x / TILE_SIZE) * sx;
       const wy = (this.waypoint.y / TILE_SIZE) * sy;
@@ -4835,7 +5187,6 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Player directional chevron
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(this.player.angle);

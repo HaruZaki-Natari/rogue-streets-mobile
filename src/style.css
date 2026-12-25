@@ -458,6 +458,13 @@ canvas#game {
 .act-btn.boost { width: 44px; height: 44px; right: 10px;  bottom: 124px; border-color: #facc15; color: #fef08a; }
 .act-btn.med   { width: 42px; height: 42px; right: 164px; bottom: 116px; border-color: #22c55e; color: #bbf7d0; }
 .act-btn.swap  { width: 42px; height: 42px; right: 174px; bottom: 64px; border-color: #a8a29e; color: #e7e5e4; }
+.act-btn.sneak { width: 42px; height: 42px; right: 184px; bottom: 8px; border-color: #22d3ee; color: #cffafe; }
+.act-btn.sneak.active {
+  background: linear-gradient(180deg, #0891b2, #164e63);
+  border-color: #67e8f9;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.72), 0 3px 0 #083344;
+}
 .act-btn.pressed {
   background: linear-gradient(180deg, #f59e0b, #b45309);
   color: #141210;
@@ -1035,8 +1042,81 @@ canvas#game {
 }
 
 
-/* ปุ่มลอบเร้น / สร้างฐาน */
-#feature-bar { position: fixed; left: 8px; top: 138px; display: flex; gap: 6px; z-index: 20; }
-#build-strip { position: fixed; left: 50%; top: 52px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: min(460px, 56vw); z-index: 20; }
-#build-strip .btn { display: flex; flex-direction: column; align-items: center; min-width: 70px; padding: 4px 6px; font-size: 10px; }
-#build-strip small { font-size: 9px; opacity: 0.75; }
+/* Minimap zoom button */
+.minimap-zoom {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  padding: 2px 5px;
+  font-size: 9px;
+  font-weight: 900;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #facc15;
+  border: 1.5px solid #92723c;
+  cursor: pointer;
+  z-index: 4;
+}
+
+/* Shared Settings modal rows */
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  background: rgba(15, 13, 11, 0.65);
+  border: 1.5px solid #4a4239;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cream);
+}
+.set-row select {
+  background: #1d1915;
+  color: #facc15;
+  border: 1.5px solid #7d6d5c;
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.set-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #f59e0b;
+}
+
+/* แถบเลือกของสร้าง (เปิดจาก Phone App -> BUILD) */
+#build-strip {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  width: min(480px, 84vw);
+  padding: 6px;
+  background: rgba(18, 15, 12, 0.92);
+  border: 2px solid #8c7d6c;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  z-index: 24;
+}
+#build-strip .btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 68px;
+  padding: 4px 6px;
+  font-size: 10px;
+}
+#build-strip small { font-size: 9px; opacity: 0.78; }

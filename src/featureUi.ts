@@ -1,34 +1,50 @@
-/** ปุ่ม SNEAK / BUILD และแถบเลือกของสร้าง */
+/** ผูกปุ่ม SNEAK (ล่างขวา) และแถบ BUILD (เปิดจากแอปมือถือ) */
 import { GameEngine } from './game/engine';
 import { BUILD_ITEMS } from './game/featureConfig';
 
 export function initFeatureUi(engine: GameEngine) {
-  const bar = document.createElement('div');
-  bar.id = 'feature-bar';
-  bar.className = 'hidden';
   const strip = document.createElement('div');
   strip.id = 'build-strip';
   strip.className = 'hidden';
-  document.body.append(bar, strip);
+  document.body.append(strip);
 
-  const button = (parent: HTMLElement, text: string, onTap: () => void) => {
+  const button = (parent: HTMLElement, text: string, onTap: () => void, cls = 'btn sm') => {
     const b = document.createElement('button');
-    b.className = 'btn sm';
+    b.className = cls;
     b.textContent = text;
-    b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); onTap(); });
+    b.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onTap();
+    });
     parent.appendChild(b);
     return b;
   };
-  const sneak = button(bar, 'SNEAK', () => engine.features.toggleSneak());
-  const build = button(bar, 'BUILD', () => { engine.features.buildOpen = !engine.features.buildOpen; });
+
   for (const it of BUILD_ITEMS) {
-    const cost = [it.cash ? `$${it.cash}` : '', it.scrap ? `${it.scrap} scrap` : '', it.timber ? `${it.timber} log` : ''].filter(Boolean).join(' ') || 'free';
+    const cost = [
+      it.cash ? `$${it.cash}` : '',
+      it.scrap ? `${it.scrap} scrap` : '',
+      it.timber ? `${it.timber} log` : '',
+    ]
+      .filter(Boolean)
+      .join(' ') || 'free';
     const b = button(strip, it.name, () => engine.features.place(it.id));
     const small = document.createElement('small');
     small.textContent = cost;
     b.appendChild(small);
   }
-  button(strip, 'REMOVE', () => engine.features.remove());
+  button(strip, 'REMOVE', () => engine.features.remove(), 'btn sm');
+  button(strip, 'DONE', () => { engine.features.buildOpen = false; }, 'btn sm primary');
+
+  const sneakBtn = document.getElementById('tbtn-sneak');
+  if (sneakBtn) {
+    sneakBtn.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      engine.features.toggleSneak();
+    });
+  }
 
   window.addEventListener('keydown', (ev) => {
     if ((ev.target as HTMLElement)?.tagName === 'INPUT') return;
@@ -38,9 +54,9 @@ export function initFeatureUi(engine: GameEngine) {
 
   return function sync() {
     const playing = engine.mode === 'playing';
-    bar.classList.toggle('hidden', !playing);
     strip.classList.toggle('hidden', !playing || !engine.features.buildOpen);
-    sneak.classList.toggle('primary', engine.features.sneaking);
-    build.classList.toggle('primary', engine.features.buildOpen);
+    if (sneakBtn) {
+      sneakBtn.classList.toggle('active', engine.features.sneaking);
+    }
   };
 }

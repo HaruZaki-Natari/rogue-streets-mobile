@@ -336,27 +336,57 @@ export function drawWallArt(ctx: CanvasRenderingContext2D, kind: number, tx: num
   else { box('#e2e8f0', 6, 8, 20, 16); box('#38bdf8', 8, 10, 16, 12); box('#f97316', 6, 8, 5, 16); box('#f97316', 21, 8, 5, 16); }
 }
 
-/** สายไฟหย่อนระหว่างเสาไฟฟ้าที่อยู่แนวเดียวกัน */
-export function drawPowerLines(ctx: CanvasRenderingContext2D, tiles: Tile[][], x0: number, y0: number, x1: number, y1: number) {
-  ctx.strokeStyle = 'rgba(15,23,42,0.65)';
-  ctx.lineWidth = 1.2;
-  for (let ty = Math.max(0, y0 - 1); ty <= y1 + 1 && ty < tiles.length; ty++) {
-    for (let tx = Math.max(0, x0 - WIRE_MAX_SPAN); tx <= x1; tx++) {
-      if (tiles[ty][tx]?.prop !== 'utility_pole') continue;
+const powerLineCache = new WeakMap<Tile[][], Array<[number, number, number, number]>>();
+
+function getPowerLineSegments(tiles: Tile[][]): Array<[number, number, number, number]> {
+  const cached = powerLineCache.get(tiles);
+  if (cached) return cached;
+  const segs: Array<[number, number, number, number]> = [];
+  const h = tiles.length;
+  for (let ty = 0; ty < h; ty++) {
+    const row = tiles[ty];
+    if (!row) continue;
+    for (let tx = 0; tx < row.length; tx++) {
+      if (row[tx]?.prop !== 'utility_pole') continue;
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
         for (let n = 2; n <= WIRE_MAX_SPAN; n++) {
           if (tiles[ty + dy * n]?.[tx + dx * n]?.prop !== 'utility_pole') continue;
-          const ax = tx * TILE_SIZE + 16, ay = ty * TILE_SIZE - 14;
-          const bx = (tx + dx * n) * TILE_SIZE + 16, by = (ty + dy * n) * TILE_SIZE - 14;
-          for (const off of [-5, 5]) {
-            ctx.beginPath();
-            ctx.moveTo(ax + off, ay);
-            ctx.quadraticCurveTo((ax + bx) / 2 + off, (ay + by) / 2 + 14, bx + off, by);
-            ctx.stroke();
-          }
+          const ax = tx * TILE_SIZE + 16;
+          const ay = ty * TILE_SIZE - 14;
+          const bx = (tx + dx * n) * TILE_SIZE + 16;
+          const by = (ty + dy * n) * TILE_SIZE - 14;
+          segs.push([ax, ay, bx, by]);
           break;
         }
       }
     }
   }
+  powerLineCache.set(tiles, segs);
+  return segs;
 }
+
+/** สายไฟหย่อนระหว่างเสาไฟฟ้าที่อยู่แนวเดียวกัน (cached) */
+export function drawPowerLines(ctx: CanvasRenderingContext2D, tiles: Tile[][], x0: number, y0: number, x1: number, y1: number) {
+  const segs = getPowerLineSegments(tiles);
+  if (segs.length === 0) return;
+  const minX = (x0 - 2) * TILE_SIZE;
+  const maxX = (x1 + 2) * TILE_SIZE;
+  const minY = (y0 - 2) * TILE_SIZE;
+  const maxY = (y1 + 2) * TILE_SIZE;
+
+  ctx.strokeStyle = 'rgba(15,23,42,0.65)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (let i = 0; i < segs.length; i++) {
+    const [ax, ay, bx, by] = segs[i];
+    if (bx < minX || ax > maxX || by < minY || ay > maxY) continue;
+    const mx = (ax + bx) * 0.5;
+    const my = (ay + by) * 0.5 + 14;
+    ctx.moveTo(ax - 5, ay);
+    ctx.quadraticCurveTo(mx - 5, my, bx - 5, by);
+    ctx.moveTo(ax + 5, ay);
+    ctx.quadraticCurveTo(mx + 5, my, bx + 5, by);
+  }
+  ctx.stroke();
+}
+

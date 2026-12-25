@@ -1757,8 +1757,8 @@ export function generateWorld(seed: number): WorldResult {
   let copCount = 0;
   let civCount = 0;
 
-  for (let i = 0; i < 260 && actors.length < MAX_ACTIVE_NPCS; i++) {
-    const tx = rng.range(18, OLD_WORLD_W - 12);
+  for (let i = 0; i < 290 && actors.length < MAX_ACTIVE_NPCS; i++) {
+    const tx = rng.range(18, WORLD_W - 12);
     const ty = rng.range(10, 266);
     const t = tiles[ty]?.[tx];
     if (!t || t.solid || t.buildingId || isAnyRoad(tx, ty)) continue;
@@ -1784,8 +1784,8 @@ export function generateWorld(seed: number): WorldResult {
   }
 
   // Living Wildlife Animals across parks, forests, suburbs, beach & downtown
-  for (let i = 0; i < 82; i++) {
-    const tx = rng.range(16, OLD_WORLD_W - 12);
+  for (let i = 0; i < 92; i++) {
+    const tx = rng.range(16, WORLD_W - 12);
     const ty = rng.range(10, 268);
     const t = tiles[ty]?.[tx];
     if (!t || t.solid || t.buildingId || isAnyRoad(tx, ty)) continue;

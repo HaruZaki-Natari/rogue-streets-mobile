@@ -6,10 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="description" content="Rogue Streets v7.4.6 - Seamless 480x320 Open World with oblique 2.5D pixel art, 8-way directional characters, hold-charge melee combat, NPC shopkeepers, and Metro fast travel." />
-    <meta property="og:title" content="Rogue Streets v7.4.6 - Open World Sandbox" />
-    <meta property="og:description" content="Massive 480x320 seamless open world in Streets of Rogue 2 style with oblique 2.5D pixel art, vehicles, contracts, and smartphone apps." />
-    <title>Rogue Streets v7.4.6 - Open World Sandbox</title>
+    <meta name="description" content="Rogue Streets v7.4.7 - Seamless 560x320 Open World with oblique 2.5D pixel art, 8-way directional characters, hold-charge melee combat, NPC shopkeepers, and Metro fast travel." />
+    <meta property="og:title" content="Rogue Streets v7.4.7 - Open World Sandbox" />
+    <meta property="og:description" content="Massive 560x320 seamless open world in Streets of Rogue 2 style with oblique 2.5D pixel art, vehicles, contracts, and smartphone apps." />
+    <title>Rogue Streets v7.4.7 - Open World Sandbox</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -70,6 +70,7 @@
           <span class="compass s">S</span>
           <span class="compass w">W</span>
           <canvas id="minimap" width="128" height="128"></canvas>
+          <button id="minimap-zoom" class="minimap-zoom" title="Cycle Radar Zoom">1x</button>
         </div>
 
         <div class="mini-btns">
@@ -135,6 +136,10 @@
               <svg viewBox="0 0 16 16" width="15" height="15"><path fill="currentColor" d="M3 5h8l-2-2 1-1 4 4-4 4-1-1 2-2H3V5zm10 6H5l2 2-1 1-4-4 4-4 1 1-2 2h8v2z"/></svg>
               <span>SWP</span>
             </button>
+            <button id="tbtn-sneak" class="act-btn sm sneak" title="Toggle Sneak (C)">
+              <svg viewBox="0 0 16 16" width="15" height="15"><path fill="currentColor" d="M8 3C4.4 3 1.4 5.2 0.3 8c1.1 2.8 4.1 5 7.7 5s6.6-2.2 7.7-5C14.6 5.2 11.6 3 8 3zm0 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-4.8A1.8 1.8 0 1 0 9.8 8 1.8 1.8 0 0 0 8 6.2z"/></svg>
+              <span>SNK</span>
+            </button>
             <button id="tbtn-melee" class="act-btn melee" title="Melee Hit">
               <svg viewBox="0 0 16 16" width="18" height="18"><path fill="currentColor" d="M12.5 2L7 7.5 8.5 9 14 3.5 12.5 2zM6 8.5L2 12.5 3.5 14l4-4L6 8.5z"/></svg>
               <span>HIT</span>
@@ -174,7 +179,7 @@
         <div class="emblem-box">
           <span class="rivet tl"></span><span class="rivet tr"></span>
           <span class="rivet bl"></span><span class="rivet br"></span>
-          <div class="ver-tag">v7.4.6 MEGA WORLD</div>
+          <div class="ver-tag">v7.4.7 MEGA WORLD</div>
           <h1 class="title">ROGUE<br/>STREETS</h1>
           <p class="subtitle">SEAMLESS OPEN WORLD · 2.5D PIXEL ART · LIVE AI</p>
         </div>
@@ -200,9 +205,6 @@
             <svg viewBox="0 0 16 16" width="16" height="16"><path fill="currentColor" d="M7 1h2v2a5 5 0 0 1 1.8.7l1.4-1.4 1.4 1.4-1.4 1.4c.3.5.5 1.1.7 1.8H15v2h-2a5 5 0 0 1-.7 1.8l1.4 1.4-1.4 1.4-1.4-1.4a5 5 0 0 1-1.8.7V15H7v-2a5 5 0 0 1-1.8-.7l-1.4 1.4-1.4-1.4 1.4-1.4A5 5 0 0 1 3.1 9H1V7h2a5 5 0 0 1 .7-1.8L2.3 3.8l1.4-1.4 1.4 1.4A5 5 0 0 1 7 3V1zm1 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
             <span>SETTINGS</span>
           </button>
-          <div id="settings-drawer" class="settings-drawer hidden">
-            <label><input type="checkbox" id="opt-fps" /> Show FPS Counter</label>
-          </div>
         </nav>
       </div>
 
@@ -345,6 +347,8 @@
             <button id="btn-craft" class="phone-app orange"><span>FIX</span><small>Craft Gear</small></button>
             <button id="phone-app-home" class="phone-app rose"><span>HOME</span><small>Motel/Safe</small></button>
             <button id="phone-app-metro" class="phone-app teal"><span>METRO</span><small>Fast Travel</small></button>
+            <button id="phone-app-build" class="phone-app amber"><span>BUILD</span><small>Base Props</small></button>
+            <button id="phone-app-settings" class="phone-app slate"><span>SET</span><small>Settings</small></button>
           </div>
           <div class="phone-footer-btns">
             <button id="phone-btn-save" class="btn sm">SAVE</button>
@@ -454,6 +458,62 @@
       </div>
     </div>
 
+    <!-- Shared Settings Modal (Title / Pause / Phone) -->
+    <div id="settings-modal" class="overlay hidden">
+      <div class="panel narrow">
+        <div class="panel-head">
+          <h2>SETTINGS</h2>
+          <button id="btn-settings-close" class="btn sm ghost">CLOSE</button>
+        </div>
+        <div class="settings-list">
+          <div class="set-row">
+            <span>Graphics Quality</span>
+            <select id="opt-quality">
+              <option value="low">LOW (Fast)</option>
+              <option value="med">MEDIUM</option>
+              <option value="high">HIGH (Bloom)</option>
+            </select>
+          </div>
+          <label class="set-row">
+            <span>Show FPS Counter</span>
+            <input type="checkbox" id="opt-fps" />
+          </label>
+          <label class="set-row">
+            <span>Auto-Fire SMG / Flamer</span>
+            <input type="checkbox" id="opt-autofire" />
+          </label>
+          <label class="set-row">
+            <span>Screen Shake</span>
+            <input type="checkbox" id="opt-shake" />
+          </label>
+          <label class="set-row">
+            <span>Mute Audio</span>
+            <input type="checkbox" id="opt-mute" />
+          </label>
+          <div class="set-row">
+            <span>Auto-Pickup</span>
+            <select id="opt-pickup">
+              <option value="off">OFF (Manual USE)</option>
+              <option value="ammo">Cash / Ammo / Scrap</option>
+              <option value="all">ALL Items</option>
+            </select>
+          </div>
+          <div class="set-row">
+            <span>Gore / Blood</span>
+            <select id="opt-gore">
+              <option value="off">OFF</option>
+              <option value="low">LOW</option>
+              <option value="normal">NORMAL</option>
+              <option value="full">FULL</option>
+            </select>
+          </div>
+        </div>
+        <div class="panel-foot">
+          <button id="btn-settings-done" class="btn primary">DONE</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Pause Modal -->
     <div id="pause-modal" class="overlay hidden">
       <div class="panel narrow">
@@ -462,6 +522,7 @@
           <button id="btn-resume" class="btn primary">RESUME</button>
           <button id="btn-pause-save" class="btn">SAVE GAME</button>
           <button id="btn-pause-char" class="btn">CHARACTER</button>
+          <button id="btn-pause-settings" class="btn">SETTINGS</button>
           <button id="btn-pause-title" class="btn ghost">TITLE SCREEN</button>
         </div>
       </div>

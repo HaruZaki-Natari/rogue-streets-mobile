@@ -628,14 +628,72 @@ const engine = new GameEngine(canvas, input, {
 
 const syncFeatureUi = initFeatureUi(engine);
 
+// Shared Settings modal state (accessible from Title, Pause, and Phone)
+const settingsModal = el('settings-modal');
+const optQuality = el('opt-quality') as HTMLSelectElement;
+const optFps = el('opt-fps') as HTMLInputElement;
+const optAutofire = el('opt-autofire') as HTMLInputElement;
+const optShake = el('opt-shake') as HTMLInputElement;
+const optMute = el('opt-mute') as HTMLInputElement;
+const optPickup = el('opt-pickup') as HTMLSelectElement;
+const optGore = el('opt-gore') as HTMLSelectElement;
+
+function syncSettingsControls() {
+  const s = engine.settings;
+  optQuality.value = s.quality;
+  optFps.checked = s.showFps;
+  optAutofire.checked = s.autoFireSmg;
+  optShake.checked = s.shake;
+  optMute.checked = s.muted;
+  optPickup.value = s.autoPickup;
+  optGore.value = s.gore;
+  showFps = s.showFps;
+  el('btn-mute').textContent = s.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+}
+syncSettingsControls();
+
+function openSettingsModal() {
+  syncSettingsControls();
+  settingsModal.classList.remove('hidden');
+}
+function closeSettingsModal() {
+  settingsModal.classList.add('hidden');
+}
+
+optQuality.onchange = () => engine.applySettings({ quality: optQuality.value as 'low' | 'med' | 'high' });
+optFps.onchange = () => {
+  showFps = optFps.checked;
+  engine.applySettings({ showFps: optFps.checked });
+};
+optAutofire.onchange = () => engine.applySettings({ autoFireSmg: optAutofire.checked });
+optShake.onchange = () => engine.applySettings({ shake: optShake.checked });
+optMute.onchange = () => {
+  engine.applySettings({ muted: optMute.checked });
+  el('btn-mute').textContent = optMute.checked ? 'AUDIO: OFF' : 'AUDIO: ON';
+};
+optPickup.onchange = () => engine.applySettings({ autoPickup: optPickup.value as 'off' | 'ammo' | 'all' });
+optGore.onchange = () => engine.applySettings({ gore: optGore.value as 'off' | 'low' | 'normal' | 'full' });
+
+el('btn-settings-close').onclick = closeSettingsModal;
+el('btn-settings-done').onclick = closeSettingsModal;
+
+const minimapZoomBtn = document.getElementById('minimap-zoom');
+const ZOOM_LABELS = ['1x', '2x', '3x'];
+if (minimapZoomBtn) {
+  minimapZoomBtn.onclick = (e) => {
+    e.stopPropagation();
+    engine.cycleMinimapZoom();
+    minimapZoomBtn.textContent = ZOOM_LABELS[engine.minimapZoomIdx] ?? '1x';
+    if (engine.mode === 'playing') engine.renderMinimap(minimap, true);
+  };
+}
+
 // Wire buttons
 el('btn-play').onclick = () => {
   if (!engine.loadFromSlot(engine.activeSlot)) engine.startNewGame(1);
 };
 el('btn-new-city').onclick = () => engine.startNewGame(engine.activeSlot);
-el('btn-settings-toggle').onclick = () => {
-  el('settings-drawer').classList.toggle('hidden');
-};
+el('btn-settings-toggle').onclick = () => openSettingsModal();
 el('btn-customizer').onclick = () => {
   draftAppearance = { ...engine.appearance };
   buildCustomizer();
@@ -677,13 +735,10 @@ el('btn-saves').onclick = () => {
   engine.setMode('saves');
 };
 el('btn-saves-close').onclick = () => engine.setMode('title');
-el('opt-fps').onchange = (e) => {
-  showFps = (e.target as HTMLInputElement).checked;
-  engine.showFps = showFps;
-};
 el('btn-mute').onclick = () => {
   const m = engine.toggleMute();
   el('btn-mute').textContent = m ? 'AUDIO: OFF' : 'AUDIO: ON';
+  optMute.checked = m;
 };
 
 el('btn-stats').onclick = () => engine.setMode('stats');
@@ -708,6 +763,17 @@ el('phone-app-map').onclick = () => {
   engine.setMode('map');
   engine.renderMinimap(fullmap, false);
 };
+const phoneBuildBtn = document.getElementById('phone-app-build');
+if (phoneBuildBtn) {
+  phoneBuildBtn.onclick = () => {
+    engine.features.buildOpen = true;
+    engine.resumeGame();
+  };
+}
+const phoneSettingsBtn = document.getElementById('phone-app-settings');
+if (phoneSettingsBtn) {
+  phoneSettingsBtn.onclick = () => openSettingsModal();
+}
 el('phone-app-metro').onclick = () => {
   engine.setMode('metro');
 };
@@ -861,6 +927,10 @@ el('btn-pause-char').onclick = () => {
   buildCustomizer();
   engine.setMode('customizer');
 };
+const pauseSettingsBtn = document.getElementById('btn-pause-settings');
+if (pauseSettingsBtn) {
+  pauseSettingsBtn.onclick = () => openSettingsModal();
+}
 el('btn-pause-title').onclick = () => engine.setMode('title');
 el('btn-retry').onclick = () => engine.startNewGame(engine.activeSlot);
 el('btn-go-saves').onclick = () => {
@@ -870,14 +940,21 @@ el('btn-go-saves').onclick = () => {
 
 // Main loop
 let last = performance.now();
+let lastMinimapDraw = 0;
 function loop(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   engine.step(dt);
   engine.render();
   syncFeatureUi();
-  if (engine.mode === 'playing') engine.renderMinimap(minimap, true);
-  if (engine.mode === 'map') engine.renderMinimap(fullmap, false);
+  if (engine.mode === 'playing' && now - lastMinimapDraw >= 100) {
+    lastMinimapDraw = now;
+    engine.renderMinimap(minimap, true);
+  }
+  if (engine.mode === 'map' && now - lastMinimapDraw >= 120) {
+    lastMinimapDraw = now;
+    engine.renderMinimap(fullmap, false);
+  }
 
   // Animate active minigame smoothly
   if (mgActive === 'safe' && engine.mode === 'minigame_safe') {

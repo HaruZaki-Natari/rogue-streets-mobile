@@ -67,8 +67,9 @@ import { generateWorld, H_ROADS, V_ROADS } from './worldGen';
 const SAVE_PREFIX = 'rogue_streets_slot_';
 const META_PREFIX = 'rogue_streets_meta_';
 const CHUNK_TILES = 16;
-/** จำนวนภาพพื้นที่เก็บไว้สูงสุด (แผ่นละ ~1MB) */
-const MAX_CHUNKS = 36;
+/** เผื่อวาดนอกขอบจอ (px/tile) กันของสูงโผล่หรือหายกลางจอ */
+const BUILDING_MARGIN = 120;
+const PROP_MARGIN_TILES = 1;
 /** รถที่ไกลกว่านี้ (px) อัปเดตทุก FAR_VEHICLE_STEP เฟรม */
 const FAR_VEHICLE_DIST = 1200;
 const FAR_VEHICLE_STEP = 4;
@@ -189,6 +190,9 @@ export class GameEngine {
   private worldMapCanvas: HTMLCanvasElement | null = null;
   private terrainChunks = new Map<string, HTMLCanvasElement>();
   private vehicleFrame = 0;
+  private maxChunks = 36;
+  private prevCamX = 0;
+  private prevCamY = 0;
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
 
@@ -216,6 +220,10 @@ export class GameEngine {
     this.initRain();
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    window.addEventListener('orientationchange', () => this.resize());
+    window.visualViewport?.addEventListener('resize', () => this.resize());
+    // WebView บางเครื่องเปลี่ยนขนาดโดยไม่ส่ง event ข้างบน
+    new ResizeObserver(() => this.resize()).observe(document.documentElement);
     this.loadWorld(this.seed);
   }
 
@@ -233,8 +241,16 @@ export class GameEngine {
 
   public resize() {
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    this.vw = window.innerWidth;
-    this.vh = window.innerHeight;
+    const root = document.documentElement;
+    const vw = root.clientWidth || window.innerWidth;
+    const vh = root.clientHeight || window.innerHeight;
+    if (!vw || !vh) return;
+    if (vw === this.vw && vh === this.vh && this.canvas.width === Math.floor(vw * dpr)) return;
+    this.vw = vw;
+    this.vh = vh;
+    // แคชพื้นพอดีกับจอ: ส่วนที่เห็น + ขอบรอบด้านสำหรับเตรียมล่วงหน้า
+    const chunkPx = CHUNK_TILES * TILE_SIZE;
+    this.maxChunks = (Math.ceil(vw / chunkPx) + 4) * (Math.ceil(vh / chunkPx) + 4);
     this.canvas.width = Math.floor(this.vw * dpr);
     this.canvas.height = Math.floor(this.vh * dpr);
     this.canvas.style.width = `${this.vw}px`;
@@ -3884,18 +3900,27 @@ export class GameEngine {
     this.terrainChunks.delete(`${cx},${cy}`);
   }
 
-  /** เตรียมแผ่นรอบจอล่วงหน้าเฟรมละ 1 แผ่น ไม่ให้ไปกองสร้างพร้อมกันตอนข้ามเขต */
+  /** เตรียมแผ่นรอบจอล่วงหน้า ด้านที่กำลังมุ่งไปก่อน เฟรมละ 1 แผ่น */
   private prefetchChunk(cx0: number, cy0: number, cx1: number, cy1: number) {
+    const dx = Math.sign(this.camX - this.prevCamX);
+    const dy = Math.sign(this.camY - this.prevCamY);
+    this.prevCamX = this.camX;
+    this.prevCamY = this.camY;
     const maxCx = Math.ceil(WORLD_W / CHUNK_TILES) - 1;
     const maxCy = Math.ceil(WORLD_H / CHUNK_TILES) - 1;
-    for (let cy = Math.max(0, cy0 - 1); cy <= Math.min(maxCy, cy1 + 1); cy++) {
-      for (let cx = Math.max(0, cx0 - 1); cx <= Math.min(maxCx, cx1 + 1); cx++) {
-        if (!this.terrainChunks.has(`${cx},${cy}`)) {
-          this.getOrBuildChunk(cx, cy);
-          return;
-        }
+    const missing: { cx: number; cy: number; score: number }[] = [];
+    // ขอบรอบจอ 1 แผ่น และเพิ่มอีก 1 แผ่นในทิศที่กำลังไป
+    for (let cy = Math.max(0, cy0 - (dy < 0 ? 2 : 1)); cy <= Math.min(maxCy, cy1 + (dy > 0 ? 2 : 1)); cy++) {
+      for (let cx = Math.max(0, cx0 - (dx < 0 ? 2 : 1)); cx <= Math.min(maxCx, cx1 + (dx > 0 ? 2 : 1)); cx++) {
+        const key = `${cx},${cy}`;
+        const hit = this.terrainChunks.get(key);
+        if (hit) continue;
+        const score = (cx - (cx0 + cx1) / 2) * dx + (cy - (cy0 + cy1) / 2) * dy;
+        missing.push({ cx, cy, score });
       }
     }
+    missing.sort((p, q) => q.score - p.score);
+    if (missing.length) this.getOrBuildChunk(missing[0].cx, missing[0].cy);
   }
 
   private getOrBuildChunk(cx: number, cy: number): HTMLCanvasElement {
@@ -3970,7 +3995,7 @@ export class GameEngine {
     cctx.restore();
 
     this.terrainChunks.set(key, c);
-    while (this.terrainChunks.size > MAX_CHUNKS) {
+    while (this.terrainChunks.size > this.maxChunks) {
       this.terrainChunks.delete(this.terrainChunks.keys().next().value as string);
     }
     return c;
@@ -3998,6 +4023,10 @@ export class GameEngine {
     const y0 = Math.max(0, Math.floor(camY / TILE_SIZE) - 1);
     const x1 = Math.min(WORLD_W - 1, Math.ceil((camX + this.vw) / TILE_SIZE) + 1);
     const y1 = Math.min(WORLD_H - 1, Math.ceil((camY + this.vh) / TILE_SIZE) + 1);
+    // ของตั้งสูง (ต้นไม้ เสาไฟ) ที่ฐานอยู่นอกจอเล็กน้อยต้องยังถูกวาด
+    const px0 = Math.max(0, x0 - PROP_MARGIN_TILES);
+    const px1 = Math.min(WORLD_W - 1, x1 + PROP_MARGIN_TILES);
+    const py1 = Math.min(WORLD_H - 1, y1 + PROP_MARGIN_TILES);
 
     const cx0 = Math.floor(x0 / CHUNK_TILES);
     const cy0 = Math.floor(y0 / CHUNK_TILES);
@@ -4092,8 +4121,8 @@ export class GameEngine {
 
     const drawQueue: { sortY: number; draw: () => void }[] = [];
 
-    for (let ty = y0; ty <= y1; ty++) {
-      for (let tx = x0; tx <= x1; tx++) {
+    for (let ty = y0; ty <= py1; ty++) {
+      for (let tx = px0; tx <= px1; tx++) {
         const t = this.tiles[ty][tx];
         if (t.wallArt !== undefined && t.prop.endsWith('_wall')) {
           const art = t.wallArt;
@@ -4204,7 +4233,7 @@ export class GameEngine {
       const by = b.ty * TILE_SIZE;
       const bw = b.tw * TILE_SIZE;
       const bh = b.th * TILE_SIZE;
-      if (bx + bw < camX - 40 || bx > camX + this.vw + 40 || by + bh < camY - 40 || by > camY + this.vh + 40) continue;
+      if (bx + bw < camX - BUILDING_MARGIN || bx > camX + this.vw + BUILDING_MARGIN || by + bh < camY - BUILDING_MARGIN || by > camY + this.vh + BUILDING_MARGIN) continue;
       drawBuildingExteriorAndRoof(ctx, b, this.time, nightAlpha, sunDx, sunDy);
     }
 

@@ -140,6 +140,58 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
       }
     }
     decorateInterior(tiles, b, reserved, seed);
+    ensureAccess(tiles, b);
+  }
+}
+
+/** รับประกันว่าเข้าประตูหน้าได้ และเดินถึงทุกช่องว่างในอาคาร */
+function ensureAccess(tiles: Tile[][], b: BuildingDef) {
+  const clear = (x: number, y: number) => {
+    const t = tiles[y]?.[x];
+    if (!t || t.prop === 'door' || t.prop === 'none') return;
+    t.prop = 'none';
+    t.hp = t.maxHp = 0;
+    t.solid = false;
+    delete t.wallArt;
+  };
+  const inside = (x: number, y: number) => x > b.tx && y > b.ty && x < b.tx + b.tw - 1 && y < b.ty + b.th - 1;
+  const out = b.doorTy === b.ty ? -1 : 1;
+  // ทางเดินหน้าประตู: ด้านในลึก 2 ช่อง ด้านนอก 1 ช่อง
+  for (const dx of b.tw >= 10 ? [0, 1] : [0]) for (const k of [1, -1, -2]) clear(b.doorTx + dx, b.doorTy + out * k);
+  // หน้า-หลังประตูภายในต้องโล่ง
+  for (let y = b.ty + 1; y < b.ty + b.th - 1; y++) {
+    for (let x = b.tx + 1; x < b.tx + b.tw - 1; x++) {
+      if (tiles[y][x].prop !== 'door') continue;
+      const wallsH = tiles[y][x - 1].solid && tiles[y][x + 1].solid;
+      for (const d of [-1, 1]) if (wallsH) clear(x, y + d); else clear(x + d, y);
+    }
+  }
+  // ยังมีช่องที่เดินไม่ถึง: เปิดของที่กั้นอยู่ทีละชิ้น (เฟอร์นิเจอร์ก่อนผนัง)
+  for (let guard = 0; guard < 80; guard++) {
+    const seen = new Set<string>();
+    const q: [number, number][] = [[b.doorTx, b.doorTy]];
+    const edge: { x: number; y: number; cost: number }[] = [];
+    while (q.length) {
+      const [x, y] = q.pop()!;
+      if (seen.has(`${x},${y}`)) continue;
+      seen.add(`${x},${y}`);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        const t = tiles[ny]?.[nx];
+        if (!t || !(inside(nx, ny) || t.prop === 'door')) continue;
+        if (!t.solid || t.prop === 'door') { if (nx >= b.tx && ny >= b.ty && nx < b.tx + b.tw && ny < b.ty + b.th) q.push([nx, ny]); continue; }
+        const bx = nx + dx, by = ny + dy;
+        const beyond = tiles[by]?.[bx];
+        if (beyond && inside(bx, by) && !seen.has(`${bx},${by}`)) edge.push({ x: nx, y: ny, cost: t.prop.endsWith('_wall') ? 1 : 0 });
+      }
+    }
+    const lost = (x: number, y: number) => inside(x, y) && !tiles[y][x].solid && !seen.has(`${x},${y}`);
+    let anyLost = false;
+    for (let y = b.ty + 1; y < b.ty + b.th - 1; y++) for (let x = b.tx + 1; x < b.tx + b.tw - 1; x++) if (lost(x, y)) anyLost = true;
+    const usable = edge.filter((e) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inside(e.x + dx, e.y + dy) && !seen.has(`${e.x + dx},${e.y + dy}`)));
+    if (!anyLost || !usable.length) return;
+    usable.sort((p, q2) => p.cost - q2.cost);
+    clear(usable[0].x, usable[0].y);
   }
 }
 

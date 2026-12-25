@@ -632,7 +632,9 @@ export function generateWorld(seed: number): WorldResult {
       }
     }
 
-    const splitX = tx + Math.floor(tw * 0.52);
+    // ผนังกั้นห้องต้องไม่ลงตรงช่องประตูหน้า (doorTx, doorTx+1)
+    let splitX = tx + Math.floor(tw * 0.52);
+    if (splitX >= doorTx - 1 && splitX <= doorTx + 1) splitX = Math.min(doorTx + 2, tx + tw - 4);
     const splitY = ty + Math.floor(th * 0.5);
 
     if (opts.interiorPreset === 'house' || opts.interiorPreset === 'mansion') {

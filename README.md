@@ -1,4 +1,4 @@
-# Rogue Streets Mobile (v7.4.4)
+# Rogue Streets Mobile (v7.4.5)
 
 เกมแนว **Open-World Destructible 2.5D Pixel-Art Sandbox** ที่ได้แรงบันดาลใจจาก *Streets of Rogue 2*  
 สร้างด้วย **TypeScript + HTML5 Canvas 2D + Vite + Capacitor (Android APK)**
@@ -17,6 +17,9 @@
 ## v7.4.4
 - โหลดพื้นตามขนาดจอจริงของผู้เล่น เตรียมด้านที่กำลังเดินไปก่อน
 - ปรับจอใหม่เมื่อหมุนเครื่องหรือขนาดจอเปลี่ยน และไม่ให้ตึกหรือต้นไม้โผล่กลางจอ
+
+## v7.4.5
+- แก้บ้านและโรงแรมที่ผนังหรือตู้บังประตูทางเข้า (ตรวจครบทุกอาคาร)
 
 ## การดาวน์โหลดไฟล์ APK
 ไปที่แท็บ **Releases** ของ Repository นี้ แล้วดาวน์โหลดไฟล์ `rogue-streets-v*.apk` ไปติดตั้งบน Android ได้ทันที  

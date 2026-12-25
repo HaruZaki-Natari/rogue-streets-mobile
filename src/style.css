@@ -1034,3 +1034,9 @@ canvas#game {
   width: 100%;
 }
 
+
+/* ปุ่มลอบเร้น / สร้างฐาน */
+#feature-bar { position: fixed; left: 8px; top: 138px; display: flex; gap: 6px; z-index: 20; }
+#build-strip { position: fixed; left: 50%; top: 52px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: min(460px, 56vw); z-index: 20; }
+#build-strip .btn { display: flex; flex-direction: column; align-items: center; min-width: 70px; padding: 4px 6px; font-size: 10px; }
+#build-strip small { font-size: 9px; opacity: 0.75; }

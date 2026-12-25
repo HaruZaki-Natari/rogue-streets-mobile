@@ -9,7 +9,9 @@ import {
   WORLD_H,
   WORLD_W,
 } from './constants';
-import { decorateWorld } from './decor';
+import { OLD_WORLD_W, PM_OFFICE } from './governmentQuarter';
+import { PRIME_MINISTER } from './featureConfig';
+import { decorateWorld, hash } from './decor';
 import {
   Actor,
   Animal,
@@ -33,7 +35,7 @@ import {
 
 // Main arterial avenues across the 480x320 mega world
 export const H_ROADS = [78, 130, 200, 254];
-export const V_ROADS = [110, 210, 312, 388];
+export const V_ROADS = [110, 210, 312, 388, 520];
 
 class PRNG {
   private s: number;
@@ -96,6 +98,12 @@ function riverCenterX(ty: number): number {
 }
 
 function districtFor(tx: number, ty: number): DistrictType {
+  // เขตตะวันออกใหม่
+  if (tx >= OLD_WORLD_W) {
+    if (ty >= 262) return 'port';
+    if (ty <= 77 || ty >= 202) return 'suburbs';
+    return 'city_hall';
+  }
   if (ty >= 262) {
     return tx >= 284 ? 'port' : 'beach';
   }
@@ -239,6 +247,13 @@ export function generateWorld(seed: number): WorldResult {
     const row: Tile[] = [];
     for (let tx = 0; tx < WORLD_W; tx++) {
       const dist = districtFor(tx, ty);
+      if (tx >= OLD_WORLD_W) {
+        const h = hash(tx, ty, seed);
+        const sea = ty >= coastY(tx);
+        const lawn = dist === 'city_hall' ? (h < 0.12 ? 'grass_flower' : 'grass') : h < 0.14 ? 'grass_flower' : 'grass';
+        row.push({ ground: sea ? 'water' : lawn, prop: 'none', hp: 0, maxHp: 0, variant: Math.floor(h * 100), scorch: 0, solid: sea, district: dist });
+        continue;
+      }
       let ground: GroundType = 'grass';
 
       // Biome ground palette
@@ -1534,6 +1549,52 @@ export function generateWorld(seed: number): WorldResult {
     }
   }
 
+  // --- เขตรัฐบาล (ส่วนขยายตะวันออก) ---
+  {
+    const { house, annex } = PM_OFFICE;
+    const pave = (x0: number, y0: number, x1: number, y1: number, g: GroundType) => {
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const t = tiles[y][x];
+        if (!isAnyRoad(x, y) && !t.buildingId) t.ground = g;
+      }
+    };
+    pave(488, 108, 517, 126, 'brick_plaza'); // ลานหน้าทำเนียบ
+    pave(501, 107, 504, 199, 'sidewalk');
+    placeBuilding({
+      name: 'GOVERNMENT HOUSE', kind: 'city_hall', ...house,
+      roofStyle: 'dome', roofColor: '#475569', wallColor: '#f1f5f9', awningColor: '#dc2626',
+      wallProp: 'brick_wall', interiorPreset: 'mansion',
+    });
+    placeBuilding({
+      name: 'GOVERNMENT ANNEX', kind: 'bank', ...annex,
+      roofStyle: 'concrete', roofColor: '#334155', wallColor: '#cbd5e1', awningColor: '#eab308',
+      interiorPreset: 'police',
+    });
+    const houses: [string, number, number][] = [
+      ['EASTGATE HOME #1', 490, 20], ['EASTGATE HOME #2', 506, 20], ['EASTGATE HOME #3', 530, 20], ['EASTGATE HOME #4', 546, 20],
+      ['EASTGATE HOME #5', 490, 50], ['EASTGATE HOME #6', 530, 50], ['GARDEN HOME #1', 492, 212], ['GARDEN HOME #2', 532, 212],
+    ];
+    for (const [name, tx, ty] of houses) {
+      placeBuilding({
+        name, kind: 'house', tx, ty, tw: 11, th: 9,
+        roofStyle: 'shingle', roofColor: ['#1e3a8a', '#7f1d1d', '#065f46'][tx % 3], wallColor: ['#d6b48c', '#cbd5e1', '#b5533c'][ty % 3],
+        interiorPreset: 'house',
+      });
+    }
+    const pm = spawnActor(house.tx + 6, house.ty + 6, 'mayor', 'guard', 'smg', {
+      isBoss: true, hp: PRIME_MINISTER.hp, name: 'PRIME MINISTER', personality: 'grumpy',
+      appearance: { hat: 'none', hairColor: '#cbd5e1', top: 'suit', topColor: '#111827', glasses: 'shades' },
+    });
+    if (pm) { pm.aiState = 'idle'; pm.speed = 90; }
+    for (const [gx, gy, w] of [[499, 109, 'rifle'], [506, 109, 'rifle'], [494, 98, 'smg'], [508, 98, 'shotgun'], [529, 154, 'pistol']] as const) {
+      spawnActor(gx, gy, 'guard', 'guard', w, { name: 'PM Security' });
+    }
+    // สวนหน้าทำเนียบ จัดสมมาตร
+    setProp(502, 117, 'fountain');
+    for (const x of [486, 517]) for (let y = 92; y <= 124; y += 8) setProp(x, y, 'tree');
+    setProp(497, 108, 'statue'); setProp(508, 108, 'statue');
+  }
+
   // =========================================================================
   // 5. METRO FAST-TRAVEL KIOSKS AT ALL 11 METRO STOPS
   // =========================================================================
@@ -1697,7 +1758,7 @@ export function generateWorld(seed: number): WorldResult {
   let civCount = 0;
 
   for (let i = 0; i < 260 && actors.length < MAX_ACTIVE_NPCS; i++) {
-    const tx = rng.range(18, WORLD_W - 12);
+    const tx = rng.range(18, OLD_WORLD_W - 12);
     const ty = rng.range(10, 266);
     const t = tiles[ty]?.[tx];
     if (!t || t.solid || t.buildingId || isAnyRoad(tx, ty)) continue;
@@ -1724,7 +1785,7 @@ export function generateWorld(seed: number): WorldResult {
 
   // Living Wildlife Animals across parks, forests, suburbs, beach & downtown
   for (let i = 0; i < 82; i++) {
-    const tx = rng.range(16, WORLD_W - 12);
+    const tx = rng.range(16, OLD_WORLD_W - 12);
     const ty = rng.range(10, 268);
     const t = tiles[ty]?.[tx];
     if (!t || t.solid || t.buildingId || isAnyRoad(tx, ty)) continue;
@@ -1801,6 +1862,8 @@ export function generateWorld(seed: number): WorldResult {
   stations.forEach((s) => reserve(s.x, s.y, 1));
   reserve(226 * TILE_SIZE, 152 * TILE_SIZE, 3);
   decorateWorld(tiles, buildings, reserved, seed);
+  // ช่องเก็บแฟ้มลับต้องว่างและมองเห็น
+  Object.assign(tiles[PM_OFFICE.evidence.y][PM_OFFICE.evidence.x], { prop: 'none', solid: false, hp: 0, maxHp: 0 });
 
   void DISTRICT_NAMES;
 

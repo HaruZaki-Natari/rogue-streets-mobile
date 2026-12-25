@@ -1,3 +1,4 @@
+import { Features } from './features';
 import { drawGroundDecal, drawWallArt, drawPowerLines } from './decor';
 import { drawBuildingExteriorAndRoof } from './buildingArt';
 import { audio } from './audio';
@@ -190,6 +191,7 @@ export class GameEngine {
   private worldMapCanvas: HTMLCanvasElement | null = null;
   private terrainChunks = new Map<string, HTMLCanvasElement>();
   private vehicleFrame = 0;
+  public features = new Features(this);
   private maxChunks = 36;
   private prevCamX = 0;
   private prevCamY = 0;
@@ -264,6 +266,7 @@ export class GameEngine {
   public loadWorld(seed: number, preservePlayer = false) {
     this.seed = seed;
     this.terrainChunks.clear();
+    this.features.reset();
 
     const prevHp = preservePlayer && this.player ? this.player.hp : 120;
     const prevMaxHp = preservePlayer && this.player ? this.player.maxHp : 120;
@@ -288,7 +291,7 @@ export class GameEngine {
     this.nextVehicleId = w.nextVehicleId;
     this.nextPickupId = w.nextPickupId;
 
-    const boss = this.actors.find((a) => a.isBoss);
+    const boss = this.actors.find((a) => a.isBoss && a.name !== 'PRIME MINISTER');
     this.bossId = boss ? boss.id : -1;
     this.bossBuildingId = boss?.buildingId ?? -1;
 
@@ -802,6 +805,7 @@ export class GameEngine {
         appearance: this.appearance,
         mainQuest: this.mainQuest,
         sideQuests: this.sideQuests,
+        features: this.features.serialize(),
       };
       const meta: SaveSlotMeta = {
         slot,
@@ -871,6 +875,7 @@ export class GameEngine {
       this.dayNumber = d.dayNumber ?? 1;
       if (d.mainQuest) this.mainQuest = d.mainQuest;
       if (Array.isArray(d.sideQuests)) this.sideQuests = d.sideQuests;
+      this.features.restore(d.features);
       this.camX = this.player.x - this.vw / 2;
       this.camY = this.player.y - this.vh / 2;
       this.mode = 'playing';
@@ -1040,6 +1045,7 @@ export class GameEngine {
     this.updateRandomEvents(dt);
     this.updateWorkAndDeliveries(dt);
     this.updateRoofs(dt);
+    this.features.update(dt);
     this.updateContextAction();
 
     // Auto-save every 12s to preserve exact spot & inventory
@@ -1191,7 +1197,7 @@ export class GameEngine {
     const agiBonus = 1 + Math.min(0.45, (this.stats.agi - 5) * 0.02);
     const buffMult = p.buffTimer && p.buffTimer > 0 ? 1.25 : 1;
     if (p.buffTimer && p.buffTimer > 0) p.buffTimer -= dt;
-    let spd = p.speed * agiBonus * buffMult;
+    let spd = p.speed * agiBonus * buffMult * this.features.speedMult();
 
     if (inp.dashPressed && p.dashCooldown <= 0 && this.energy >= 24) {
       this.energy -= 24;
@@ -1625,6 +1631,8 @@ export class GameEngine {
   }
 
   private damageActor(target: Actor, dmg: number, attacker?: Actor) {
+    dmg = this.features.modifyDamage(target, dmg, attacker);
+    if (dmg <= 0) return;
     if (target.dead) return;
     const endReduce = target.isPlayer ? Math.max(0.55, 1 - (this.stats.end - 5) * 0.025) : 1;
     let remaining = dmg * endReduce;
@@ -1651,6 +1659,7 @@ export class GameEngine {
 
     if (target.hp <= 0) {
       target.dead = true;
+      this.features.onKill(target);
       target.hp = 0;
       if (target.isPlayer) {
         this.mode = 'gameover';
@@ -2446,6 +2455,11 @@ export class GameEngine {
       }
 
       const dPlayer = Math.hypot(this.player.x - a.x, this.player.y - a.y);
+      if (a.isFollower) {
+        this.features.followerAI(a, dt);
+        continue;
+      }
+
       // Skip detailed AI when far offscreen (saves CPU for smooth 60 FPS on mobile)
       if (dPlayer > 880 && a.aiState !== 'witness_report') continue;
 
@@ -2470,7 +2484,8 @@ export class GameEngine {
       if ((a.role === 'guard' || a.role === 'mayor' || a.role === 'swat') && !a.hostileToPlayer) {
         const inCityHall = this.bossBuildingId !== -1 && playerBldId === this.bossBuildingId;
         const inMilitary = playerTile?.district === 'military' && a.role !== 'mayor';
-        const inRestricted = (inCityHall || inMilitary) && dPlayer < 220 && this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y);
+        const inGov = a.name?.startsWith('PM') || a.name === 'PRIME MINISTER' ? this.features.inRestrictedZone() : false;
+        const inRestricted = (inCityHall || inMilitary || inGov) && this.features.notices(a) && dPlayer < 220 && this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y);
         if (inRestricted) {
           a.angle = Math.atan2(this.player.y - a.y, this.player.x - a.x);
           if (!a.warnedPlayer) {
@@ -2491,13 +2506,13 @@ export class GameEngine {
             }
           }
           continue;
-        } else if (a.warnedPlayer && !inCityHall && !inMilitary) {
+        } else if (a.warnedPlayer && !inCityHall && !inMilitary && !inGov) {
           a.warnedPlayer = false;
         }
       }
 
       // Mad maniac only aggros when player gets very close or hits him
-      if (a.role === 'maniac' && !a.hostileToPlayer && dPlayer < 115 && this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y)) {
+      if (a.role === 'maniac' && !a.hostileToPlayer && dPlayer < 115 && this.features.notices(a) && this.hasLineOfSight(a.x, a.y, this.player.x, this.player.y)) {
         a.hostileToPlayer = true;
         a.aiState = 'attack';
         this.addSpeech(a, 'STAY BACK!', 'angry', 2.0);
@@ -2521,18 +2536,6 @@ export class GameEngine {
         }
         if (dPlayer < 320 && los && a.fireCooldown <= 0) {
           this.fireWeapon(a, a.weapon);
-        }
-        continue;
-      }
-
-      if (a.isFollower) {
-        const ang = Math.atan2(this.player.y - a.y, this.player.x - a.x);
-        if (dPlayer > 72) {
-          a.vx = Math.cos(ang) * a.speed * 1.3;
-          a.vy = Math.sin(ang) * a.speed * 1.3;
-          a.angle = ang;
-          this.moveActorWithCollision(a, dt);
-          a.walkPhase += dt * 11;
         }
         continue;
       }
@@ -2655,6 +2658,7 @@ export class GameEngine {
     for (const a of this.actors) {
       if (a.dead || a.isPlayer || a.vehicleId !== null) continue;
       if (Math.hypot(a.x - x, a.y - y) < 280) {
+        if (!this.features.notices(a)) continue;
         if (a.faction === 'cop') {
           this.escalateWanted(x, y, severity);
           return;
@@ -2702,7 +2706,7 @@ export class GameEngine {
 
     // Check if any cop has clear sight near player
     const copSees = this.actors.some(
-      (a) => !a.dead && a.faction === 'cop' && Math.hypot(a.x - this.player.x, a.y - this.player.y) < 350
+      (a) => !a.dead && a.faction === 'cop' && Math.hypot(a.x - this.player.x, a.y - this.player.y) < 350 && this.features.notices(a)
     );
     if (copSees) {
       this.wantedPhase = 'active';
@@ -3162,6 +3166,12 @@ export class GameEngine {
     }
 
     // Priority 2: interactive tile prop (work_board / factory_bench / timber_pile / dumpster / safe / punching_bag / vending / atm)
+    const extra = this.features.context();
+    if (extra) {
+      this.currentContext = { kind: 'station', label: extra.label, subLabel: extra.subLabel };
+      return;
+    }
+
     const ptx = Math.floor(this.player.x / TILE_SIZE);
     const pty = Math.floor(this.player.y / TILE_SIZE);
     for (let dy = -1; dy <= 1; dy++) {
@@ -3249,6 +3259,7 @@ export class GameEngine {
       (a) =>
         !a.isPlayer &&
         !a.dead &&
+        !a.isFollower &&
         !a.hostileToPlayer &&
         a.vehicleId === null &&
         !a.shopType &&
@@ -3257,6 +3268,12 @@ export class GameEngine {
     );
     if (npc) {
       this.currentContext = { kind: 'npc', label: 'TALK', subLabel: npc.name || 'Local' };
+      return;
+    }
+
+    const mate = this.features.crew().find((c) => Math.hypot(c.x - this.player.x, c.y - this.player.y) < 40);
+    if (mate) {
+      this.currentContext = { kind: 'npc', label: 'TALK', subLabel: 'Crew' };
       return;
     }
 
@@ -3277,6 +3294,8 @@ export class GameEngine {
       this.tryEnterVehicle(nearVeh);
       return;
     }
+
+    if (this.features.interact()) return;
 
     const ptx = Math.floor(this.player.x / TILE_SIZE);
     const pty = Math.floor(this.player.y / TILE_SIZE);
@@ -3422,7 +3441,7 @@ export class GameEngine {
     const npc = this.actors.find(
       (a) =>
         !a.isPlayer &&
-        !a.dead &&
+        !a.dead && !a.isFollower &&
         !a.hostileToPlayer &&
         a.vehicleId === null &&
         !a.shopType &&
@@ -3431,6 +3450,10 @@ export class GameEngine {
     );
     if (npc) {
       this.openTalk(npc);
+    }
+    if (!npc) {
+      const mate = this.features.crew().find((c) => Math.hypot(c.x - this.player.x, c.y - this.player.y) < 40);
+      if (mate) this.openTalk(mate);
     }
   }
 
@@ -3838,8 +3861,8 @@ export class GameEngine {
     const chaDiscount = Math.max(0.55, 1 - (this.stats.cha - 5) * 0.03);
     const opts: TalkOption[] = [
       { id: 'chat', label: 'Small Talk', icon: '💬', desc: 'Build rapport & gain +CHA' },
-      { id: 'hire', label: 'Recruit Ally', icon: '🤝', desc: 'Follow & guard you', cost: Math.floor(85 * chaDiscount) },
-      { id: 'mug', label: 'Intimidate', icon: '💢', desc: 'Demand cash (risks witness!)' },
+      ...this.features.talkOptions(npc, chaDiscount),
+      ...(npc.isFollower ? [] : [{ id: 'mug', label: 'Intimidate', icon: '💢', desc: 'Demand cash (risks witness!)' }]),
     ];
     this.mode = 'talk';
     this.onTalkOpen(npc, opts);
@@ -3857,15 +3880,8 @@ export class GameEngine {
       this.trainStat('cha', 0.35);
       this.addSpeech(npc, this.pickRandom(NPC_SPEECH.greet), 'chat');
       this.reputation += 1;
-    } else if (id === 'hire') {
-      const cost = Math.floor(85 * Math.max(0.55, 1 - (this.stats.cha - 5) * 0.03));
-      if (this.cash >= cost) {
-        this.cash -= cost;
-        npc.isFollower = true;
-        npc.faction = 'player';
-        this.addSpeech(npc, this.pickRandom(NPC_SPEECH.ally), 'heart');
-        audio.pickup(true);
-      }
+    } else if (this.features.talk(id, npc, Math.max(0.55, 1 - (this.stats.cha - 5) * 0.03))) {
+      // ลูกน้อง / โน้มน้าว
     } else if (id === 'mug') {
       const amt = npc.isRich ? 90 : 35;
       this.cash += amt;
@@ -4100,6 +4116,8 @@ export class GameEngine {
       drawCorpse(ctx, c);
     }
 
+    this.features.drawGround(ctx, x0, y0, x1, y1);
+
     // 4. Flat interior floor rugs before unified Y-sort pass
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
@@ -4178,13 +4196,22 @@ export class GameEngine {
     for (const a of this.actors) {
       if (a.dead || a.vehicleId !== null) continue;
       if (a.x < camX - 60 || a.x > camX + this.vw + 60 || a.y < camY - 60 || a.y > camY + this.vh + 60) continue;
-      drawQueue.push({ sortY: a.y + 10, draw: () => drawActor(ctx, a, this.time) });
+      drawQueue.push({
+        sortY: a.y + 10,
+        draw: () => {
+          if (a.isPlayer && this.features.sneaking) ctx.globalAlpha = 0.6;
+          drawActor(ctx, a, this.time);
+          ctx.globalAlpha = 1;
+        },
+      });
     }
 
     drawQueue.sort((a, b) => a.sortY - b.sortY);
     for (let i = 0; i < drawQueue.length; i++) {
       drawQueue[i].draw();
     }
+
+    this.features.drawOverlay(ctx);
 
     // 6. Melee charge lunge preview & gun aim preview sightline
     if (this.mode === 'playing' && this.player.vehicleId === null && this.meleeCharge > 0.05) {
@@ -4829,7 +4856,9 @@ export class GameEngine {
   }
 
   private pushHud() {
-    const boss = this.actors.find((a) => a.id === this.bossId);
+    const pm = this.features.pm();
+    const nearPm = pm && !pm.dead && Math.hypot(pm.x - this.player.x, pm.y - this.player.y) < 600;
+    const boss = nearPm ? pm : this.actors.find((a) => a.id === this.bossId);
     const curVeh = this.vehicles.find((v) => v.id === this.player.vehicleId);
     const hour = Math.floor(this.dayTime * 24);
     const min = Math.floor(((this.dayTime * 24) % 1) * 60);
@@ -4878,7 +4907,7 @@ export class GameEngine {
       destroyedProps: this.destroyedProps,
       followers: this.actors.filter((a) => !a.dead && a.isFollower).length,
       mainQuest: this.mainQuest ? { ...this.mainQuest } : null,
-      sideQuests: this.sideQuests.map((q) => ({ ...q })),
+      sideQuests: [this.features.quest(), ...this.sideQuests.map((q) => ({ ...q }))],
       availableContracts: this.availableContracts.map((q) => ({ ...q })),
       eventBanner: this.eventBanner,
       contextAction: { ...this.currentContext },

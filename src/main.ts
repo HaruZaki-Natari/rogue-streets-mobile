@@ -1,3 +1,4 @@
+import { initFeatureUi } from './featureUi';
 import {
   BEARD_STYLES,
   DEFAULT_APPEARANCE,
@@ -625,6 +626,8 @@ const engine = new GameEngine(canvas, input, {
   },
 });
 
+const syncFeatureUi = initFeatureUi(engine);
+
 // Wire buttons
 el('btn-play').onclick = () => {
   if (!engine.loadFromSlot(engine.activeSlot)) engine.startNewGame(1);
@@ -872,6 +875,7 @@ function loop(now: number) {
   last = now;
   engine.step(dt);
   engine.render();
+  syncFeatureUi();
   if (engine.mode === 'playing') engine.renderMinimap(minimap, true);
   if (engine.mode === 'map') engine.renderMinimap(fullmap, false);
 

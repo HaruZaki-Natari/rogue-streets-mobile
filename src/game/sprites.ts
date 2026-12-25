@@ -2988,6 +2988,219 @@ export function drawVehicle(
     ctx.restore();
   };
 
+  if (v.type === 'monkey') {
+    const riderApp = resolveVehicleRider(v, driver);
+    const hop = moving ? Math.abs(Math.sin(time * 18 + v.id)) * 4 : Math.sin(time * 4 + v.id) * 0.8;
+    const armSwing = moving ? Math.sin(time * 18 + v.id) * 5 : 0;
+    ctx.save();
+    ctx.translate(v.x + shOffX * 0.6, v.y + shOffY * 0.6);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = `rgba(0,0,0,${0.36 - nightAlpha * 0.1})`;
+    fillRoundBox(ctx, -12, -9, 24, 18, 8);
+    ctx.restore();
+    slice(hop, () => {
+      // Swinging curly tail
+      ctx.strokeStyle = '#5c3a1a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.quadraticCurveTo(-20, Math.sin(time * 12 + v.id) * 6, -24, -Math.sin(time * 8) * 5);
+      ctx.stroke();
+      // Arms/legs
+      ctx.fillStyle = baseCol;
+      fillRoundBox(ctx, 2 + armSwing, -12, 10, 5, 2);
+      fillRoundBox(ctx, 2 - armSwing, 7, 10, 5, 2);
+      fillRoundBox(ctx, -10 - armSwing * 0.5, -11, 8, 5, 2);
+      fillRoundBox(ctx, -10 + armSwing * 0.5, 6, 8, 5, 2);
+      // Body
+      ctx.fillStyle = '#2d1c0c';
+      fillRoundBox(ctx, -12, -9, 24, 18, 7);
+      ctx.fillStyle = baseCol;
+      fillRoundBox(ctx, -10, -7, 20, 14, 6);
+      // Head + ears + lighter face
+      ctx.fillStyle = '#2d1c0c';
+      fillRoundBox(ctx, 4, -8, 13, 16, 6);
+      ctx.fillStyle = baseCol;
+      fillRoundBox(ctx, 5, -11, 5, 4, 2);
+      fillRoundBox(ctx, 5, 7, 5, 4, 2);
+      fillRoundBox(ctx, 5, -7, 11, 14, 5);
+      ctx.fillStyle = '#e7c6a5';
+      fillRoundBox(ctx, 9, -5, 6, 10, 3);
+      ctx.fillStyle = '#111';
+      ctx.fillRect(12, -3, 2, 2);
+      ctx.fillRect(12, 1, 2, 2);
+    });
+    if (riderApp && !v.destroyed) {
+      slice(8 + hop, () => {
+        ctx.fillStyle = '#090d12';
+        fillRoundBox(ctx, -7, -6, 12, 12, 4);
+        ctx.fillStyle = riderApp.topColor;
+        fillRoundBox(ctx, -6, -5, 10, 10, 3);
+        ctx.fillStyle = riderApp.skinColor;
+        ctx.beginPath(); ctx.arc(-1, 0, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = riderApp.hat !== 'none' ? riderApp.hatColor : riderApp.hairColor;
+        ctx.beginPath(); ctx.arc(-1, 0, 4.2, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+    return;
+  }
+
+  if (v.type === 'wheelchair') {
+    const riderApp = resolveVehicleRider(v, driver);
+    ctx.save();
+    ctx.translate(v.x + shOffX * 0.7, v.y + shOffY * 0.7);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = `rgba(0,0,0,${0.36 - nightAlpha * 0.1})`;
+    fillRoundBox(ctx, -14, -12, 28, 24, 5);
+    ctx.restore();
+    slice(1, () => {
+      // Big chrome wheels
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(-10, -13, 18, 4); ctx.fillRect(-10, 9, 18, 4);
+      ctx.fillStyle = '#e2e8f0'; ctx.fillRect(-7, -12.5, 12, 2.5); ctx.fillRect(-7, 10, 12, 2.5);
+      // Small front casters
+      drawTurningTire(12, -9, 6, 3, steer * 0.6);
+      drawTurningTire(12, 9, 6, 3, steer * 0.6);
+      // Seat & frame
+      ctx.fillStyle = '#cbd5e1'; fillRoundBox(ctx, -10, -10, 22, 20, 3);
+      ctx.fillStyle = baseCol; fillRoundBox(ctx, -8, -8, 16, 16, 2);
+      // Twin turbo rockets!
+      ctx.fillStyle = '#334155'; ctx.fillRect(-15, -7, 7, 4); ctx.fillRect(-15, 3, 7, 4);
+      if (moving && !v.destroyed) {
+        const fl = 6 + Math.sin(time * 40) * 3;
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(-15 - fl, -6.5, fl, 3); ctx.fillRect(-15 - fl, 3.5, fl, 3);
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(-15 - fl * 0.5, -6, fl * 0.5, 2); ctx.fillRect(-15 - fl * 0.5, 4, fl * 0.5, 2);
+      }
+    });
+    if (riderApp && !v.destroyed) {
+      slice(6, () => {
+        ctx.fillStyle = riderApp.topColor; fillRoundBox(ctx, -5, -6, 10, 12, 3);
+        ctx.fillStyle = riderApp.skinColor; ctx.beginPath(); ctx.arc(1, 0, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = riderApp.hat !== 'none' ? riderApp.hatColor : riderApp.hairColor;
+        ctx.beginPath(); ctx.arc(1, 0, 4.1, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+    return;
+  }
+
+  if (v.type === 'hoverboard') {
+    const riderApp = resolveVehicleRider(v, driver);
+    const hover = 3 + Math.sin(time * 8 + v.id) * 1.6;
+    ctx.save();
+    ctx.translate(v.x + shOffX * 0.5, v.y + shOffY * 0.5 + 3);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    fillRoundBox(ctx, -16, -7, 32, 14, 7);
+    ctx.restore();
+    slice(hover, () => {
+      ctx.drawImage(getGlowSprite(baseCol === '#ec4899' ? 'rgba(236,72,153,0.42)' : 'rgba(34,211,238,0.42)', 26), -26, -26);
+      ctx.fillStyle = '#0f172a'; fillRoundBox(ctx, -17, -8, 34, 16, 8);
+      ctx.fillStyle = baseCol; fillRoundBox(ctx, -15, -6, 30, 12, 6);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(-10, -2, 20, 4);
+    });
+    if (riderApp && !v.destroyed) {
+      slice(hover + 4, () => {
+        ctx.fillStyle = riderApp.topColor; fillRoundBox(ctx, -5, -7, 10, 14, 3);
+        ctx.fillStyle = riderApp.skinColor; ctx.beginPath(); ctx.arc(0, 0, 4.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = riderApp.hat !== 'none' ? riderApp.hatColor : riderApp.hairColor;
+        ctx.beginPath(); ctx.arc(0, 0, 4.4, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+    return;
+  }
+
+  if (v.type === 'golfcart') {
+    const riderApp = resolveVehicleRider(v, driver);
+    ctx.save();
+    ctx.translate(v.x + shOffX, v.y + shOffY);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    fillRoundBox(ctx, -l / 2, -w / 2, l, w, 5);
+    ctx.restore();
+    slice(0, () => {
+      drawTurningTire(-l / 2 + 8, -w / 2 - 1, 9, 5, 0);
+      drawTurningTire(-l / 2 + 8, w / 2 + 1, 9, 5, 0);
+      drawTurningTire(l / 2 - 8, -w / 2 - 1, 9, 5, steer * 0.6);
+      drawTurningTire(l / 2 - 8, w / 2 + 1, 9, 5, steer * 0.6);
+    });
+    slice(4, () => {
+      ctx.fillStyle = '#1e293b'; fillRoundBox(ctx, -l / 2, -w / 2, l, w, 5);
+      ctx.fillStyle = baseCol; fillRoundBox(ctx, -l / 2 + 2, -w / 2 + 2, l - 4, w - 4, 4);
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(-10, -w / 2 + 4, 14, w - 8);
+    });
+    if (riderApp && !v.destroyed) {
+      slice(7, () => {
+        ctx.fillStyle = riderApp.topColor; fillRoundBox(ctx, -4, -6, 9, 10, 3);
+        ctx.fillStyle = riderApp.skinColor; ctx.beginPath(); ctx.arc(1, -1, 4.2, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+    slice(11, () => {
+      ctx.fillStyle = '#fefce8'; fillRoundBox(ctx, -l / 2 + 3, -w / 2 + 2, l - 12, w - 4, 4);
+      ctx.fillStyle = '#ca8a04'; ctx.fillRect(-l / 2 + 5, -w / 2 + 4, l - 16, 2);
+    });
+    return;
+  }
+
+  if (v.type === 'tank') {
+    ctx.save();
+    ctx.translate(v.x + shOffX * 1.1, v.y + shOffY * 1.1);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = 'rgba(0,0,0,0.44)';
+    fillRoundBox(ctx, -l / 2, -w / 2, l, w, 4);
+    ctx.restore();
+    slice(0, () => {
+      // Heavy treads
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(-l / 2, -w / 2 - 2, l, 9);
+      ctx.fillRect(-l / 2, w / 2 - 7, l, 9);
+      ctx.fillStyle = '#374151';
+      for (let i = -l / 2 + 4; i < l / 2 - 4; i += 8) {
+        ctx.fillRect(i, -w / 2 - 1, 3, 7);
+        ctx.fillRect(i, w / 2 - 6, 3, 7);
+      }
+    });
+    slice(4, () => {
+      ctx.fillStyle = '#090d12'; fillRoundBox(ctx, -l / 2 + 2, -w / 2 + 5, l - 4, w - 10, 4);
+      ctx.fillStyle = baseCol; fillRoundBox(ctx, -l / 2 + 4, -w / 2 + 7, l - 8, w - 14, 3);
+      ctx.fillStyle = topCol; ctx.fillRect(l / 2 - 18, -w / 2 + 9, 10, w - 18);
+    });
+    slice(10, () => {
+      // Turret + long barrel
+      ctx.fillStyle = '#090d12'; fillRoundBox(ctx, -14, -12, 26, 24, 6);
+      ctx.fillStyle = darkCol; fillRoundBox(ctx, -12, -10, 22, 20, 5);
+      ctx.fillStyle = '#1f2937'; ctx.fillRect(8, -3, 30, 6);
+      ctx.fillStyle = '#9ca3af'; ctx.fillRect(34, -4, 5, 8);
+      ctx.fillStyle = '#facc15'; ctx.fillRect(-4, -3, 6, 6);
+    });
+    return;
+  }
+
+  if (v.type === 'monster') {
+    ctx.save();
+    ctx.translate(v.x + shOffX * 1.15, v.y + shOffY * 1.15);
+    ctx.rotate(v.angle);
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    fillRoundBox(ctx, -l / 2, -w / 2, l, w, 6);
+    ctx.restore();
+    slice(0, () => {
+      // Giant knobby tires!
+      drawTurningTire(-l / 2 + 12, -w / 2 - 3, 20, 11, 0);
+      drawTurningTire(-l / 2 + 12, w / 2 + 3, 20, 11, 0);
+      drawTurningTire(l / 2 - 12, -w / 2 - 3, 20, 11, steer * 0.55);
+      drawTurningTire(l / 2 - 12, w / 2 + 3, 20, 11, steer * 0.55);
+    });
+    slice(6, () => {
+      ctx.fillStyle = '#090d12'; fillRoundBox(ctx, -l / 2 + 4, -w / 2 + 6, l - 8, w - 12, 6);
+      ctx.fillStyle = baseCol; fillRoundBox(ctx, -l / 2 + 6, -w / 2 + 8, l - 12, w - 16, 5);
+      // Racing stripes + roll cage
+      ctx.fillStyle = '#fef08a'; ctx.fillRect(-l / 2 + 8, -4, l - 16, 8);
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(-8, -w / 2 + 10, 16, w - 20);
+      ctx.fillStyle = '#38bdf8'; ctx.fillRect(10, -w / 2 + 11, 7, w - 22);
+      // Bullbar
+      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(l / 2 - 4, -w / 2 + 8, 5, w - 16);
+    });
+    return;
+  }
+
   if (v.type === 'bike') {
     const lean = Math.max(-1, Math.min(1, steer * 2.2)) * Math.min(1, Math.abs(v.speed) / 210) * 3.2;
     const riderApp = resolveVehicleRider(v, driver);

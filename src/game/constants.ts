@@ -21,7 +21,7 @@ export const WORLD_W = 560;
 export const WORLD_H = 320;
 export const MAX_ACTIVE_NPCS = 180;
 export const MAX_PARTICLES = 180;
-export const GAME_VERSION = 'v7.4.13';
+export const GAME_VERSION = 'v8.0.0';
 
 export const PROP_META: Record<
   PropType,
@@ -140,6 +140,14 @@ export const WEAPON_ORDER: WeaponId[] = [
   'flame',
   'molotov',
   'rocket',
+  'plunger',
+  'fish',
+  'banana',
+  'confetti',
+  'freeze',
+  'shrink',
+  'tesla',
+  'dubstep',
 ];
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -202,6 +210,46 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'rocket', name: 'RPG', icon: '🚀', rarity: 'legendary', damage: 120, wallMult: 2.8,
     fireRate: 0.9, speed: 460, spread: 0.02, pellets: 1, range: 560, explosive: 110,
     ammoCost: 1, color: '#ff5252', recoil: 8.5, price: 480, source: 'Black Market NPC', fireMode: 'single',
+  },
+  plunger: {
+    id: 'plunger', name: 'PLUNGER', icon: '🪠', rarity: 'junk', damage: 26, wallMult: 0.5,
+    fireRate: 3.5, speed: 0, spread: 0, pellets: 1, range: 56, stun: 1.4, ammoCost: 0,
+    color: '#ef4444', recoil: 2.2, price: 45, source: 'Gag Shop / Toilets',
+  },
+  fish: {
+    id: 'fish', name: 'GIANT TUNA', icon: '🐟', rarity: 'uncommon', damage: 42, wallMult: 0.9,
+    fireRate: 2.5, speed: 0, spread: 0, pellets: 1, range: 62, stun: 1.1, ammoCost: 0,
+    color: '#38bdf8', recoil: 3.6, price: 85, source: 'Harbor / Gag Shop',
+  },
+  banana: {
+    id: 'banana', name: 'BANANA GUN', icon: '🍌', rarity: 'uncommon', damage: 19, wallMult: 0.3,
+    fireRate: 3.8, speed: 510, spread: 0.08, pellets: 1, range: 350, stun: 2.8, ammoCost: 0,
+    color: '#facc15', recoil: 1.8, price: 130, source: 'Gag Shop / Monkeys', fireMode: 'single',
+  },
+  confetti: {
+    id: 'confetti', name: 'PARTY CANNON', icon: '🎊', rarity: 'rare', damage: 16, wallMult: 0.7,
+    fireRate: 2.2, speed: 440, spread: 0.55, pellets: 8, range: 260, stun: 0.9, ammoCost: 1,
+    color: '#f472b6', recoil: 3.2, price: 195, source: 'Gag Shop / Disco Events', fireMode: 'single',
+  },
+  freeze: {
+    id: 'freeze', name: 'FREEZE RAY', icon: '❄️', rarity: 'epic', damage: 22, wallMult: 0.4,
+    fireRate: 5.2, speed: 560, spread: 0.06, pellets: 1, range: 340, stun: 4.2, ammoCost: 1,
+    color: '#67e8f9', recoil: 1.1, price: 320, source: 'Black Market / Lab', fireMode: 'auto',
+  },
+  shrink: {
+    id: 'shrink', name: 'SHRINK RAY', icon: '🔬', rarity: 'epic', damage: 18, wallMult: 0.25,
+    fireRate: 3.4, speed: 590, spread: 0.04, pellets: 1, range: 370, stun: 3.4, ammoCost: 1,
+    color: '#c084fc', recoil: 1.2, price: 360, source: 'Alien Drops / Black Mkt', fireMode: 'single',
+  },
+  tesla: {
+    id: 'tesla', name: 'TESLA COIL', icon: '🌩️', rarity: 'legendary', damage: 28, wallMult: 0.8,
+    fireRate: 8.5, speed: 680, spread: 0.16, pellets: 2, range: 320, stun: 1.6, ammoCost: 1,
+    color: '#38bdf8', recoil: 1.6, price: 450, source: 'Red Zone / Black Mkt', fireMode: 'auto',
+  },
+  dubstep: {
+    id: 'dubstep', name: 'BASS CANNON', icon: '🔊', rarity: 'legendary', damage: 64, wallMult: 2.2,
+    fireRate: 1.2, speed: 390, spread: 0.05, pellets: 1, range: 360, explosive: 105, stun: 1.8, ammoCost: 1,
+    color: '#22d3ee', recoil: 6.5, price: 520, source: 'Disco Events / Black Mkt', fireMode: 'single',
   },
 };
 
@@ -274,6 +322,30 @@ export const VEHICLE_SPECS: Record<
   bike: {
     label: 'MOTORBIKE', maxSpeed: 440, accel: 590, turnRate: 4.1, hp: 95, width: 16, length: 34, ramPower: 0.7,
     colors: ['#ef4444', '#facc15', '#38bdf8', '#f8fafc'],
+  },
+  monkey: {
+    label: 'MONKEY MOUNT', maxSpeed: 375, accel: 620, turnRate: 5.0, hp: 165, width: 22, length: 30, ramPower: 1.05,
+    colors: ['#8b5a2b', '#a47148', '#6f4518'],
+  },
+  wheelchair: {
+    label: 'TURBO CHAIR', maxSpeed: 390, accel: 640, turnRate: 4.8, hp: 130, width: 24, length: 32, ramPower: 1.35,
+    colors: ['#38bdf8', '#ef4444', '#facc15'],
+  },
+  hoverboard: {
+    label: 'HOVERBOARD', maxSpeed: 460, accel: 660, turnRate: 5.2, hp: 115, width: 18, length: 34, ramPower: 0.85,
+    colors: ['#22d3ee', '#ec4899', '#a3e635'],
+  },
+  golfcart: {
+    label: 'GOLD CART', maxSpeed: 295, accel: 360, turnRate: 3.7, hp: 190, width: 28, length: 44, ramPower: 1.4,
+    colors: ['#facc15', '#f8fafc', '#10b981'],
+  },
+  tank: {
+    label: 'MINI TANK', maxSpeed: 215, accel: 210, turnRate: 1.95, hp: 920, width: 42, length: 68, ramPower: 6.5,
+    colors: ['#4d613c', '#334155', '#7f1d1d'],
+  },
+  monster: {
+    label: 'MONSTER TRUCK', maxSpeed: 320, accel: 370, turnRate: 2.5, hp: 620, width: 44, length: 72, ramPower: 5.2,
+    colors: ['#e8483c', '#f59e0b', '#06b6d4'],
   },
 };
 

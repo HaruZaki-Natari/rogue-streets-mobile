@@ -2,7 +2,7 @@ import { Features } from './features';
 import { PM_OFFICE } from './governmentQuarter';
 import { drawGroundDecal, drawWallArt, drawPowerLines } from './decor';
 import { clearBuildingCache, drawBuildingExteriorAndRoof } from './buildingArt';
-import { AUDIO_CONFIG, COMBAT_CONFIG, CRASH_CONFIG, FOG_CONFIG, loadSettings, MINIMAP_ZOOMS, PERF_CONFIG, PROP_CRASH_CLASS, ROAD_CONFIG, saveSettings, VEHICLE_TUNING_CONFIG, WATER_CONFIG, WEAPON_OFFSETS } from './config';
+import { AUDIO_CONFIG, COMBAT_CONFIG, CRASH_CONFIG, FOG_CONFIG, GRAPHICS_PRESETS, loadSettings, MINIMAP_ZOOMS, PERF_CONFIG, PROP_CRASH_CLASS, ROAD_CONFIG, saveSettings, VEHICLE_TUNING_CONFIG, WATER_CONFIG, WEAPON_OFFSETS } from './config';
 import { audio } from './audio';
 import {
   DEFAULT_APPEARANCE,
@@ -157,7 +157,19 @@ export class GameEngine {
   private ammo: Record<WeaponId, number> = {
     fists: 999, pipe: 999, bat: 999, katana: 999, taser: 999,
     pistol: 18, shotgun: 0, smg: 0, rifle: 0, flame: 0, molotov: 0, rocket: 0,
+    plunger: 999, fish: 999, banana: 999, confetti: 12, freeze: 18, shrink: 12, tesla: 36, dubstep: 8,
   };
+
+  private spawnPickup(x: number, y: number, kind: Pickup['kind'], amount: number) {
+    this.pickups.push({
+      id: this.nextPickupId++,
+      x,
+      y,
+      kind,
+      amount,
+      bobPhase: Math.random() * Math.PI * 2,
+    });
+  }
 
   // Wanted & witness state
   private wanted = 0;
@@ -365,7 +377,21 @@ export class GameEngine {
 
   public applySettings(patch: Partial<GameSettings>) {
     const prevQuality = this.settings.quality;
-    this.settings = { ...this.settings, ...patch };
+    const prevScale = this.settings.resScale ?? 1;
+    let merged: GameSettings = { ...this.settings, ...patch };
+    if (patch.quality && patch.quality !== prevQuality) {
+      const preset = GRAPHICS_PRESETS[patch.quality];
+      if (preset) {
+        merged = {
+          ...merged,
+          shadows: patch.shadows ?? preset.shadows,
+          lighting: patch.lighting ?? preset.lighting,
+          postFx: patch.postFx ?? preset.postFx,
+          resScale: patch.resScale ?? preset.resScale,
+        };
+      }
+    }
+    this.settings = merged;
     this.showFps = this.settings.showFps;
     audio.muted = this.settings.muted;
     audio.setVolumes({
@@ -376,7 +402,7 @@ export class GameEngine {
     });
     this.input.aimReleaseOnly = this.settings.aimRelease;
     saveSettings(this.settings);
-    if (patch.quality && patch.quality !== prevQuality) {
+    if ((patch.quality && patch.quality !== prevQuality) || (this.settings.resScale ?? 1) !== prevScale) {
       this.resize();
     }
     this.pushHud();
@@ -400,7 +426,16 @@ export class GameEngine {
   }
 
   public resize() {
-    const dpr = this.settings.quality === 'low' ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+    const scale = this.settings.resScale ?? 1.0;
+    const baseDpr =
+      this.settings.quality === 'potato'
+        ? 0.8
+        : this.settings.quality === 'low'
+          ? 1.0
+          : this.settings.quality === 'ultra'
+            ? Math.min(2.0, window.devicePixelRatio || 1)
+            : Math.min(1.5, window.devicePixelRatio || 1);
+    const dpr = Math.max(0.65, Math.min(2.0, baseDpr * scale));
     const root = document.documentElement;
     const vw = root.clientWidth || window.innerWidth;
     const vh = root.clientHeight || window.innerHeight;
@@ -519,6 +554,7 @@ export class GameEngine {
       this.ammo = {
         fists: 999, pipe: 999, bat: 999, katana: 999, taser: 999,
         pistol: 18, shotgun: 0, smg: 0, rifle: 0, flame: 0, molotov: 0, rocket: 0,
+        plunger: 999, fish: 999, banana: 999, confetti: 12, freeze: 18, shrink: 12, tesla: 36, dubstep: 8,
       };
       this.initQuests();
     } else {
@@ -1098,13 +1134,16 @@ export class GameEngine {
   }
 
   private spawnParticles(x: number, y: number, color: string, count: number, speed = 110, smoke = false) {
-    const cap =
-      this.settings.quality === 'low'
-        ? PERF_CONFIG.lowParticleCap
-        : this.settings.quality === 'high'
-          ? PERF_CONFIG.highParticleCap
-          : Math.min(MAX_PARTICLES, PERF_CONFIG.medParticleCap);
-    const scaledCount = this.settings.quality === 'low' ? Math.max(1, Math.ceil(count * 0.5)) : count;
+    const preset = GRAPHICS_PRESETS[this.settings.quality] ?? GRAPHICS_PRESETS.med;
+    const cap = preset.particleCap;
+    const scaledCount =
+      this.settings.quality === 'potato'
+        ? 1
+        : this.settings.quality === 'low'
+          ? Math.max(1, Math.ceil(count * 0.5))
+          : this.settings.quality === 'ultra'
+            ? Math.ceil(count * 1.35)
+            : count;
     for (let i = 0; i < scaledCount; i++) {
       if (this.particles.length >= cap) this.particles.shift();
       const ang = Math.random() * Math.PI * 2;
@@ -3561,6 +3600,11 @@ export class GameEngine {
           'MAD MANIAC',
           'BUILDING FIRE',
           'RIOT PROTEST',
+          'MONKEY STAMPEDE',
+          'WHEELCHAIR DERBY',
+          'BANANA HEIST',
+          'DISCO FLASH MOB',
+          'ALIEN PROBE DROP',
         ]
       : [
           'TURF WAR',
@@ -3572,6 +3616,9 @@ export class GameEngine {
           'MAD MANIAC',
           'BUILDING FIRE',
           'RIOT PROTEST',
+          'BANANA HEIST',
+          'DISCO FLASH MOB',
+          'ALIEN PROBE DROP',
         ];
     const picked = this.pickRandom(events);
 
@@ -3890,6 +3937,66 @@ export class GameEngine {
       };
       this.addSpeech(maniac, 'HEHEHEHEHE!!', 'angry', 5);
       this.actors.push(maniac);
+    } else if (picked === 'MONKEY STAMPEDE') {
+      soundKind = 'shout';
+      caption = 'OOH OOH AAH!!';
+      color = '#a47148';
+      const mkSpec = VEHICLE_SPECS.monkey;
+      this.vehicles.push({
+        id: this.nextVehicleId++, type: 'monkey', x: ex, y: ey, angle: Math.random() * Math.PI * 2,
+        speed: 0, maxSpeed: mkSpec.maxSpeed, accel: mkSpec.accel, turnRate: mkSpec.turnRate,
+        width: mkSpec.width, length: mkSpec.length, hp: mkSpec.hp, maxHp: mkSpec.hp,
+        color: mkSpec.colors[0], ramPower: mkSpec.ramPower, driverId: null, aiDriver: false,
+        sirenPhase: 0, smokeTimer: 0, destroyed: false,
+      });
+      this.spawnPickup(ex + 22, ey, 'cash', 65);
+      this.spawnParticles(ex, ey, '#facc15', 14, 150);
+    } else if (picked === 'WHEELCHAIR DERBY') {
+      soundKind = 'rev';
+      caption = 'TURBO GRANDPA!!';
+      color = '#38bdf8';
+      const wcSpec = VEHICLE_SPECS.wheelchair;
+      this.vehicles.push({
+        id: this.nextVehicleId++, type: 'wheelchair', x: ex, y: ey, angle: Math.random() * Math.PI * 2,
+        speed: 0, maxSpeed: wcSpec.maxSpeed, accel: wcSpec.accel, turnRate: wcSpec.turnRate,
+        width: wcSpec.width, length: wcSpec.length, hp: wcSpec.hp, maxHp: wcSpec.hp,
+        color: wcSpec.colors[0], ramPower: wcSpec.ramPower, driverId: null, aiDriver: false,
+        sirenPhase: 0, smokeTimer: 0, destroyed: false,
+      });
+      this.spawnPickup(ex - 20, ey, 'medkit', 1);
+      this.spawnParticles(ex, ey, '#38bdf8', 14, 140);
+    } else if (picked === 'BANANA HEIST') {
+      soundKind = 'crowd';
+      caption = 'BANANA DROP!!';
+      color = '#facc15';
+      this.spawnPickup(ex, ey, 'cash', 90);
+      this.spawnPickup(ex + 24, ey + 10, 'ammo', 1);
+      this.spawnPickup(ex - 24, ey - 10, 'grenade', 2);
+      this.spawnParticles(ex, ey, '#facc15', 18, 170);
+    } else if (picked === 'DISCO FLASH MOB') {
+      soundKind = 'crowd';
+      caption = 'PARTY TIME!!';
+      color = '#ec4899';
+      this.spawnPickup(ex, ey, 'cash', 110);
+      this.spawnPickup(ex + 18, ey - 12, 'armor', 1);
+      for (const c of ['#ec4899', '#22d3ee', '#facc15', '#a3e635']) {
+        this.spawnParticles(ex, ey, c, 8, 190);
+      }
+    } else if (picked === 'ALIEN PROBE DROP') {
+      soundKind = 'alarm';
+      caption = 'UFO SIGHTING!!';
+      color = '#c084fc';
+      const hbSpec = VEHICLE_SPECS.hoverboard;
+      this.vehicles.push({
+        id: this.nextVehicleId++, type: 'hoverboard', x: ex, y: ey, angle: Math.random() * Math.PI * 2,
+        speed: 0, maxSpeed: hbSpec.maxSpeed, accel: hbSpec.accel, turnRate: hbSpec.turnRate,
+        width: hbSpec.width, length: hbSpec.length, hp: hbSpec.hp, maxHp: hbSpec.hp,
+        color: hbSpec.colors[0], ramPower: hbSpec.ramPower, driverId: null, aiDriver: false,
+        sirenPhase: 0, smokeTimer: 0, destroyed: false,
+      });
+      this.spawnPickup(ex + 22, ey + 8, 'cash', 140);
+      this.spawnPickup(ex - 22, ey - 8, 'ammo', 2);
+      this.spawnParticles(ex, ey, '#c084fc', 20, 210);
     }
 
     // NO top spoiler banner! Let the player HEAR it and stumble right into the surprise!

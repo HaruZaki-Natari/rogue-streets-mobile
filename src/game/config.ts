@@ -16,6 +16,61 @@ export const DEFAULT_SETTINGS: GameSettings = {
   volSfx: 0.85,
   volBgm: 0.6,
   volAmbience: 0.7,
+  shadows: 'blob',
+  lighting: 'basic',
+  postFx: true,
+  resScale: 1.0,
+};
+
+export const GRAPHICS_PRESETS: Record<
+  import('./types').QualityTier,
+  Pick<GameSettings, 'shadows' | 'lighting' | 'postFx' | 'resScale'> & { label: string; desc: string; particleCap: number }
+> = {
+  potato: {
+    label: 'POTATO (MAX FPS)',
+    desc: 'Ultra-light for older phones',
+    shadows: 'off',
+    lighting: 'off',
+    postFx: false,
+    resScale: 0.75,
+    particleCap: 45,
+  },
+  low: {
+    label: 'LOW',
+    desc: 'Smooth 60fps, clean look',
+    shadows: 'blob',
+    lighting: 'off',
+    postFx: false,
+    resScale: 0.85,
+    particleCap: 90,
+  },
+  med: {
+    label: 'BALANCED',
+    desc: 'Best mobile default',
+    shadows: 'blob',
+    lighting: 'basic',
+    postFx: true,
+    resScale: 1.0,
+    particleCap: 140,
+  },
+  high: {
+    label: 'HIGH',
+    desc: 'Dynamic shadows & rich FX',
+    shadows: 'dynamic',
+    lighting: 'basic',
+    postFx: true,
+    resScale: 1.0,
+    particleCap: 200,
+  },
+  ultra: {
+    label: 'ULTRA (CINEMATIC)',
+    desc: 'Neon bloom, crisp shadows & FX',
+    shadows: 'dynamic',
+    lighting: 'bloom',
+    postFx: true,
+    resScale: 1.15,
+    particleCap: 280,
+  },
 };
 
 export const PERF_CONFIG = {
@@ -25,6 +80,7 @@ export const PERF_CONFIG = {
   lowParticleCap: 90,
   medParticleCap: 140,
   highParticleCap: 200,
+  ultraParticleCap: 280,
 };
 
 export const COMBAT_CONFIG = {
@@ -76,6 +132,14 @@ export const WEAPON_OFFSETS: Record<
   flame: { muzzleDist: 24, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#dc2626', holsterLen: 14 },
   molotov: { muzzleDist: 16, muzzleLat: 2, holsterSlot: 'hip', holsterColor: '#f97316', holsterLen: 7 },
   rocket: { muzzleDist: 28, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#4d7c0f', holsterLen: 17 },
+  plunger: { muzzleDist: 18, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#ef4444', holsterLen: 13 },
+  fish: { muzzleDist: 20, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#38bdf8', holsterLen: 15 },
+  banana: { muzzleDist: 18, muzzleLat: 2, holsterSlot: 'hip', holsterColor: '#facc15', holsterLen: 9 },
+  confetti: { muzzleDist: 24, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#f472b6', holsterLen: 14 },
+  freeze: { muzzleDist: 23, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#67e8f9', holsterLen: 13 },
+  shrink: { muzzleDist: 22, muzzleLat: 2, holsterSlot: 'hip', holsterColor: '#c084fc', holsterLen: 11 },
+  tesla: { muzzleDist: 24, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#38bdf8', holsterLen: 14 },
+  dubstep: { muzzleDist: 26, muzzleLat: 2, holsterSlot: 'back', holsterColor: '#22d3ee', holsterLen: 16 },
 };
 
 export const ROAD_CONFIG = {
@@ -227,7 +291,14 @@ export function loadSettings(): GameSettings {
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
-      quality: parsed.quality === 'low' || parsed.quality === 'med' || parsed.quality === 'high' ? parsed.quality : DEFAULT_SETTINGS.quality,
+      quality:
+        parsed.quality === 'potato' ||
+        parsed.quality === 'low' ||
+        parsed.quality === 'med' ||
+        parsed.quality === 'high' ||
+        parsed.quality === 'ultra'
+          ? parsed.quality
+          : DEFAULT_SETTINGS.quality,
       showFps: Boolean(parsed.showFps),
       autoFireSmg: Boolean(parsed.autoFireSmg),
       aimRelease: Boolean(parsed.aimRelease),
@@ -240,6 +311,13 @@ export function loadSettings(): GameSettings {
       volSfx: clamp01(parsed.volSfx, AUDIO_CONFIG.defaultSfx),
       volBgm: clamp01(parsed.volBgm, AUDIO_CONFIG.defaultBgm),
       volAmbience: clamp01(parsed.volAmbience, AUDIO_CONFIG.defaultAmbience),
+      shadows: parsed.shadows === 'off' || parsed.shadows === 'blob' || parsed.shadows === 'dynamic' ? parsed.shadows : DEFAULT_SETTINGS.shadows,
+      lighting: parsed.lighting === 'off' || parsed.lighting === 'basic' || parsed.lighting === 'bloom' ? parsed.lighting : DEFAULT_SETTINGS.lighting,
+      postFx: parsed.postFx !== undefined ? Boolean(parsed.postFx) : DEFAULT_SETTINGS.postFx,
+      resScale:
+        typeof parsed.resScale === 'number' && Number.isFinite(parsed.resScale)
+          ? Math.max(0.65, Math.min(1.25, parsed.resScale))
+          : DEFAULT_SETTINGS.resScale,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

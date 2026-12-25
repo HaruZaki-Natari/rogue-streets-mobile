@@ -250,7 +250,15 @@ export type WeaponId =
   | 'rifle'
   | 'flame'
   | 'molotov'
-  | 'rocket';
+  | 'rocket'
+  | 'banana'
+  | 'shrink'
+  | 'dubstep'
+  | 'plunger'
+  | 'fish'
+  | 'confetti'
+  | 'tesla'
+  | 'freeze';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -410,7 +418,13 @@ export type VehicleType =
   | 'icecream'
   | 'bike'
   | 'tuktuk'
-  | 'bus';
+  | 'bus'
+  | 'monkey'
+  | 'wheelchair'
+  | 'hoverboard'
+  | 'tank'
+  | 'golfcart'
+  | 'monster';
 
 export interface Vehicle {
   id: number;
@@ -673,9 +687,11 @@ export interface InputState {
   selectWeaponIdx: number;
 }
 
-export type QualityTier = 'low' | 'med' | 'high';
+export type QualityTier = 'potato' | 'low' | 'med' | 'high' | 'ultra';
 export type AutoPickupMode = 'off' | 'ammo' | 'all';
 export type GoreLevel = 'off' | 'low' | 'normal' | 'full';
+export type ShadowMode = 'off' | 'blob' | 'dynamic';
+export type LightingMode = 'off' | 'basic' | 'bloom';
 
 export interface GameSettings {
   quality: QualityTier;
@@ -691,6 +707,10 @@ export interface GameSettings {
   volSfx?: number;
   volBgm?: number;
   volAmbience?: number;
+  shadows?: ShadowMode;
+  lighting?: LightingMode;
+  postFx?: boolean;
+  resScale?: number;
 }
 
 export interface ContextAction {

@@ -76,6 +76,22 @@ function weaponSvg(id: WeaponId): string {
       return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="8" y="9" width="8" height="11" rx="2" fill="#f97316" stroke="#0c0a08" stroke-width="1.4"/><rect x="10" y="5" width="4" height="4" fill="#cbd5e1"/><path d="M12 1c2 2 2 4 0 5-2-1-2-3 0-5z" fill="#fde047"/></svg>`;
     case 'rocket':
       return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="8" width="18" height="6" fill="#4d7c0f" stroke="#0c0a08" stroke-width="1.5"/><path d="M20 8l3 3-3 3V8z" fill="#ef4444"/><rect x="7" y="14" width="4" height="4" fill="#1e293b"/></svg>`;
+    case 'plunger':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="11" y="3" width="2.5" height="12" fill="#d97706" stroke="#0c0a08" stroke-width="1"/><path d="M6 19c0-4 2.5-5 6-5s6 1 6 5H6z" fill="#ef4444" stroke="#0c0a08" stroke-width="1.4"/></svg>`;
+    case 'fish':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><ellipse cx="11" cy="12" rx="7" ry="4.5" fill="#38bdf8" stroke="#0c0a08" stroke-width="1.4"/><path d="M17 12l4-3.5v7L17 12z" fill="#0284c7" stroke="#0c0a08" stroke-width="1.2"/><circle cx="7" cy="11" r="1.1" fill="#0c0a08"/></svg>`;
+    case 'banana':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 17c5 1 11-3 14-10 1 6-3 13-11 13-2 0-3-1-3-3z" fill="#facc15" stroke="#0c0a08" stroke-width="1.4"/></svg>`;
+    case 'confetti':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 19l6-11 5 5-11 6z" fill="#f472b6" stroke="#0c0a08" stroke-width="1.4"/><circle cx="15" cy="6" r="1.6" fill="#facc15"/><circle cx="19" cy="10" r="1.5" fill="#22d3ee"/><circle cx="18" cy="5" r="1.2" fill="#a3e635"/></svg>`;
+    case 'freeze':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="9" width="14" height="6" rx="1" fill="#0ea5e9" stroke="#0c0a08" stroke-width="1.4"/><path d="M18 12h4M20 9l-1 6M19 10l3 4" stroke="#cffafe" stroke-width="1.6"/></svg>`;
+    case 'shrink':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="9" width="13" height="6" rx="2" fill="#a855f7" stroke="#0c0a08" stroke-width="1.4"/><circle cx="18" cy="12" r="3" fill="#e9d5ff" stroke="#0c0a08" stroke-width="1.2"/></svg>`;
+    case 'tesla':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="4" y="10" width="10" height="5" fill="#334155" stroke="#0c0a08" stroke-width="1.3"/><path d="M15 6l-2 6h4l-3 7" stroke="#38bdf8" stroke-width="2" fill="none"/></svg>`;
+    case 'dubstep':
+      return `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="7" width="11" height="10" rx="2" fill="#0f172a" stroke="#22d3ee" stroke-width="1.5"/><circle cx="8.5" cy="12" r="2.8" fill="#22d3ee"/><path d="M16 9a4 4 0 010 6M19 7a7 7 0 010 10" stroke="#facc15" stroke-width="1.6" fill="none"/></svg>`;
   }
 }
 
@@ -684,9 +700,22 @@ const optVolAmb = el('opt-vol-amb') as HTMLInputElement;
 const optPickup = el('opt-pickup') as HTMLSelectElement;
 const optGore = el('opt-gore') as HTMLSelectElement;
 
+const optShadows = document.getElementById('opt-shadows') as HTMLSelectElement | null;
+const optLighting = document.getElementById('opt-lighting') as HTMLSelectElement | null;
+const optPostFx = document.getElementById('opt-postfx') as HTMLInputElement | null;
+const optResScale = document.getElementById('opt-resscale') as HTMLInputElement | null;
+const optResScaleVal = document.getElementById('opt-resscale-val');
+
 function syncSettingsControls() {
   const s = engine.settings;
   optQuality.value = s.quality;
+  if (optShadows) optShadows.value = s.shadows ?? 'blob';
+  if (optLighting) optLighting.value = s.lighting ?? 'basic';
+  if (optPostFx) optPostFx.checked = s.postFx !== false;
+  if (optResScale) {
+    optResScale.value = String(s.resScale ?? 1.0);
+    if (optResScaleVal) optResScaleVal.textContent = `${Math.round((s.resScale ?? 1.0) * 100)}%`;
+  }
   optFps.checked = s.showFps;
   optAutofire.checked = s.autoFireSmg;
   optAimRelease.checked = s.aimRelease;
@@ -712,7 +741,20 @@ function closeSettingsModal() {
   settingsModal.classList.add('hidden');
 }
 
-optQuality.onchange = () => engine.applySettings({ quality: optQuality.value as 'low' | 'med' | 'high' });
+optQuality.onchange = () => {
+  engine.applySettings({ quality: optQuality.value as 'potato' | 'low' | 'med' | 'high' | 'ultra' });
+  syncSettingsControls();
+};
+if (optShadows) optShadows.onchange = () => engine.applySettings({ shadows: optShadows.value as 'off' | 'blob' | 'dynamic' });
+if (optLighting) optLighting.onchange = () => engine.applySettings({ lighting: optLighting.value as 'off' | 'basic' | 'bloom' });
+if (optPostFx) optPostFx.onchange = () => engine.applySettings({ postFx: optPostFx.checked });
+if (optResScale) {
+  optResScale.oninput = () => {
+    const val = parseFloat(optResScale.value);
+    if (optResScaleVal) optResScaleVal.textContent = `${Math.round(val * 100)}%`;
+    engine.applySettings({ resScale: val });
+  };
+}
 optFps.onchange = () => {
   showFps = optFps.checked;
   engine.applySettings({ showFps: optFps.checked });

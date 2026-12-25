@@ -47,17 +47,17 @@ function getOrBakeBuildingStamp(b: BuildingDef, nightOn: boolean, qSunDx: number
   const ph = b.th * TILE_SIZE;
   const lift = b.th >= 10 ? 54 : b.th >= 8 ? 48 : b.tw >= 7 ? 42 : 34;
   const wallH = lift + 16;
-  const sunDx = qSunDx / 4;
-  const sunDy = qSunDy / 4;
+  const sunDx = qSunDx * 0.45;
+  const sunDy = qSunDy * 0.36;
   const nightAlpha = nightOn ? 0.65 : 0;
 
   // Compute safe padding for shadow, overhangs, chimney, water tank, dome spire, sign glow
   const sx = lift * sunDx;
   const sy = lift * sunDy;
-  const padLeft = Math.max(48, Math.ceil(Math.max(0, -sx) + 22));
-  const padRight = Math.max(64, Math.ceil(Math.max(0, sx) + 28));
-  const padTop = lift + 68;
-  const padBottom = Math.max(36, Math.ceil(Math.max(0, sy) + 24));
+  const padLeft = Math.max(38, Math.ceil(Math.max(0, -sx) + 18));
+  const padRight = Math.max(46, Math.ceil(Math.max(0, sx) + 20));
+  const padTop = lift + 56;
+  const padBottom = Math.max(28, Math.ceil(Math.max(0, sy) + 18));
 
   const cw = pw + padLeft + padRight;
   const ch = ph + padTop + padBottom;
@@ -373,8 +373,9 @@ export function drawBuildingExteriorAndRoof(ctx: Ctx, b: BuildingDef, time: numb
   const homey = b.kind === 'house' || b.kind === 'slum_shack';
 
   const nightOn = nightAlpha > 0.25;
-  const qSunDx = Math.round(sunDx * 4);
-  const qSunDy = Math.round(sunDy * 4);
+  // Quantize to 3 coarse day phases (morning / noon / evening) to avoid mass-rebake frame freezes
+  const qSunDx = sunDx < -0.22 ? -1 : sunDx > 0.22 ? 1 : 0;
+  const qSunDy = 1;
   const stamp = getOrBakeBuildingStamp(b, nightOn, qSunDx, qSunDy);
 
   ctx.save();

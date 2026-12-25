@@ -189,30 +189,6 @@ export function getGroundStamp(ground: GroundType, variant: number): HTMLCanvasE
       ctx.fillRect(22, 4, 2, 5);
       ctx.fillRect(25, 4, 2, 5);
     }
-    if (ground === 'road_h') {
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(3, s / 2 - 1, 10, 2);
-      ctx.fillRect(19, s / 2 - 1, 10, 2);
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
-      ctx.fillRect(0, 1, s, 1);
-      ctx.fillRect(0, s - 2, s, 1);
-    } else if (ground === 'road_v') {
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(s / 2 - 1, 3, 2, 10);
-      ctx.fillRect(s / 2 - 1, 19, 2, 10);
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
-      ctx.fillRect(1, 0, 1, s);
-      ctx.fillRect(s - 2, 0, 1, s);
-    } else if (ground === 'road_x') {
-      ctx.fillStyle = 'rgba(241, 245, 249, 0.62)';
-      for (let i = 3; i < s - 3; i += 7) {
-        ctx.fillRect(i, 2, 4, 6);
-        ctx.fillRect(i, s - 8, 4, 6);
-      }
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-      ctx.fillRect(0, 8, s, 1);
-      ctx.fillRect(0, s - 3, s, 1);
-    }
   } else if (ground === 'sidewalk') {
     ctx.fillStyle = v % 2 === 0 ? '#b2b7c0' : '#a9aeb7';
     ctx.fillRect(0, 0, s, s);
@@ -333,27 +309,7 @@ export function getGroundStamp(ground: GroundType, variant: number): HTMLCanvasE
     ctx.fillRect((v * 9) % 28, (v * 7 + 4) % 28, 3, 2);
     ctx.fillStyle = '#333a47';
     ctx.fillRect((v * 11 + 5) % 28, (v * 13 + 3) % 28, 2, 1);
-    if (ground === 'highway_h') {
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(0, 14, s, 1);
-      ctx.fillRect(0, 17, s, 1);
-      ctx.fillStyle = 'rgba(241,245,249,0.58)';
-      ctx.fillRect(0, 2, s, 2);
-      ctx.fillRect(0, s - 4, s, 2);
-    } else if (ground === 'highway_v') {
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(14, 0, 1, s);
-      ctx.fillRect(17, 0, 1, s);
-      ctx.fillStyle = 'rgba(241,245,249,0.58)';
-      ctx.fillRect(2, 0, 2, s);
-      ctx.fillRect(s - 4, 0, 2, s);
-    } else {
-      ctx.fillStyle = 'rgba(250,204,21,0.52)';
-      ctx.fillRect(14, 2, 4, 4);
-      ctx.fillRect(14, s - 6, 4, 4);
-      ctx.fillRect(2, 14, 4, 4);
-      ctx.fillRect(s - 6, 14, 4, 4);
-    }
+    // Markings drawn accurately at road centerline & outer curbs inside getOrBuildChunk()
   } else if (ground === 'bridge') {
     ctx.fillStyle = '#475569';
     ctx.fillRect(0, 0, s, s);
@@ -2360,6 +2316,20 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number)
   if (a.dead || a.vehicleId !== null) return;
 
   const punchP = a.punchTimer && a.punchTimer > 0 ? Math.min(1, a.punchTimer / 0.14) : 0;
+  const ejecting = Boolean(a.ejectTimer && a.ejectTimer > 0);
+  if (ejecting) {
+    // Grounded contact shadow while tumbling through the air after windshield ejection!
+    const h = Math.max(0, a.ejectHeight ?? 0);
+    const sScale = Math.max(0.45, 1 - h * 0.016);
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.beginPath();
+    ctx.ellipse(a.x, a.y + 8, 12 * sScale, 5.5 * sScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.translate(a.x, a.y - h);
+    ctx.rotate(a.ejectSpin ?? 0);
+    ctx.translate(-a.x, -a.y);
+  }
 
   if (a.appearance) {
     drawLayeredCharacter(ctx, a.appearance, a.x, a.y, {
@@ -2486,6 +2456,9 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: Actor, time: number)
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+  if (ejecting) {
     ctx.restore();
   }
 

@@ -86,18 +86,24 @@ export function decorateWorld(tiles: Tile[][], buildings: BuildingDef[], reserve
       // ลานอิฐจัดวางแยกด้านล่าง ไม่สุ่มของลง
       if (t.buildingId || t.ground === 'water' || t.ground === 'pool_water' || t.ground === 'brick_plaza' || isRoad(t.ground)) continue;
 
-      const alongH = isRoad(tiles[y - 1][x].ground) || isRoad(tiles[y + 1][x].ground);
-      const alongV = isRoad(tiles[y][x - 1].ground) || isRoad(tiles[y][x + 1].ground);
+      const adjRoad =
+        isRoad(tiles[y - 1][x].ground) ||
+        isRoad(tiles[y + 1][x].ground) ||
+        isRoad(tiles[y][x - 1].ground) ||
+        isRoad(tiles[y][x + 1].ground);
+      const alongH = isRoad(tiles[y - 2]?.[x]?.ground) || isRoad(tiles[y + 2]?.[x]?.ground);
+      const alongV = isRoad(tiles[y]?.[x - 2]?.ground) || isRoad(tiles[y]?.[x + 2]?.ground);
       const step = alongH ? x : y;
-      if ((alongH || alongV) && step % cfg.streetSpacing === 0) {
+      // Place street props 2 tiles back from asphalt so curb stays 100% clear of vehicle hitboxes!
+      if (!adjRoad && (alongH || alongV) && step % cfg.streetSpacing === 0) {
         tryPlace(x, y, pick(cfg.street, hash(Math.floor(step / cfg.streetSpacing), alongH ? y : x, seed + 1)));
       }
 
       if (hash(x, y, seed + 2) < cfg.decalRate * DECAL_DENSITY) {
         const d = pick(cfg.decals, hash(x, y, seed + 3));
         if (isSoil(t.ground) || !PLANT_DECALS.includes(d)) t.decal = d;
-      }
-      else if (alongH || alongV) {
+      } else if (adjRoad) {
+        // Flush flat grates/manholes allowed on the curb edge (zero hitbox impact!)
         const r = hash(x, y, seed + 4);
         if (r < 0.05) t.decal = 'drain';
         else if (r < 0.08) t.decal = 'manhole';
@@ -245,6 +251,34 @@ function decorateInterior(tiles: Tile[][], b: BuildingDef, reserved: Set<string>
       } else if (!wallSide && !nearDoor && Math.abs(x - (b.tx + (b.tw >> 1))) <= RUG_HALF[0] && Math.abs(y - (b.ty + (b.th >> 1))) <= RUG_HALF[1]) {
         t.decal = 'rug';
         t.decalTone = b.id % 4;
+      }
+    }
+  }
+
+  // Final global road-clearance sweep: guarantee ZERO non-building solid props sit on roads or the 1-tile curb apron
+  const H = tiles.length;
+  const W = tiles[0]?.length ?? 0;
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const t = tiles[y][x];
+      if (!t.solid || t.buildingId || t.prop === 'none' || t.ground === 'water' || t.ground === 'pool_water') continue;
+      if (isRoad(t.ground)) {
+        t.prop = 'none';
+        t.hp = 0;
+        t.maxHp = 0;
+        t.solid = false;
+        continue;
+      }
+      const touchesRoad =
+        isRoad(tiles[y - 1][x].ground) ||
+        isRoad(tiles[y + 1][x].ground) ||
+        isRoad(tiles[y][x - 1].ground) ||
+        isRoad(tiles[y][x + 1].ground);
+      if (touchesRoad) {
+        t.prop = 'none';
+        t.hp = 0;
+        t.maxHp = 0;
+        t.solid = false;
       }
     }
   }

@@ -2,12 +2,50 @@ export type RadioStation = 'off' | 'lofi' | 'synth' | 'bass';
 
 class RetroAudio {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private bgmGain: GainNode | null = null;
+  private ambienceGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
   private rainSource: AudioBufferSourceNode | null = null;
   private radioStation: RadioStation = 'off';
   private radioTimer: number | null = null;
   private radioStep = 0;
   public muted = false;
+  public volMaster = 1.0;
+  public volSfx = 0.85;
+  public volBgm = 0.6;
+  public volAmbience = 0.7;
+
+  private ensureBuses() {
+    if (!this.ctx || this.masterGain) return;
+    this.masterGain = this.ctx.createGain();
+    this.sfxGain = this.ctx.createGain();
+    this.bgmGain = this.ctx.createGain();
+    this.ambienceGain = this.ctx.createGain();
+    this.sfxGain.connect(this.masterGain);
+    this.bgmGain.connect(this.masterGain);
+    this.ambienceGain.connect(this.masterGain);
+    this.masterGain.connect(this.ctx.destination);
+    this.syncBusGains();
+  }
+
+  private syncBusGains() {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volMaster, t, 0.04);
+    this.sfxGain?.gain.setTargetAtTime(this.volSfx, t, 0.04);
+    this.bgmGain?.gain.setTargetAtTime(this.volBgm, t, 0.04);
+    this.ambienceGain?.gain.setTargetAtTime(this.volAmbience, t, 0.04);
+  }
+
+  setVolumes(vols: { master?: number; sfx?: number; bgm?: number; ambience?: number }) {
+    if (vols.master !== undefined) this.volMaster = Math.max(0, Math.min(1, vols.master));
+    if (vols.sfx !== undefined) this.volSfx = Math.max(0, Math.min(1, vols.sfx));
+    if (vols.bgm !== undefined) this.volBgm = Math.max(0, Math.min(1, vols.bgm));
+    if (vols.ambience !== undefined) this.volAmbience = Math.max(0, Math.min(1, vols.ambience));
+    this.syncBusGains();
+  }
 
   unlock() {
     if (this.muted) return;
@@ -17,6 +55,8 @@ class RetroAudio {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AC) this.ctx = new AC();
     }
+    this.ensureBuses();
+    this.syncBusGains();
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
@@ -56,12 +96,13 @@ class RetroAudio {
       gain.gain.value = 0;
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      this.ensureBuses();
+      gain.connect(this.ambienceGain ?? this.ctx.destination);
       src.start();
       this.rainSource = src;
       this.rainGain = gain;
     }
-    this.rainGain?.gain.setTargetAtTime(Math.min(0.09, level * 0.075), this.ctx.currentTime, 0.35);
+    this.rainGain?.gain.setTargetAtTime(Math.min(0.11, level * 0.085), this.ctx.currentTime, 0.35);
   }
 
   private tone(
@@ -69,9 +110,11 @@ class RetroAudio {
     freqEnd: number,
     duration: number,
     type: OscillatorType,
-    volume: number
+    volume: number,
+    bus: 'sfx' | 'bgm' | 'ambience' = 'sfx'
   ) {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    this.ensureBuses();
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -81,13 +124,15 @@ class RetroAudio {
     gain.gain.setValueAtTime(volume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    const dest = bus === 'bgm' ? this.bgmGain : bus === 'ambience' ? this.ambienceGain : this.sfxGain;
+    gain.connect(dest ?? this.ctx.destination);
     osc.start(now);
     osc.stop(now + duration);
   }
 
-  private noise(duration: number, volume: number, cutoff = 1200) {
+  private noise(duration: number, volume: number, cutoff = 1200, bus: 'sfx' | 'bgm' | 'ambience' = 'sfx') {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    this.ensureBuses();
     const sampleRate = this.ctx.sampleRate;
     const len = Math.max(1, Math.floor(sampleRate * duration));
     const buffer = this.ctx.createBuffer(1, len, sampleRate);
@@ -105,7 +150,8 @@ class RetroAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    const dest = bus === 'bgm' ? this.bgmGain : bus === 'ambience' ? this.ambienceGain : this.sfxGain;
+    gain.connect(dest ?? this.ctx.destination);
     src.start();
   }
 
@@ -210,6 +256,97 @@ class RetroAudio {
     this.tone(620, 880, 0.16, 'triangle', 0.035);
   }
 
+  // Diegetic, distance-scaled encounter audio cues (surprise the player without spoiler banners!)
+  sirenWail(vol = 0.7) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.01, Math.min(1, vol)) * 0.055;
+    this.tone(540, 960, 0.36, 'triangle', v);
+    window.setTimeout(() => this.tone(960, 560, 0.38, 'triangle', v * 0.9), 360);
+    window.setTimeout(() => this.tone(540, 980, 0.34, 'triangle', v * 0.75), 740);
+  }
+
+  tireScreech(vol = 0.7) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.01, Math.min(1, vol));
+    this.noise(0.32, 0.095 * v, 3100);
+    this.tone(1180, 860, 0.28, 'sawtooth', 0.022 * v);
+  }
+
+  distantGunfire(vol = 0.65, bursts = 3) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.01, Math.min(1, vol));
+    const count = Math.max(1, Math.min(5, bursts));
+    for (let i = 0; i < count; i++) {
+      const delay = i * (95 + Math.floor(Math.random() * 110));
+      window.setTimeout(() => {
+        this.noise(0.085, 0.11 * v, 1100);
+        this.tone(240 + Math.random() * 60, 72, 0.06, 'square', 0.045 * v);
+      }, delay);
+    }
+  }
+
+  carAlarm(vol = 0.6) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.01, Math.min(1, vol)) * 0.04;
+    for (let i = 0; i < 4; i++) {
+      window.setTimeout(() => {
+        this.tone(i % 2 === 0 ? 780 : 1040, i % 2 === 0 ? 920 : 1180, 0.11, 'square', v);
+      }, i * 165);
+    }
+  }
+
+  engineRev(vol = 0.7) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.01, Math.min(1, vol));
+    this.tone(95, 235, 0.26, 'sawtooth', 0.06 * v);
+    this.noise(0.26, 0.05 * v, 560);
+    window.setTimeout(() => {
+      this.tone(185, 310, 0.34, 'sawtooth', 0.065 * v);
+      this.noise(0.32, 0.055 * v, 720);
+    }, 260);
+  }
+
+  panicShout(vol = 0.6) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.01, Math.min(1, vol)) * 0.045;
+    this.tone(420, 690, 0.09, 'sawtooth', v);
+    window.setTimeout(() => this.tone(640, 310, 0.14, 'triangle', v * 0.9), 110);
+  }
+
+  crowdChaos(vol = 0.6) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.01, Math.min(1, vol));
+    this.noise(0.45, 0.075 * v, 760);
+    this.tone(240, 310, 0.18, 'sawtooth', 0.03 * v);
+    window.setTimeout(() => this.tone(320, 220, 0.2, 'triangle', 0.03 * v), 180);
+  }
+
+  fireCrackle(vol = 0.55) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.01, Math.min(1, vol));
+    for (let i = 0; i < 3; i++) {
+      window.setTimeout(() => this.noise(0.09, 0.07 * v, 2400), i * 130);
+    }
+  }
+
+  glassShatter(vol = 0.85) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.05, Math.min(1, vol));
+    this.noise(0.18, 0.16 * v, 4200);
+    for (let i = 0; i < 4; i++) {
+      window.setTimeout(() => {
+        this.tone(2400 + Math.random() * 1900, 1200 + Math.random() * 700, 0.055, 'triangle', 0.045 * v);
+      }, i * 32);
+    }
+  }
+
+  carCrash(vol = 0.9) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.05, Math.min(1, vol));
+    this.noise(0.32, 0.24 * v, 680);
+    this.tone(145, 36, 0.26, 'sawtooth', 0.16 * v);
+  }
+
   victory() {
     this.tone(523, 523, 0.14, 'square', 0.09);
     setTimeout(() => this.tone(659, 659, 0.14, 'square', 0.09), 120);
@@ -218,6 +355,24 @@ class RetroAudio {
 
   getRadioStation(): RadioStation {
     return this.radioStation;
+  }
+
+  isRadioPlaying(): boolean {
+    return !this.muted && this.radioStation !== 'off' && this.volMaster > 0.02 && this.volBgm > 0.02;
+  }
+
+  nextRadioStation(): RadioStation {
+    const order: RadioStation[] = ['off', 'lofi', 'synth', 'bass'];
+    const next = order[(order.indexOf(this.radioStation) + 1) % order.length];
+    this.setRadioStation(next);
+    return next;
+  }
+
+  shuffleRadioStation(): RadioStation {
+    const pool: RadioStation[] = ['lofi', 'synth', 'bass'].filter((s) => s !== this.radioStation) as RadioStation[];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    this.setRadioStation(pick);
+    return pick;
   }
 
   setRadioStation(station: RadioStation) {
@@ -236,19 +391,19 @@ class RetroAudio {
       if (station === 'lofi') {
         const bass = [110, 0, 110, 0, 98, 0, 87.3, 0, 130.8, 0, 98, 0, 87.3, 0, 82.4, 0][step];
         const lead = [330, 0, 392, 440, 0, 392, 329.6, 0, 293.7, 0, 330, 0, 392, 329.6, 261.6, 0][step];
-        if (bass > 0) this.tone(bass, bass * 0.99, 0.36, 'triangle', 0.032);
-        if (lead > 0) this.tone(lead, lead, 0.28, 'sine', 0.02);
-        if (step % 4 === 2) this.noise(0.04, 0.018, 2200);
+        if (bass > 0) this.tone(bass, bass * 0.99, 0.36, 'triangle', 0.04, 'bgm');
+        if (lead > 0) this.tone(lead, lead, 0.28, 'sine', 0.025, 'bgm');
+        if (step % 4 === 2) this.noise(0.04, 0.022, 2200, 'bgm');
       } else if (station === 'synth') {
         const arp = [220, 261.6, 329.6, 392, 220, 261.6, 329.6, 440, 196, 246.9, 293.7, 392, 174.6, 220, 261.6, 349.2][step];
-        this.tone(arp, arp, 0.19, 'sawtooth', 0.018);
-        if (step % 4 === 0) this.tone(65, 38, 0.14, 'triangle', 0.045);
-        if (step % 2 === 1) this.noise(0.03, 0.012, 3200);
+        this.tone(arp, arp, 0.19, 'sawtooth', 0.022, 'bgm');
+        if (step % 4 === 0) this.tone(65, 38, 0.14, 'triangle', 0.055, 'bgm');
+        if (step % 2 === 1) this.noise(0.03, 0.015, 3200, 'bgm');
       } else {
         const sub = [55, 0, 55, 65.4, 0, 55, 73.4, 0, 49, 0, 49, 55, 65.4, 0, 49, 41.2][step];
-        if (sub > 0) this.tone(sub, sub * 0.92, 0.18, 'sawtooth', 0.035);
-        if (step % 4 === 0) this.tone(110, 42, 0.11, 'sine', 0.05);
-        if (step % 4 === 2) this.noise(0.07, 0.028, 1600);
+        if (sub > 0) this.tone(sub, sub * 0.92, 0.18, 'sawtooth', 0.045, 'bgm');
+        if (step % 4 === 0) this.tone(110, 42, 0.11, 'sine', 0.06, 'bgm');
+        if (step % 4 === 2) this.noise(0.07, 0.034, 1600, 'bgm');
       }
     };
     playStep();

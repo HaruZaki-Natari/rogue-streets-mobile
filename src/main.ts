@@ -19,6 +19,7 @@ import {
 import { audio, RadioStation } from './game/audio';
 import { GameEngine } from './game/engine';
 import { InputManager } from './game/input';
+import { HudLayoutEditor } from './layoutEditor';
 import { drawLayeredCharacter } from './game/sprites';
 import { CharacterAppearance, HudSnapshot, ShopItem, TalkOption, WeaponId } from './game/types';
 
@@ -633,6 +634,9 @@ const engine = new GameEngine(canvas, input, {
 });
 
 const syncFeatureUi = initFeatureUi(engine);
+const layoutEditor = new HudLayoutEditor(() => {
+  syncOverlays(engine.mode);
+});
 
 // Shared Settings modal state (accessible from Title, Pause, and Phone)
 const settingsModal = el('settings-modal');
@@ -641,7 +645,12 @@ const optFps = el('opt-fps') as HTMLInputElement;
 const optAutofire = el('opt-autofire') as HTMLInputElement;
 const optAimRelease = el('opt-aim-release') as HTMLInputElement;
 const optShake = el('opt-shake') as HTMLInputElement;
+const optHitstop = el('opt-hitstop') as HTMLInputElement;
 const optMute = el('opt-mute') as HTMLInputElement;
+const optVolMaster = el('opt-vol-master') as HTMLInputElement;
+const optVolSfx = el('opt-vol-sfx') as HTMLInputElement;
+const optVolBgm = el('opt-vol-bgm') as HTMLInputElement;
+const optVolAmb = el('opt-vol-amb') as HTMLInputElement;
 const optPickup = el('opt-pickup') as HTMLSelectElement;
 const optGore = el('opt-gore') as HTMLSelectElement;
 
@@ -652,7 +661,12 @@ function syncSettingsControls() {
   optAutofire.checked = s.autoFireSmg;
   optAimRelease.checked = s.aimRelease;
   optShake.checked = s.shake;
+  optHitstop.checked = s.hitstop !== false;
   optMute.checked = s.muted;
+  optVolMaster.value = String(s.volMaster ?? 1.0);
+  optVolSfx.value = String(s.volSfx ?? 0.85);
+  optVolBgm.value = String(s.volBgm ?? 0.6);
+  optVolAmb.value = String(s.volAmbience ?? 0.7);
   optPickup.value = s.autoPickup;
   optGore.value = s.gore;
   showFps = s.showFps;
@@ -676,10 +690,15 @@ optFps.onchange = () => {
 optAutofire.onchange = () => engine.applySettings({ autoFireSmg: optAutofire.checked });
 optAimRelease.onchange = () => engine.applySettings({ aimRelease: optAimRelease.checked });
 optShake.onchange = () => engine.applySettings({ shake: optShake.checked });
+optHitstop.onchange = () => engine.applySettings({ hitstop: optHitstop.checked });
 optMute.onchange = () => {
   engine.applySettings({ muted: optMute.checked });
   el('btn-mute').textContent = optMute.checked ? 'AUDIO: OFF' : 'AUDIO: ON';
 };
+optVolMaster.oninput = () => engine.applySettings({ volMaster: parseFloat(optVolMaster.value) });
+optVolSfx.oninput = () => engine.applySettings({ volSfx: parseFloat(optVolSfx.value) });
+optVolBgm.oninput = () => engine.applySettings({ volBgm: parseFloat(optVolBgm.value) });
+optVolAmb.oninput = () => engine.applySettings({ volAmbience: parseFloat(optVolAmb.value) });
 optPickup.onchange = () => engine.applySettings({ autoPickup: optPickup.value as 'off' | 'ammo' | 'all' });
 optGore.onchange = () => engine.applySettings({ gore: optGore.value as 'off' | 'low' | 'normal' | 'full' });
 
@@ -805,6 +824,10 @@ radioButtons.forEach((b) => {
     syncRadioUi();
   };
 });
+const radioNextBtn = document.getElementById('btn-radio-next');
+if (radioNextBtn) radioNextBtn.onclick = () => { audio.nextRadioStation(); syncRadioUi(); };
+const radioShuffleBtn = document.getElementById('btn-radio-shuffle');
+if (radioShuffleBtn) radioShuffleBtn.onclick = () => { audio.shuffleRadioStation(); syncRadioUi(); };
 syncRadioUi();
 el('phone-app-metro').onclick = () => {
   engine.setMode('metro');
@@ -963,6 +986,17 @@ const pauseSettingsBtn = document.getElementById('btn-pause-settings');
 if (pauseSettingsBtn) {
   pauseSettingsBtn.onclick = () => openSettingsModal();
 }
+const pauseLayoutBtn = document.getElementById('btn-pause-layout');
+if (pauseLayoutBtn) {
+  pauseLayoutBtn.onclick = () => layoutEditor.open();
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'F5') { e.preventDefault(); engine.toggleDebugOverlay(1); }
+  else if (e.code === 'F6') { e.preventDefault(); engine.toggleDebugOverlay(2); }
+  else if (e.code === 'F7') { e.preventDefault(); engine.toggleDebugOverlay(3); }
+  else if (e.code === 'F8') { e.preventDefault(); engine.toggleDebugOverlay(4); }
+  else if (e.code === 'F9') { e.preventDefault(); engine.runWorldValidator(); }
+});
 el('btn-pause-title').onclick = () => engine.setMode('title');
 el('btn-retry').onclick = () => engine.startNewGame(engine.activeSlot);
 el('btn-go-saves').onclick = () => {

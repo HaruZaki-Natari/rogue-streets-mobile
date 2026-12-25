@@ -11,6 +11,7 @@ import {
 } from './constants';
 import { OLD_WORLD_W, PM_OFFICE } from './governmentQuarter';
 import { PRIME_MINISTER } from './featureConfig';
+import { ROAD_CONFIG } from './config';
 import { decorateWorld, hash } from './decor';
 import {
   Actor,
@@ -125,29 +126,29 @@ function districtFor(tx: number, ty: number): DistrictType {
 
 function isMainRoadH(ty: number): boolean {
   for (const r of H_ROADS) {
-    if (ty === r || ty === r + 1) return true;
+    if (ty >= r - ROAD_CONFIG.tilesBeforeCenter && ty <= r + ROAD_CONFIG.tilesAfterCenter) return true;
   }
   return false;
 }
 
 function isMainRoadV(tx: number): boolean {
   for (const r of V_ROADS) {
-    if (tx === r || tx === r + 1) return true;
+    if (tx >= r - ROAD_CONFIG.tilesBeforeCenter && tx <= r + ROAD_CONFIG.tilesAfterCenter) return true;
   }
   return false;
 }
 
 function isMinorRoadH(ty: number, tx: number): boolean {
-  if ((ty === 164 || ty === 165) && tx >= 112 && tx <= 311) return true; // Downtown mid-street
-  if ((ty === 226 || ty === 227) && tx >= 112 && tx <= 282) return true; // Trenches inner alley
-  if ((ty === 40 || ty === 41) && tx >= 314 && tx <= 474) return true; // Suburbs northern street
+  if (ty >= 163 && ty <= 166 && tx >= 112 && tx <= 311) return true; // Downtown mid-street (4 tiles)
+  if (ty >= 225 && ty <= 228 && tx >= 112 && tx <= 282) return true; // Trenches inner street (4 tiles)
+  if (ty >= 39 && ty <= 42 && tx >= 314 && tx <= 474) return true; // Suburbs northern street (4 tiles)
   return false;
 }
 
 function isMinorRoadV(tx: number, ty: number): boolean {
-  if ((tx === 160 || tx === 161) && ty >= 80 && ty <= 199) return true; // Downtown West avenue
-  if ((tx === 262 || tx === 263) && ty >= 80 && ty <= 199) return true; // Downtown East avenue
-  if ((tx === 428 || tx === 429) && ty >= 8 && ty <= 77) return true; // Suburbs East street
+  if (tx >= 159 && tx <= 162 && ty >= 80 && ty <= 199) return true; // Downtown West avenue (4 tiles)
+  if (tx >= 261 && tx <= 264 && ty >= 80 && ty <= 199) return true; // Downtown East avenue (4 tiles)
+  if (tx >= 427 && tx <= 430 && ty >= 8 && ty <= 77) return true; // Suburbs East street (4 tiles)
   return false;
 }
 
@@ -339,36 +340,40 @@ export function generateWorld(seed: number): WorldResult {
       const rh = isMainRoadH(ty) || isMinorRoadH(ty, tx);
       const rv = isMainRoadV(tx) || isMinorRoadV(tx, ty);
       if (rh || rv) {
+        const isHwyH = (ty >= 77 && ty <= 80) || (ty >= 199 && ty <= 202);
+        const isHwyV = (tx >= 109 && tx <= 112) || (tx >= 311 && tx <= 314);
         const wasWater = tiles[ty][tx].ground === 'water';
         if (wasWater) {
           tiles[ty][tx].ground = 'bridge';
           tiles[ty][tx].solid = false;
         } else if (rh && rv) {
-          const isHwy = ty === 78 || ty === 79 || ty === 200 || ty === 201 || tx === 110 || tx === 111 || tx === 312 || tx === 313;
-          tiles[ty][tx].ground = isHwy ? 'highway_x' : 'road_x';
+          tiles[ty][tx].ground = isHwyH || isHwyV ? 'highway_x' : 'road_x';
         } else if (rh) {
-          const isHwy = ty === 78 || ty === 79 || ty === 200 || ty === 201;
-          tiles[ty][tx].ground = isHwy ? 'highway_h' : 'road_h';
+          tiles[ty][tx].ground = isHwyH ? 'highway_h' : 'road_h';
         } else {
-          const isHwy = tx === 110 || tx === 111 || tx === 312 || tx === 313;
-          tiles[ty][tx].ground = isHwy ? 'highway_v' : 'road_v';
+          tiles[ty][tx].ground = isHwyV ? 'highway_v' : 'road_v';
         }
         tiles[ty][tx].solid = false;
 
-        // Clean sidewalk curbs along non-bridge roads
-        for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-          const nx = tx + ox;
-          const ny = ty + oy;
-          if (nx >= 0 && ny >= 0 && nx < WORLD_W && ny < WORLD_H) {
-            const nt = tiles[ny][nx];
-            if (
-              !isAnyRoad(nx, ny) &&
-              nt.ground !== 'water' &&
-              nt.ground !== 'bridge' &&
-              nt.district !== 'forest' &&
-              nt.district !== 'beach'
-            ) {
-              nt.ground = 'sidewalk';
+        // Clean 2-tile sidewalk apron along non-bridge roads so curb props stay clear of cars
+        const pad = ROAD_CONFIG.sidewalkSetbackTiles;
+        for (let oy = -pad; oy <= pad; oy++) {
+          for (let ox = -pad; ox <= pad; ox++) {
+            if (ox === 0 && oy === 0) continue;
+            if (Math.abs(ox) === pad && Math.abs(oy) === pad) continue;
+            const nx = tx + ox;
+            const ny = ty + oy;
+            if (nx >= 0 && ny >= 0 && nx < WORLD_W && ny < WORLD_H) {
+              const nt = tiles[ny][nx];
+              if (
+                !isAnyRoad(nx, ny) &&
+                nt.ground !== 'water' &&
+                nt.ground !== 'bridge' &&
+                nt.district !== 'forest' &&
+                nt.district !== 'beach'
+              ) {
+                nt.ground = 'sidewalk';
+              }
             }
           }
         }
@@ -1679,8 +1684,9 @@ export function generateWorld(seed: number): WorldResult {
       } else if (d === 'airport' && t.ground === 'floor_concrete' && rng.chance(0.015)) {
         setProp(tx, ty, rng.pick(['traffic_cone', 'jersey_barrier', 'crate', 'fuel_tank']));
       } else if (d === 'downtown' && t.ground === 'sidewalk') {
-        const nearRoad = isAnyRoad(tx - 1, ty) || isAnyRoad(tx + 1, ty) || isAnyRoad(tx, ty - 1) || isAnyRoad(tx, ty + 1);
-        if (nearRoad && tx % 9 === 0 && ty % 7 === 0) {
+        const adjRoad = isAnyRoad(tx - 1, ty) || isAnyRoad(tx + 1, ty) || isAnyRoad(tx, ty - 1) || isAnyRoad(tx, ty + 1);
+        const setBack2 = isAnyRoad(tx - 2, ty) || isAnyRoad(tx + 2, ty) || isAnyRoad(tx, ty - 2) || isAnyRoad(tx, ty + 2);
+        if (!adjRoad && setBack2 && tx % 9 === 0 && ty % 7 === 0) {
           setProp(tx, ty, rng.pick(['street_lamp', 'hydrant', 'trashcan', 'bench', 'bus_stop', 'phone_booth', 'planter_box']));
         }
       }
@@ -1719,26 +1725,26 @@ export function generateWorld(seed: number): WorldResult {
     });
   };
 
-  // Horizontal lanes
+  // Horizontal lanes (4-tile roads r-1..r+2 -> centerline at (r+1)*32, lane centers at r*32 and (r+2)*32!)
   for (const ry of H_ROADS) {
-    for (let tx = 20; tx < WORLD_W - 16; tx += rng.range(20, 30)) {
-      if (isMainRoadV(tx) || isMainRoadV(tx + 1) || isMainRoadV(tx - 1)) continue;
+    for (let tx = 20; tx < WORLD_W - 16; tx += rng.range(ROAD_CONFIG.spawnStepMin, ROAD_CONFIG.spawnStepMax)) {
+      if (isMainRoadV(tx) || isMainRoadV(tx + 2) || isMainRoadV(tx - 2)) continue;
       if (tiles[ry][tx].ground === 'water' || tiles[ry][tx].ground === 'bridge') continue;
       const dir: 1 | -1 = rng.chance(0.5) ? 1 : -1;
-      const laneTy = dir === 1 ? ry + 1 : ry;
+      const laneY = (dir === 1 ? ry + 2 : ry) * TILE_SIZE;
       const vType = rng.pick<VehicleType>(['sedan', 'taxi', 'truck', 'tuktuk', 'bus', 'muscle', 'cop', 'bike']);
-      addVehicle(vType, tx * TILE_SIZE + 16, laneTy * TILE_SIZE + 16, dir === 1 ? 0 : Math.PI, true, 'h', dir);
+      addVehicle(vType, tx * TILE_SIZE + 16, laneY, dir === 1 ? 0 : Math.PI, true, 'h', dir);
     }
   }
-  // Vertical lanes
+  // Vertical lanes (4-tile roads r-1..r+2 -> centerline at (r+1)*32, lane centers at r*32 and (r+2)*32!)
   for (const rx of V_ROADS) {
-    for (let ty = 14; ty < 256; ty += rng.range(20, 30)) {
-      if (isMainRoadH(ty) || isMainRoadH(ty + 1) || isMainRoadH(ty - 1)) continue;
+    for (let ty = 14; ty < 252; ty += rng.range(ROAD_CONFIG.spawnStepMin, ROAD_CONFIG.spawnStepMax)) {
+      if (isMainRoadH(ty) || isMainRoadH(ty + 2) || isMainRoadH(ty - 2)) continue;
       if (tiles[ty][rx].ground === 'water' || tiles[ty][rx].ground === 'bridge') continue;
       const dir: 1 | -1 = rng.chance(0.5) ? 1 : -1;
-      const laneTx = dir === 1 ? rx : rx + 1;
+      const laneX = (dir === 1 ? rx : rx + 2) * TILE_SIZE;
       const vType = rng.pick<VehicleType>(['sedan', 'taxi', 'armored_van', 'ambulance', 'firetruck', 'garbage', 'icecream', 'cop']);
-      addVehicle(vType, laneTx * TILE_SIZE + 16, ty * TILE_SIZE + 16, dir === 1 ? Math.PI / 2 : -Math.PI / 2, true, 'v', dir);
+      addVehicle(vType, laneX, ty * TILE_SIZE + 16, dir === 1 ? Math.PI / 2 : -Math.PI / 2, true, 'v', dir);
     }
   }
   // Hand-placed iconic parked getaway vehicles near Plaza, Suburbs, Port, Military & Airfield

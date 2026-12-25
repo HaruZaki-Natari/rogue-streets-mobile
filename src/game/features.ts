@@ -1,5 +1,6 @@
 /** ระบบเสริม: ลอบเร้น ฟาร์ม สร้างฐาน ลูกน้อง/โน้มน้าว และเนื้อเรื่องนายกรัฐมนตรี */
 import { PROP_META, TILE_SIZE, WEAPONS } from './constants';
+import { AUDIO_CONFIG } from './config';
 import { BUILD_ITEMS, CREW, FARM, MAX_BUILT, PRIME_MINISTER, STEALTH, BuildItem } from './featureConfig';
 import { audio } from './audio';
 import { PM_OFFICE } from './governmentQuarter';
@@ -122,7 +123,8 @@ export class Features {
     const dSq = dx * dx + dy * dy;
     let ok = false;
     const range = this.sightRange();
-    if (dSq < STEALTH.hearing * STEALTH.hearing) {
+    const hearing = audio.isRadioPlaying() ? AUDIO_CONFIG.radioStealthHearingRadius : STEALTH.hearing;
+    if (dSq < hearing * hearing) {
       ok = true;
     } else if (dSq <= range * range) {
       const angToPlayer = Math.atan2(dy, dx);
@@ -489,6 +491,15 @@ export class Features {
         ctx.moveTo(a.x, a.y);
         ctx.arc(a.x, a.y, range, a.angle - half, a.angle + half);
         ctx.fill();
+      }
+      if (audio.isRadioPlaying()) {
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(e.player.x, e.player.y, AUDIO_CONFIG.radioStealthHearingRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
     }
     if (this.buildOpen && e.player.vehicleId === null) {

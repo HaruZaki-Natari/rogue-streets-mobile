@@ -340,6 +340,11 @@ export interface Actor {
   knockVy?: number;
   knockTimer?: number;
   knockWallBreak?: boolean;
+  ejectTimer?: number;
+  ejectSpin?: number;
+  ejectHeight?: number;
+  ejectVz?: number;
+  ejectBounced?: boolean;
   shopType?: StationType;
   shopLabel?: string;
   isTravelAgent?: boolean;
@@ -388,6 +393,7 @@ export interface Corpse {
   bloodRadius: number;
   isAnimal?: boolean;
   species?: AnimalSpecies;
+  looted?: boolean;
 }
 
 export type VehicleType =
@@ -674,10 +680,15 @@ export interface GameSettings {
   gore: GoreLevel;
   shake: boolean;
   muted: boolean;
+  hitstop?: boolean;
+  volMaster?: number;
+  volSfx?: number;
+  volBgm?: number;
+  volAmbience?: number;
 }
 
 export interface ContextAction {
-  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro' | 'factory' | 'timber' | 'encounter' | 'pickup';
+  kind: 'none' | 'vehicle' | 'exit' | 'station' | 'dumpster' | 'safe' | 'vending' | 'atm' | 'npc' | 'bag' | 'motel' | 'safehouse' | 'shop_npc' | 'metro' | 'factory' | 'timber' | 'encounter' | 'pickup' | 'corpse';
   label: string;
   subLabel: string;
 }

@@ -6,10 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="description" content="Rogue Streets v7.4.8 - Seamless 560x320 Open World with oblique 2.5D pixel art, 8-way directional characters, hold-charge melee combat, NPC shopkeepers, and Metro fast travel." />
-    <meta property="og:title" content="Rogue Streets v7.4.8 - Open World Sandbox" />
+    <meta name="description" content="Rogue Streets v7.4.11 - Seamless 560x320 Open World with oblique 2.5D pixel art, 8-way directional characters, hold-charge melee combat, NPC shopkeepers, and Metro fast travel." />
+    <meta property="og:title" content="Rogue Streets v7.4.11 - Open World Sandbox" />
     <meta property="og:description" content="Massive 560x320 seamless open world in Streets of Rogue 2 style with oblique 2.5D pixel art, vehicles, contracts, and smartphone apps." />
-    <title>Rogue Streets v7.4.8 - Open World Sandbox</title>
+    <title>Rogue Streets v7.4.11 - Open World Sandbox</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -179,7 +179,7 @@
         <div class="emblem-box">
           <span class="rivet tl"></span><span class="rivet tr"></span>
           <span class="rivet bl"></span><span class="rivet br"></span>
-          <div class="ver-tag">v7.4.8 MEGA WORLD</div>
+          <div class="ver-tag">v7.4.11 MEGA WORLD</div>
           <h1 class="title">ROGUE<br/>STREETS</h1>
           <p class="subtitle">SEAMLESS OPEN WORLD · 2.5D PIXEL ART · LIVE AI</p>
         </div>
@@ -399,11 +399,16 @@
             <button id="phone-radio-back" class="btn sm ghost">BACK</button>
           </div>
           <p id="radio-status" class="muted">Station: OFF</p>
+          <p class="muted" style="font-size:10px">Speaker ON increases stealth detection radius.</p>
           <div class="stack-btns">
             <button class="btn radio-btn" data-station="off">OFF (SILENT)</button>
             <button class="btn radio-btn" data-station="lofi">LO-FI NIGHT</button>
             <button class="btn radio-btn" data-station="synth">CITY SYNTH</button>
             <button class="btn radio-btn" data-station="bass">STREET BASS</button>
+            <div style="display:flex;gap:6px">
+              <button id="btn-radio-next" class="btn sm" style="flex:1">NEXT</button>
+              <button id="btn-radio-shuffle" class="btn sm" style="flex:1">SHUFFLE</button>
+            </div>
           </div>
         </div>
       </div>
@@ -512,8 +517,28 @@
             <input type="checkbox" id="opt-shake" />
           </label>
           <label class="set-row">
+            <span>Impact Hitstop</span>
+            <input type="checkbox" id="opt-hitstop" />
+          </label>
+          <label class="set-row">
             <span>Mute Audio</span>
             <input type="checkbox" id="opt-mute" />
+          </label>
+          <label class="set-row">
+            <span>Master Vol</span>
+            <input type="range" id="opt-vol-master" min="0" max="1" step="0.05" />
+          </label>
+          <label class="set-row">
+            <span>SFX Vol</span>
+            <input type="range" id="opt-vol-sfx" min="0" max="1" step="0.05" />
+          </label>
+          <label class="set-row">
+            <span>Music / Radio Vol</span>
+            <input type="range" id="opt-vol-bgm" min="0" max="1" step="0.05" />
+          </label>
+          <label class="set-row">
+            <span>Ambience Vol</span>
+            <input type="range" id="opt-vol-amb" min="0" max="1" step="0.05" />
           </label>
           <div class="set-row">
             <span>Auto-Pickup</span>
@@ -548,6 +573,7 @@
           <button id="btn-pause-save" class="btn">SAVE GAME</button>
           <button id="btn-pause-char" class="btn">CHARACTER</button>
           <button id="btn-pause-settings" class="btn">SETTINGS</button>
+          <button id="btn-pause-layout" class="btn">EDIT BUTTONS</button>
           <button id="btn-pause-title" class="btn ghost">TITLE SCREEN</button>
         </div>
       </div>
